@@ -809,7 +809,7 @@ export class IndexStore {
       gameShards: gameSpans.length,
       idBuckets: [],
       blob: layout,
-      builtAt: new Date().toISOString(),
+      builtAt: await this.nextRevision(meta.slug),
     };
 
     await this.commit(complete, idText, async () => {
@@ -817,6 +817,16 @@ export class IndexStore {
       layout.ref = normaliseRef(stored);
     });
     return complete;
+  }
+
+  /**
+   * The time, always later than this platform's last write. `builtAt` is how readers tell one write from
+   * the next, and an import that moves off a clashing id writes twice, which can be within a millisecond:
+   * stamped alike, the first write's ids went on being served.
+   */
+  private async nextRevision(slug: string): Promise<string> {
+    const last = Date.parse((await this.platform(slug))?.builtAt ?? "");
+    return new Date(Number.isNaN(last) ? Date.now() : Math.max(Date.now(), last + 1)).toISOString();
   }
 
   /**

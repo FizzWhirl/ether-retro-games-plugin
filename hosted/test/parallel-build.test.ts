@@ -160,8 +160,12 @@ describe("platform claims", () => {
 });
 
 describe("two platforms finishing together", () => {
-  it("keep the index meta, the ingest progress and the id space consistent", async () => {
+  it("keep the index meta, the ingest progress and the id space consistent", async (t) => {
+    // The clock stands still within a trial: a fast runner stamps an import's two writes alike.
+    let clock = Date.now();
+    t.mock.method(Date, "now", () => clock);
     for (let trial = 0; trial < 60; trial += 1) {
+      clock += 60_000;
       const host = servingHost(2);
       const a = catalogueTools(through(host, trial));
       const b = catalogueTools(through(host, trial + 101));
