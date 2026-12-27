@@ -214,6 +214,8 @@ export class IndexCatalogue implements Catalogue {
   private readonly publishedSets = new Map<string, Set<string> | null>();
   /** The published records as read, before the viewer's Rules take anything out. */
   private readonly records = new Map<string, PublishedView | null>();
+  /** The platforms read as having no published record: not one whose record could not be read. */
+  private readonly neverPublished = new Set<string>();
   /** Each platform's times (ADR-0074), worked out once per instance. */
   private readonly stamps = new Map<string, Stamp | null>();
   /** How many of each platform's published ids the viewer's Rules hid, for `platforms()`. */
@@ -278,6 +280,7 @@ export class IndexCatalogue implements Catalogue {
     let view: PublishedView | null = null;
     try {
       view = await this.published(slug);
+      if (view === null) this.neverPublished.add(slug);
     } catch {
       view = null;
     }
@@ -335,8 +338,8 @@ export class IndexCatalogue implements Catalogue {
     const record = (await this.record(slug))?.ids ?? null;
     let ids = record;
     // **Games no source could download are not the library's**: without an archive.org account, the
-    // ones only En-ROMs supplies leave the published set, or the whole index of a platform not yet
-    // published, so every count, page, search and identifier list agrees with the publish.
+    // ones only En-ROMs supplies leave the published set, or the whole index where the record cannot be
+    // read, so every count, page, search and identifier list agrees with the publish.
     const { ids: withheld, revision } = await this.withheld(slug);
     if (withheld.size > 0 && ids === null) {
       const all = await this.store.ids(slug);
@@ -454,6 +457,11 @@ export class IndexCatalogue implements Catalogue {
    * yet. The second read as a platform that published nothing, and `roms/identifiers` told a device to
    * delete all of it; listed whole instead, it would show what a Rule hides.
    *
+   * **Nor one never published.** Imported and not yet written to Ether, only its index can be listed: every
+   * hack, demo and cracked copy the settings and 1G1R leave out. Seen on a clean install of 1.0.0, where the
+   * Commodore 64 listed 91,742 games until its publish ended and about 13,000 after. A record that could not
+   * be *read* is not this: that platform is listed whole, as {@link publishedSet} says.
+   *
    * Read from the flag, one KV read, not by probing the blob: a read that finds the blob gone sets
    * the flag itself (`IndexStore.readSpan`), and {@link page} looks again after its walk for exactly
    * that case. `fresh` re-reads a flag this instance already holds.
@@ -462,12 +470,19 @@ export class IndexCatalogue implements Catalogue {
     if (!fresh && this.lostFlags.has(slug)) return this.lostFlags.get(slug)!;
     let lost = false;
     try {
-      lost = (await this.store.lost(slug)) || (await this.record(slug))?.leaving === true;
+      lost = await this.store.lost(slug);
     } catch {
       lost = false;
     }
+    lost ||= (await this.record(slug))?.leaving === true || (await this.unpublished(slug));
     this.lostFlags.set(slug, lost);
     return lost;
+  }
+
+  /** A platform of the catalogue Ether holds nothing of yet: it was imported and never published ({@link isLost}). */
+  private async unpublished(slug: string): Promise<boolean> {
+    await this.record(slug);
+    return this.neverPublished.has(slug) && (await this.entryOf(slug)) !== null;
   }
 
   /** {@link Catalogue.unavailable}: every platform {@link isLost} answers true for, sorted. */
@@ -617,8 +632,8 @@ export class IndexCatalogue implements Catalogue {
         read.add(slug);
         const stamp = await this.stamp(slug);
         if (published === null) {
-          // Nothing to subtract: read the window directly. This is the cheap path, and the
-          // one every platform takes until it has published once.
+          // Nothing to subtract: read the window directly. A record that could not be read, or a
+          // catalogue with no records at all (the dev server).
           const take = options.limit - items.length;
           const stored = await this.store.games(slug, skip, take);
           for (const game of stored) items.push(toGame(slug, game, stamp));
@@ -721,24 +736,20 @@ export class IndexCatalogue implements Catalogue {
 
   /** {@link publishedSet} for a list made elsewhere, such as a series: the ids it may name, or null for any. */
   async listedIds(slug: string): Promise<ReadonlySet<string> | null> {
+    if (await this.isLost(slug)) return new Set();
     return await this.publishedSet(slug);
   }
 
   /**
    * Every external id a client should hold for this platform.
    *
-   * The published set when there is one. When there is not, the whole index — because
-   * "unknown selection" has to mean the same thing here as it does in `page`, and omitting a
-   * platform from `/api/roms/identifiers` is how a client is told to **delete all of it**.
-   * Measured on a live install: `snes` had 3,677 items and no `publish:v1:snes` record,
-   * because its publish was killed by a deadline, so the identifiers list was short by
-   * exactly 3,677 while `/api/roms` listed every one of them.
-   *
-   * A walk is the expensive path and only the never-published case takes it; a published
-   * platform is one KV read.
+   * The published set when there is one. A platform never published throws, as a lost one does
+   * ({@link isLost}): omitting it from `/api/roms/identifiers` is how a client is told to **delete all of
+   * it**, and a device may hold its games (`snes`, live, had 3,677 items and no record after a deadline
+   * killed its publish). A record that could not be read answers the whole index, as `page` does.
    */
   async externalIds(slug: string): Promise<string[]> {
-    if ((await this.record(slug))?.leaving === true) throw new CatalogueUnavailable([slug]);
+    if ((await this.record(slug))?.leaving === true || (await this.unpublished(slug))) throw new CatalogueUnavailable([slug]);
     const published = await this.publishedSet(slug);
     if (published !== null) return [...published];
     const ids = await this.store.ids(slug);
@@ -779,8 +790,8 @@ export class IndexCatalogue implements Catalogue {
    *
    * **Unlike a lookup by id, a lookup by hash answers only a published game.** A hash names one dump,
    * and a client asking it holds that file and will download what it is told: a 1G1R variant publish
-   * left out has no Ether item, so its content route has nothing to stream. A platform with no
-   * published record is served from its index whole, and so is looked up whole.
+   * left out has no Ether item, so its content route has nothing to stream. Nor has any game of a
+   * platform never published.
    */
   private async byHashHit(hit: { slug: string; gameId: number } | null): Promise<Game | null> {
     if (!hit) return null;
@@ -792,12 +803,13 @@ export class IndexCatalogue implements Catalogue {
 
   /**
    * Whether publish made this game an Ether item, so its download has something behind it: `false`
-   * for a 1G1R variant its platform's published record leaves out, `true` for a platform with no
-   * record, which is served from its index whole.
+   * for a 1G1R variant its platform's published record leaves out and for a platform never published,
+   * `true` when the record could not be read.
    */
   async isPublished(game: Game): Promise<boolean> {
     const published = (await this.record(game.platformSlug))?.ids;
-    return published === undefined || published.includes(gameExternalId(game.platformSlug, game.id));
+    if (published === undefined) return !this.neverPublished.has(game.platformSlug);
+    return published.includes(gameExternalId(game.platformSlug, game.id));
   }
 
   /** {@link Catalogue.slugOf}: only the metadata of the platform with that id is read. */

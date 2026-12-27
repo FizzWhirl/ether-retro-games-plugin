@@ -570,7 +570,7 @@
     {
       "id": "collections",
       "title": "Collections",
-      "description": "Shelves your language model picks from the library, shown in Argosy.",
+      "description": "Shelves a language model picks from your library, shown in Argosy. They need a language model set up in Ether. Without one they are left out, and everything else works the same.",
       "fields": [
         {
           "key": "aiCallsPerDay",

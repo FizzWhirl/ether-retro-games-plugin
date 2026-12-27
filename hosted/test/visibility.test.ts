@@ -84,6 +84,12 @@ async function host(rules?: (item: KindItemInput) => boolean): Promise<MemoryHos
   return h;
 }
 
+/** The platform never published left out in the settings, so the whole library is published. */
+function configureWithoutSnes(h: MemoryHost): void {
+  h.settings.get = () => ({ platformsLeftOut: ["snes"] });
+  configure({ host: h });
+}
+
 async function get(path: string, headers: Record<string, string> = VIEWER) {
   const response = await dispatch({ method: "GET", path, headers });
   return { status: response.status, body: bodyOf(response) as any };
@@ -130,16 +136,15 @@ describe("a Rule the owner set", () => {
   });
 
   it("leaves hidden games out of the identifiers, so Grout purges them from the device", async () => {
-    await host(hidesJapan);
+    configureWithoutSnes(await host(hidesJapan));
     const { body } = await get("/api/roms/identifiers");
-    // snes (21) never published, so Ether holds nothing to apply a Rule to: it stays.
-    assert.deepEqual(body, [1, 3, 5, 11, 21]);
+    assert.deepEqual(body, [1, 3, 5, 11]);
   });
 
   it("removes a platform whose every game it hides, from the list and the identifiers", async () => {
     await host(hidesNes);
     const platforms = (await get("/api/platforms")).body as Array<{ slug: string; rom_count: number }>;
-    assert.deepEqual(platforms.map((p) => p.slug), ["gb", "snes"]);
+    assert.deepEqual(platforms.map((p) => p.slug), ["gb"]);
     const ids = (await get("/api/platforms/identifiers")).body as number[];
     assert.ok(!ids.includes(platformId("nes")));
     const page = (await get(`/api/roms?platform_ids=${platformId("nes")}`)).body;
@@ -152,16 +157,18 @@ describe("a Rule the owner set", () => {
     const platforms = (await get("/api/platforms")).body as Array<{ slug: string; rom_count: number }>;
     assert.deepEqual(
       platforms.map((p) => [p.slug, p.rom_count]),
-      [["gb", 3], ["nes", 1], ["snes", 1]],
+      [["gb", 3], ["nes", 1]],
     );
   });
 });
 
 describe("what a Rule cannot reach", () => {
-  it("leaves a platform that never published alone, since Ether holds none of its games", async () => {
-    await host(() => true);
-    const { body } = await get(`/api/roms?platform_ids=${platformId("snes")}`);
-    assert.deepEqual(titles(body), ["Zeta (Japan)"]);
+  it("shows nothing of a platform never published, since Ether holds none of its games to ask about", async () => {
+    await host();
+    const listed = (await get("/api/platforms")).body as Array<{ slug: string }>;
+    assert.deepEqual(listed.map((entry) => entry.slug), ["gb", "nes"]);
+    assert.equal((await get(`/api/roms?platform_ids=${platformId("snes")}`)).status, 503);
+    assert.equal((await get("/api/roms/identifiers")).status, 503, "the delete list waits: a device may hold its games");
   });
 
   it("keeps a 1G1R variant resolvable by id: absent from Ether is not hidden", async () => {
@@ -204,7 +211,7 @@ describe("when Ether cannot be asked, the routes answer as before", () => {
     const h = await host(hidesJapan);
     h.refuseVisible = "kinds.visible requires an authenticated frontend adapter viewer";
     const { body } = await get("/api/roms");
-    assert.equal(body.total, 8);
+    assert.equal(body.total, 7);
     assert.equal(h.calls.visible, 1);
   });
 });

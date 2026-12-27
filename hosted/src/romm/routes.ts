@@ -201,11 +201,8 @@ export async function romIdentifiers(ctx: Context): Promise<Response> {
   const catalogued = await ctx.catalogue.platforms();
   const ids = new Set<number>();
   for (const platform of catalogued) {
-    // **The catalogue decides, when it is the published view.** A platform that has never
-    // published has no record to read, and the only safe answer there is "everything the
-    // index holds": identifiers is a delete list, so leaving a platform out tells the
-    // client to remove every title on it. `IndexCatalogue` therefore answers from the same
-    // place `page` does and the two cannot disagree. The fixture has no such notion, so it
+    // **The catalogue decides, when it is the published view**: `IndexCatalogue` answers from the
+    // same place `page` does and the two cannot disagree. The fixture has no such notion, so it
     // falls through to the records, which is what the tests seed. A platform whose ids cannot be
     // stated (its index evicted, no published record) throws, and the whole list answers 503:
     // a client that cannot read the delete list deletes nothing (ADR-0028).

@@ -415,6 +415,8 @@ interface BuildToken {
    * this run. The rest of the run's imported platforms are indexed before the Build ends (ADR-0023).
    */
   indexed?: string[];
+  /** Calls this Build has spent finishing each platform's first publish ({@link FIRST_PUBLISH_CALLS}). */
+  adding?: Record<string, number>;
   /**
    * The descriptions step has been offered once in this build.
    *
@@ -438,6 +440,7 @@ function readToken(body: string): BuildToken | null {
       ...(Array.isArray(parsed.continuation?.indexed)
         ? { indexed: parsed.continuation.indexed.filter((slug): slug is string => typeof slug === "string") }
         : {}),
+      ...(typeof parsed.continuation?.adding === "object" && parsed.continuation.adding !== null ? { adding: parsed.continuation.adding } : {}),
       ...(parsed.continuation?.metadata === true ? { metadata: true } : {}),
     };
   } catch {
@@ -460,6 +463,7 @@ async function indexDueInRun(
   slugs: readonly string[],
   run: number,
   indexed: Set<string>,
+  beingAdded: readonly string[],
 ): Promise<{ slug: string | null; waiting: string[]; imported: number }> {
   const status = await ingest.status();
   const indexer = new CollectionIndexer(ctx.host.kv, { blobs: new BlobStore(ctx.host, LIBRARY_KEY) });
@@ -478,7 +482,9 @@ async function indexDueInRun(
       continue;
     }
     const by = claims.get(indexClaim(candidate));
-    if (by !== undefined && by !== BUILD_HOLDER) {
+    // **Not while maintenance is still adding its games**: the index says which releases have a copy, so a new
+    // one changes what 1G1R keeps, and PlayStation's first publish began again at 7,416 of 10,064 (measured).
+    if (beingAdded.includes(candidate) || (by !== undefined && by !== BUILD_HOLDER)) {
       waiting.push(candidate);
       continue;
     }
@@ -499,6 +505,12 @@ export const BUILD_PUBLISH_MS = 60_000;
 /** Kept back from the call's own deadline when publishing, for the response and the claim release. */
 const BUILD_PUBLISH_RESERVE_MS = 5_000;
 
+/**
+ * The most calls a Build spends finishing one platform's first publish. The largest takes about ten; one that
+ * gets no further, or that Ether refuses, is left to maintenance, which waits between tries.
+ */
+export const FIRST_PUBLISH_CALLS = 40;
+
 /** "1 platform", "82 platforms". */
 function count(platforms: number): string {
   return `${platforms} platform${platforms === 1 ? "" : "s"}`;
@@ -508,6 +520,15 @@ function count(platforms: number): string {
 function names(slugs: readonly string[]): string {
   const shown = slugs.slice(0, 3).map(labelOf);
   return slugs.length > shown.length ? `${shown.join(", ")} and ${slugs.length - shown.length} more` : shown.join(", ");
+}
+
+/** The platforms imported in this run and never published: on no device until their first publish ends. */
+async function firstPublishDue(tools: ReturnType<typeof catalogueTools>, slugs: readonly string[], run: number): Promise<string[]> {
+  const { platforms } = await tools.ingest.status();
+  const imported = slugs.filter((slug) => platforms[slug]?.state === "ingested" && doneInRun(platforms[slug], run));
+  if (imported.length === 0) return [];
+  const { listed } = await tools.publisher.status();
+  return imported.filter((slug) => listed[slug] === undefined);
 }
 
 /**
@@ -557,14 +578,48 @@ export async function buildStep(ctx: Context): Promise<Response> {
   // "Done", not "ready": a Build of a finished catalogue counts from nothing again, and a platform that
   // failed is done for this run too.
   const sofar = (platforms: number): string => `${platforms} of ${count(sources.length)} done.`;
-  const continuation = (): BuildToken => ({ done: [...done], run, indexed: [...indexed] });
+  const adding = token.adding ?? {};
+  const continuation = (): BuildToken => ({ done: [...done], run, indexed: [...indexed], adding });
+  // Bounded (ADR-0027): small batches of existing items can take minutes for a large platform on a busy
+  // store, and a call holds a seat. What is left resumes from its saved hashes.
+  const publishSlice = async (slug: string) =>
+    await tools.publisher.publish(slug, {
+      deadlineAt: Math.min(callStartedAt + budgetMs - BUILD_PUBLISH_RESERVE_MS, Date.now() + BUILD_PUBLISH_MS),
+    });
+
+  // **A platform's first publish is finished before another is imported.** No device shows it until then
+  // (`IndexCatalogue.isLost`), and the Build takes the popular ones first: moving on left PlayStation, the
+  // fifth, for maintenance, which finished it 33 minutes in (measured on a clean install, 2026-12-27).
+  const waitingToAdd: string[] = [];
+  const unlisted = await firstPublishDue(tools, sources.map((source) => source.slug), run);
+  for (const slug of unlisted) {
+    if ((adding[slug] ?? 0) >= FIRST_PUBLISH_CALLS) continue;
+    const outcome = await withPlatformClaim(ctx.host.kv, slug, BUILD_HOLDER, async () => {
+      adding[slug] = (adding[slug] ?? 0) + 1;
+      try {
+        return describePublish(await publishSlice(slug));
+      } catch (caught) {
+        adding[slug] = FIRST_PUBLISH_CALLS;
+        return `publish failed: ${caught instanceof Error ? caught.message : String(caught)}`;
+      }
+    });
+    if (outcome === "claimed") {
+      // Maintenance is writing it now.
+      waitingToAdd.push(slug);
+      continue;
+    }
+    console.log(`[build] ${slug} added: ${outcome}`);
+    const imported = await tools.ingest.status();
+    const counted = sources.filter((source) => done.has(source.slug) || doneInRun(imported.platforms[source.slug], run)).length;
+    return json(200, { continueInMs: 0, continuation: continuation(), progress: `${sofar(counted)} Adding the games of ${labelOf(slug)}.` });
+  }
 
   // **Every platform is listed before any set index is built** (ADR-0023, amended 2026-12-25). An index
   // takes minutes on a large platform (C64's, 14 of them), and every platform after it waited to be
   // listed at all. A play on a platform with no index yet builds what it needs of one while it is prepared.
   const pick = await nextRunPlatform(tools.ingest, ctx.host.kv, sources.map((source) => source.slug), run, BUILD_HOLDER, done);
 
-  const due = "claim" in pick ? null : await indexDueInRun(ctx, tools.ingest, sources.map((source) => source.slug), run, indexed);
+  const due = "claim" in pick ? null : await indexDueInRun(ctx, tools.ingest, sources.map((source) => source.slug), run, indexed, waitingToAdd);
   if (due !== null && due.slug !== null) {
     // One slice per call, resumed from the build's record, so a hundred-set platform is several calls and
     // a play waits behind at most one of them for a seat. Also while maintenance imports the last platforms.
@@ -594,6 +649,14 @@ export async function buildStep(ctx: Context): Promise<Response> {
     });
   }
 
+  if ("finished" in pick && due?.slug == null && waitingToAdd.length > 0) {
+    return json(200, {
+      continueInMs: BUILD_WAIT_MS,
+      continuation: continuation(),
+      progress: `${sofar(pick.done)} Adding the games of ${names(waitingToAdd)}.`,
+    });
+  }
+
   if ("finished" in pick && due !== null && (due.waiting.length > 0 || due.slug !== null)) {
     // Imported, but an index is still being read — by maintenance, under its claim. The Build is not
     // finished until every platform it imported can be played without building one.
@@ -611,18 +674,22 @@ export async function buildStep(ctx: Context): Promise<Response> {
     await tools.store.reconcile(PINNED_PLATFORMS.map((platform) => platform.slug));
     const platforms = (await tools.ingest.status()).platforms;
     const failed = sources.map((source) => source.slug).filter((slug) => platforms[slug]?.state === "failed");
+    // Left to maintenance after a refusal: imported, and on no device yet.
+    const left = unlisted.length === 0 ? "" : ` ${names(unlisted)} ${unlisted.length === 1 ? "is" : "are"} still being added, and ${unlisted.length === 1 ? "follows" : "follow"} by ${unlisted.length === 1 ? "itself" : "themselves"}.`;
+    const ready = pick.done - failed.length - unlisted.length;
     return json(200, {
       done: true,
       progress:
-        failed.length === 0
+        failed.length === 0 && unlisted.length === 0
           ? `All ${count(pick.done)} ${pick.done === 1 ? "is" : "are"} ready.`
-          : `${pick.done - failed.length} of ${count(sources.length)} are ready. ${names(failed)} could not be imported; the Game catalogue page says why.`,
+          : `${ready} of ${count(sources.length)} are ready.${left}${failed.length === 0 ? "" : ` ${names(failed)} could not be imported; the Game catalogue page says why.`}`,
     });
   }
 
   claim = pick.claim;
   const slug = claim.slug;
   let outcome: Awaited<ReturnType<typeof importAndPublish>>;
+  let cut = false;
   try {
     outcome = await importAndPublish(tools.ingest, async (target) => {
       // **Adopted as maintenance adopts its own imports**, once the import is done and before the
@@ -632,12 +699,8 @@ export async function buildStep(ctx: Context): Promise<Response> {
       // (the import's `builtAt` is not the published one), not a reason to import again.
       const source = sources.find((entry) => entry.slug === target);
       if (source !== undefined) await adoptSource(ctx.host.kv, tools.refresher, await checkedSource(tools.store, source, prebuiltBase(INGEST_FORMAT)), null, Date.now());
-      // Bounded (ADR-0027): small batches of existing items can take minutes for a large platform on
-      // a busy store. A publish cut off here is not in error — maintenance phase 1 resumes it from its
-      // saved hashes — so the Build moves on rather than holding its seat for it.
-      const result = await tools.publisher.publish(target, {
-        deadlineAt: Math.min(callStartedAt + budgetMs - BUILD_PUBLISH_RESERVE_MS, Date.now() + BUILD_PUBLISH_MS),
-      });
+      const result = await publishSlice(target);
+      cut = result.partial;
       return describePublish(result);
     }, slug);
   } finally {
@@ -660,6 +723,6 @@ export async function buildStep(ctx: Context): Promise<Response> {
   return json(200, {
     continueInMs: 0,
     continuation: continuation(),
-    progress: `${sofar(pick.done + 1)} ${labelOf(slug)} ${step.state !== "ingested" ? "could not be imported" : published.startsWith("publish failed") ? "is imported, and adding it to the library is tried again by itself" : "is ready"}.`,
+    progress: `${sofar(pick.done + 1)} ${labelOf(slug)} ${step.state !== "ingested" ? "could not be imported" : published.startsWith("publish failed") ? "is imported, and adding it to the library is tried again by itself" : cut ? "is imported, and its games are being added" : "is ready"}.`,
   });
 }

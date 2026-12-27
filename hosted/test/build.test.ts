@@ -172,6 +172,47 @@ describe("the build job", () => {
     assert.match(first.progress ?? "", /adding it to the library is tried again by itself/);
     assert.equal(first.continueInMs, 0, "the ingest succeeded, so the job continues");
   });
+
+  it("finishes a platform's first publish before it imports another", async () => {
+    // Until it ends no device shows the platform, and the popular ones come first (ADR-0073).
+    const h = host();
+    configure({ host: h });
+    const upsert = h.kinds!.upsert.bind(h.kinds!);
+    h.kinds!.upsert = () => {
+      throw new Error("the item store is busy");
+    };
+    const first = await step();
+    h.kinds!.upsert = upsert;
+
+    const second = await step({ continuation: first.continuation });
+    assert.equal(second.progress, `1 of ${ALL.length} platforms done. Adding the games of ${labelOf(SERVED[0]!.slug)}.`);
+    assert.deepEqual(second.continuation?.done, [SERVED[0]!.slug], "nothing else was imported");
+    assert.ok(h.storedItems(KIND_KEY).some((item) => item.fields?.platformSlug === SERVED[0]!.slug));
+
+    const third = await step({ continuation: second.continuation });
+    assert.deepEqual(third.continuation?.done, [SERVED[0]!.slug, SERVED[1]!.slug]);
+  });
+
+  it("moves on from a platform Ether refuses, and does not call it ready at the end", async () => {
+    const h = host();
+    configure({ host: h });
+    h.kinds!.upsert = () => {
+      throw new Error("the item store refused the batch");
+    };
+    const first = await step();
+    const second = await step({ continuation: first.continuation });
+    assert.match(second.progress ?? "", /Adding the games of/);
+    const third = await step({ continuation: second.continuation });
+    assert.equal(third.continuation?.done.length, 2, "tried once more, then left to maintenance");
+
+    const fourth = await step({ continuation: third.continuation });
+    let final = await step({ continuation: { ...fourth.continuation, done: ALL.map((platform) => platform.slug) } });
+    // The copies of the two are looked for first.
+    for (let calls = 0; final.done !== true && calls < 50; calls += 1) final = await step({ continuation: final.continuation });
+    assert.equal(final.done, true);
+    const left = SERVED.map(({ slug }) => escaped(slug)).join(", ");
+    assert.match(final.progress ?? "", new RegExp(`^${ALL.length - 2} of ${ALL.length} platforms are ready\\. ${left} are still being added, and follow by themselves\\.$`));
+  });
 });
 
 /** `host()`, answering HEAD with an ETag for every served source, as archive.org and Hasheous do. */

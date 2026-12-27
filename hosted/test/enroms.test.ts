@@ -141,13 +141,13 @@ describe("an En-ROMs DAT in a platform's import", () => {
   });
 
   it("answers no lookup of a game only En-ROMs supplies without an account, and every lookup with one", async () => {
-    // The index keeps every game; a never-published platform answers its whole index, and a hash or
+    // The index keeps every game; a platform whose record cannot be read answers its whole index, and a hash or
     // id lookup reads the index directly. None of them may offer what nothing could download.
     const { store, ingest } = snesImport(async () => true);
     await ingest.platform("snes");
     const translated = (await store.games("snes", 0, 10)).find((game) => game.title === TRANSLATED)!;
     for (const account of [false, true]) {
-      const catalogue = new IndexCatalogue(store, async () => null, null, undefined, async () => account);
+      const catalogue = new IndexCatalogue(store, async () => Promise.reject(new Error("kv unavailable")), null, undefined, async () => account);
       const found = (game: { title: string } | null) => (game?.title ?? null) === TRANSLATED;
       assert.equal(found(await catalogue.bySha1("2".repeat(40))), account, `by SHA-1, account ${account}`);
       assert.equal(found(await catalogue.byCrc32("22222222", 8192)), account, `by CRC-32, account ${account}`);

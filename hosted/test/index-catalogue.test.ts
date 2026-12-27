@@ -12,6 +12,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { CatalogueUnavailable } from "../src/catalogue.ts";
 import { IndexCatalogue, type PublishedReader } from "../src/index-catalogue.ts";
 import { gameExternalId } from "../src/intake/items.ts";
 import type { IndexStore, PlatformMeta, StoredGame } from "../src/sources/store.ts";
@@ -97,6 +98,11 @@ function publishes(slugs: Record<string, number[] | null>): PublishedReader {
   };
 }
 
+/** A record KV would not give up: not known to be missing, so its platform is listed whole. */
+const unreadable: PublishedReader = async () => {
+  throw new Error("kv unavailable");
+};
+
 // Four Game Boy games; a 1G1R pass kept 1 and 3.
 const GB = [stored(1, "Alpha (USA)"), stored(2, "Alpha (Japan)"), stored(3, "Beta (USA)"), stored(4, "Beta (Japan)")];
 
@@ -111,13 +117,18 @@ describe("the catalogue lists what the library holds", () => {
     assert.equal(page.total, 2, "the total must count the library, not the DAT");
   });
 
-  it("lists everything when the platform has never published", async () => {
-    // `null` is "unknown", not "empty". An unreadable or missing record — a publish killed by
-    // a deadline, which is what happened to `snes` live — must not blank a whole platform.
-    const catalogue = new IndexCatalogue(fakeStore({ gb: GB }), publishes({ gb: null }));
-    const page = await catalogue.page({ platformSlug: "gb", offset: 0, limit: 50 });
-    assert.equal(page.total, 4);
-    assert.equal(page.items.length, 4);
+  it("lists nothing of a platform until it is published once, and the rest as before", async () => {
+    // Seen on a clean install of 1.0.0: the Commodore 64 listed 91,742 games, every cracked copy and
+    // demo among them, until its publish ended, and about 13,000 after.
+    const NES = [stored(11, "Delta (USA)")];
+    const catalogue = new IndexCatalogue(fakeStore({ gb: GB, nes: NES }), publishes({ gb: null, nes: [11] }));
+    assert.deepEqual((await catalogue.platforms()).map((platform) => platform.slug), ["nes"]);
+    assert.equal((await catalogue.page({ offset: 0, limit: 50 })).total, 1);
+    assert.equal((await catalogue.page({ search: "beta", offset: 0, limit: 50 })).total, 0);
+    assert.equal((await catalogue.listedIds("gb"))?.size, 0, "nor in a series");
+    // Asked for by name it is not an empty platform: Argosy clears the games of one that answers empty.
+    await assert.rejects(catalogue.page({ platformSlug: "gb", offset: 0, limit: 50 }), CatalogueUnavailable);
+    assert.deepEqual(await catalogue.unavailable(), ["gb"], "so the delete list waits");
   });
 
   it("does not blank a platform whose record cannot be read", async () => {
@@ -234,7 +245,7 @@ describe("the catalogue lists what the library holds", () => {
         return GB.slice(offset, offset + limit);
       },
     } as unknown as IndexStore;
-    const catalogue = new IndexCatalogue(spied, publishes({ gb: null }));
+    const catalogue = new IndexCatalogue(spied, unreadable);
 
     const page = await catalogue.page({ platformSlug: "gb", search: "beta", offset: 0, limit: 10 });
     assert.deepEqual(
@@ -260,26 +271,19 @@ describe("the catalogue lists what the library holds", () => {
       ...store,
       matches: async () => null,
     } as unknown as IndexStore;
-    const catalogue = new IndexCatalogue(spied, publishes({ gb: null }));
+    const catalogue = new IndexCatalogue(spied, unreadable);
     const page = await catalogue.page({ platformSlug: "gb", search: "beta", offset: 0, limit: 10 });
     assert.equal(page.total, 2);
   });
 
-  it("reports the published ids, and every id when it never published", async () => {
-    // Identifiers is a *delete* list: a platform left out of it is a platform the client
-    // removes. So the never-published case must contribute its whole index, matching what
-    // `page` lists. Measured live: `snes` had 3,677 items and no record, so a strict answer
-    // was short by exactly 3,677 while the listing showed all of them.
+  it("reports the published ids, and none for a platform never published rather than leaving it out", async () => {
+    // Identifiers is a *delete* list: a platform left out of it is a platform the client removes. A record
+    // can be missing for a platform a device holds (`snes`, live: 3,677 items and no record).
     const catalogue = new IndexCatalogue(fakeStore({ gb: GB }), publishes({ gb: [1, 3] }));
     assert.deepEqual(await catalogue.externalIds("gb"), ["game.gb.1", "game.gb.3"]);
-
-    const unpublished = new IndexCatalogue(fakeStore({ gb: GB }), publishes({ gb: null }));
-    assert.deepEqual(await unpublished.externalIds("gb"), [
-      "game.gb.1",
-      "game.gb.2",
-      "game.gb.3",
-      "game.gb.4",
-    ]);
+    await assert.rejects(new IndexCatalogue(fakeStore({ gb: GB }), publishes({ gb: null })).externalIds("gb"), CatalogueUnavailable);
+    const unread = new IndexCatalogue(fakeStore({ gb: GB }), unreadable);
+    assert.deepEqual(await unread.externalIds("gb"), ["game.gb.1", "game.gb.2", "game.gb.3", "game.gb.4"]);
   });
 
   it("stays cheap when nothing is filtered", async () => {
@@ -294,7 +298,7 @@ describe("the catalogue lists what the library holds", () => {
         return GB.slice(offset, offset + limit);
       },
     } as unknown as IndexStore;
-    const catalogue = new IndexCatalogue(spy, publishes({ gb: null }));
+    const catalogue = new IndexCatalogue(spy, unreadable);
     await catalogue.page({ platformSlug: "gb", offset: 2, limit: 2 });
     assert.deepEqual(asked, [["gb", 2, 2]], "a direct window read, not a walk from zero");
   });
@@ -325,10 +329,10 @@ describe("a lookup by hash answers only what a client can download", () => {
     assert.equal((await catalogue.bySha1(GB[0]!.parts[0]!.sha1!))?.title, "Alpha (USA)", "the kept game still answers");
   });
 
-  it("identifies any game of a platform that never published", async () => {
-    // With no record the platform is served from its index whole, so its lookups agree with its listing.
-    const catalogue = new IndexCatalogue(hashed({ gb: GB }), publishes({ gb: null }));
-    assert.equal((await catalogue.bySha1(GB[1]!.parts[0]!.sha1!))?.title, "Alpha (Japan)");
+  it("identifies no game of a platform never published, and any where its record cannot be read", async () => {
+    const sha1 = GB[1]!.parts[0]!.sha1!;
+    assert.equal(await new IndexCatalogue(hashed({ gb: GB }), publishes({ gb: null })).bySha1(sha1), null);
+    assert.equal((await new IndexCatalogue(hashed({ gb: GB }), unreadable).bySha1(sha1))?.title, "Alpha (Japan)");
   });
 });
 
@@ -337,7 +341,7 @@ describe("a listed game", () => {
     // A client is told it in the game's tags (`romm/payload.ts`, `tagsIn`): a RetroAchievements hack's
     // name does not say it is one.
     const hack: StoredGame = { ...stored(5, "SMW - World's Hardest Hack (Sweetdude)"), kind: "hack" };
-    const catalogue = new IndexCatalogue(fakeStore({ snes: [hack, stored(6, "Super Mario World (USA)")] }), publishes({ snes: null }));
+    const catalogue = new IndexCatalogue(fakeStore({ snes: [hack, stored(6, "Super Mario World (USA)")] }), unreadable);
     const page = await catalogue.page({ platformSlug: "snes", offset: 0, limit: 50 });
     assert.deepEqual(page.items.map((game) => game.kind), ["hack", undefined]);
   });

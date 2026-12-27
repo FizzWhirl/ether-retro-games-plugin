@@ -65,9 +65,15 @@ export async function aiCallsToday(host: Host, now: number = Date.now()): Promis
   return (await readSpent(host, now)).calls;
 }
 
+/** Whether a completion failed because Ether has no language model set up, or it is off (`not_configured`). */
+export function noModel(caught: unknown): boolean {
+  return (caught as { code?: unknown } | null)?.code === "not_configured";
+}
+
 /**
  * `host` with its completion counted against the day's budget: every attempt counts, an answer or
- * not, since a timed-out call may still have been charged. Routine callers are given this host; a
+ * not, since a timed-out call may still have been charged. Only a call Ether made to no model at all
+ * is taken back: a model added later the same day found the day's calls used up. Routine callers are given this host; a
  * viewer's search is not.
  */
 export function countedHost(host: Host, now: () => number = Date.now): Host {
@@ -78,7 +84,12 @@ export function countedHost(host: Host, now: () => number = Date.now): Host {
     complete: async (request: Parameters<typeof service.complete>[0]) => {
       const spent = await readSpent(host, now());
       await host.kv.put(AI_SPENT_KEY, JSON.stringify({ day: spent.day, calls: spent.calls + 1, last: now() } satisfies Spent));
-      return await service.complete(request);
+      try {
+        return await service.complete(request);
+      } catch (caught) {
+        if (noModel(caught)) await host.kv.put(AI_SPENT_KEY, JSON.stringify(spent));
+        throw caught;
+      }
     },
   };
   return Object.create(host, { ai: { value: ai, enumerable: true } }) as Host;
@@ -95,6 +106,15 @@ export async function aiBackOff(host: Host, now: number): Promise<number> {
   await host.kv.put(AI_FAILS_KEY, String(fails));
   await host.kv.put(AI_WAIT_KEY, String(now + wait));
   return wait;
+}
+
+/**
+ * Ether has no language model: look again in a quarter hour, every time. It costs one refused host call, and
+ * a model the owner adds fills its shelves minutes later rather than after a back-off grown to six hours.
+ */
+export async function aiAbsent(host: Host, now: number): Promise<void> {
+  await host.kv.delete(AI_FAILS_KEY);
+  await host.kv.put(AI_WAIT_KEY, String(now + AI_UNANSWERED_WAIT_MS));
 }
 
 /** An answer came: the next failure waits a quarter hour again. */

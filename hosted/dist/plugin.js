@@ -13530,6 +13530,8 @@ ${zip}`;
       this.publishedSets = /* @__PURE__ */ new Map();
       /** The published records as read, before the viewer's Rules take anything out. */
       this.records = /* @__PURE__ */ new Map();
+      /** The platforms read as having no published record: not one whose record could not be read. */
+      this.neverPublished = /* @__PURE__ */ new Set();
       /** Each platform's times (ADR-0074), worked out once per instance. */
       this.stamps = /* @__PURE__ */ new Map();
       /** How many of each platform's published ids the viewer's Rules hid, for `platforms()`. */
@@ -13572,6 +13574,7 @@ ${zip}`;
       let view = null;
       try {
         view = await this.published(slug);
+        if (view === null) this.neverPublished.add(slug);
       } catch {
         view = null;
       }
@@ -13726,6 +13729,11 @@ ${zip}`;
      * yet. The second read as a platform that published nothing, and `roms/identifiers` told a device to
      * delete all of it; listed whole instead, it would show what a Rule hides.
      *
+     * **Nor one never published.** Imported and not yet written to Ether, only its index can be listed: every
+     * hack, demo and cracked copy the settings and 1G1R leave out. Seen on a clean install of 1.0.0, where the
+     * Commodore 64 listed 91,742 games until its publish ended and about 13,000 after. A record that could not
+     * be *read* is not this: that platform is listed whole, as {@link publishedSet} says.
+     *
      * Read from the flag, one KV read, not by probing the blob: a read that finds the blob gone sets
      * the flag itself (`IndexStore.readSpan`), and {@link page} looks again after its walk for exactly
      * that case. `fresh` re-reads a flag this instance already holds.
@@ -13734,12 +13742,18 @@ ${zip}`;
       if (!fresh && this.lostFlags.has(slug)) return this.lostFlags.get(slug);
       let lost = false;
       try {
-        lost = await this.store.lost(slug) || (await this.record(slug))?.leaving === true;
+        lost = await this.store.lost(slug);
       } catch {
         lost = false;
       }
+      lost ||= (await this.record(slug))?.leaving === true || await this.unpublished(slug);
       this.lostFlags.set(slug, lost);
       return lost;
+    }
+    /** A platform of the catalogue Ether holds nothing of yet: it was imported and never published ({@link isLost}). */
+    async unpublished(slug) {
+      await this.record(slug);
+      return this.neverPublished.has(slug) && await this.entryOf(slug) !== null;
     }
     /** {@link Catalogue.unavailable}: every platform {@link isLost} answers true for, sorted. */
     async unavailable() {
@@ -13915,23 +13929,19 @@ ${zip}`;
     }
     /** {@link publishedSet} for a list made elsewhere, such as a series: the ids it may name, or null for any. */
     async listedIds(slug) {
+      if (await this.isLost(slug)) return /* @__PURE__ */ new Set();
       return await this.publishedSet(slug);
     }
     /**
      * Every external id a client should hold for this platform.
      *
-     * The published set when there is one. When there is not, the whole index — because
-     * "unknown selection" has to mean the same thing here as it does in `page`, and omitting a
-     * platform from `/api/roms/identifiers` is how a client is told to **delete all of it**.
-     * Measured on a live install: `snes` had 3,677 items and no `publish:v1:snes` record,
-     * because its publish was killed by a deadline, so the identifiers list was short by
-     * exactly 3,677 while `/api/roms` listed every one of them.
-     *
-     * A walk is the expensive path and only the never-published case takes it; a published
-     * platform is one KV read.
+     * The published set when there is one. A platform never published throws, as a lost one does
+     * ({@link isLost}): omitting it from `/api/roms/identifiers` is how a client is told to **delete all of
+     * it**, and a device may hold its games (`snes`, live, had 3,677 items and no record after a deadline
+     * killed its publish). A record that could not be read answers the whole index, as `page` does.
      */
     async externalIds(slug) {
-      if ((await this.record(slug))?.leaving === true) throw new CatalogueUnavailable([slug]);
+      if ((await this.record(slug))?.leaving === true || await this.unpublished(slug)) throw new CatalogueUnavailable([slug]);
       const published = await this.publishedSet(slug);
       if (published !== null) return [...published];
       const ids = await this.store.ids(slug);
@@ -13964,8 +13974,8 @@ ${zip}`;
      *
      * **Unlike a lookup by id, a lookup by hash answers only a published game.** A hash names one dump,
      * and a client asking it holds that file and will download what it is told: a 1G1R variant publish
-     * left out has no Ether item, so its content route has nothing to stream. A platform with no
-     * published record is served from its index whole, and so is looked up whole.
+     * left out has no Ether item, so its content route has nothing to stream. Nor has any game of a
+     * platform never published.
      */
     async byHashHit(hit) {
       if (!hit) return null;
@@ -13976,12 +13986,13 @@ ${zip}`;
     }
     /**
      * Whether publish made this game an Ether item, so its download has something behind it: `false`
-     * for a 1G1R variant its platform's published record leaves out, `true` for a platform with no
-     * record, which is served from its index whole.
+     * for a 1G1R variant its platform's published record leaves out and for a platform never published,
+     * `true` when the record could not be read.
      */
     async isPublished(game) {
       const published = (await this.record(game.platformSlug))?.ids;
-      return published === void 0 || published.includes(gameExternalId(game.platformSlug, game.id));
+      if (published === void 0) return !this.neverPublished.has(game.platformSlug);
+      return published.includes(gameExternalId(game.platformSlug, game.id));
     }
     /** {@link Catalogue.slugOf}: only the metadata of the platform with that id is read. */
     async slugOf(id) {
@@ -22180,6 +22191,9 @@ ${zip}`;
   async function aiCallsToday(host, now = Date.now()) {
     return (await readSpent(host, now)).calls;
   }
+  function noModel(caught) {
+    return caught?.code === "not_configured";
+  }
   function countedHost(host, now = Date.now) {
     const service = host.ai;
     if (service === void 0) return host;
@@ -22188,7 +22202,12 @@ ${zip}`;
       complete: async (request) => {
         const spent = await readSpent(host, now());
         await host.kv.put(AI_SPENT_KEY, JSON.stringify({ day: spent.day, calls: spent.calls + 1, last: now() }));
-        return await service.complete(request);
+        try {
+          return await service.complete(request);
+        } catch (caught) {
+          if (noModel(caught)) await host.kv.put(AI_SPENT_KEY, JSON.stringify(spent));
+          throw caught;
+        }
       }
     };
     return Object.create(host, { ai: { value: ai, enumerable: true } });
@@ -22199,6 +22218,10 @@ ${zip}`;
     await host.kv.put(AI_FAILS_KEY, String(fails));
     await host.kv.put(AI_WAIT_KEY, String(now + wait));
     return wait;
+  }
+  async function aiAbsent(host, now) {
+    await host.kv.delete(AI_FAILS_KEY);
+    await host.kv.put(AI_WAIT_KEY, String(now + AI_UNANSWERED_WAIT_MS));
   }
   async function aiAnswered(host) {
     await host.kv.delete(AI_FAILS_KEY);
@@ -22972,6 +22995,10 @@ ${zip}`;
         ...search ? { searchQuery: query2 } : {}
       });
     } catch (caught) {
+      if (noModel(caught)) {
+        if (search) return null;
+        throw caught;
+      }
       console.log(`[ai] ${search ? "search" : "list"} ${JSON.stringify(query2.slice(0, 80))}: ${caught instanceof Error ? caught.message.slice(0, 120) : String(caught)} after ${Date.now() - started} ms`);
       return null;
     }
@@ -23088,7 +23115,14 @@ ${zip}`;
     if (waiting.every((theme) => unanswered.includes(theme.key))) unanswered = [];
     const due = waiting.find((theme) => !unanswered.includes(theme.key));
     if (due === void 0) return null;
-    const games = await askForGames(host, catalogue, due.ask, due.scope, { timeoutMs: Math.min(AI_COLLECTION_MS, timeoutMs), games: AI_COLLECTION_GAMES, search: false, tailored: true });
+    let games;
+    try {
+      games = await askForGames(host, catalogue, due.ask, due.scope, { timeoutMs: Math.min(AI_COLLECTION_MS, timeoutMs), games: AI_COLLECTION_GAMES, search: false, tailored: true });
+    } catch (caught) {
+      if (!noModel(caught)) throw caught;
+      await aiAbsent(host, now());
+      return null;
+    }
     if (games === null) {
       const wait = await aiBackOff(host, now());
       await host.kv.put(AI_UNANSWERED_KEY, JSON.stringify([...unanswered, due.key]));
@@ -24783,14 +24817,14 @@ ${zip}`;
             return false;
           }
           const refresh = open2 === "open" && !await indexesDue(host);
-          const listed = await nextAiCollection(countedHost(host, now), catalogue, now, budget.remaining() - 1e3, refresh).catch((caught) => {
+          const listed2 = await nextAiCollection(countedHost(host, now), catalogue, now, budget.remaining() - 1e3, refresh).catch((caught) => {
             console.log(`[ai] the next collection could not be asked for: ${messageOf3(caught)}`);
             return null;
           });
-          if (listed === null) return false;
-          aiCalled = listed.called;
-          aiNote = listed.note;
-          return listed.more;
+          if (listed2 === null) return false;
+          aiCalled = listed2.called;
+          aiNote = listed2.note;
+          return listed2.more;
         }
       },
       {
@@ -25146,7 +25180,8 @@ ${zip}`;
     const finalStatus = await ingest.status();
     const ingestedTotal = countIngested(finalStatus, sources);
     const pending = Math.max(0, sources.length - ingestedTotal);
-    const publishedTotal = (await publisher.status()).published;
+    const { published: publishedTotal, listed } = await publisher.status();
+    const readyTotal = sources.filter(({ slug }) => finalStatus.platforms[slug]?.state === "ingested" && listed[slug] !== void 0).length;
     const noSource = PINNED_PLATFORMS.filter((platform2) => platform2.url === null).length;
     const done = [];
     const todo = [];
@@ -25198,9 +25233,9 @@ ${zip}`;
     if (notNeeded.length > 0) sentences.push(`Not needed: ${notNeeded.join(", ")}.`);
     if (problems !== "") sentences.push(problems);
     const detail = sentences.join(" ");
-    const short = [pending === 0 ? `All ${count2(sources.length, "platform")} ${sources.length === 1 ? "is" : "are"} ready.` : `${ingestedTotal} of ${count2(sources.length, "platform")} ready.`];
+    const short = [readyTotal === sources.length ? `All ${count2(sources.length, "platform")} ${sources.length === 1 ? "is" : "are"} ready.` : `${readyTotal} of ${count2(sources.length, "platform")} ready.`];
     if (failureCount > 0) short.push("Some had a problem and are tried again later.");
-    else if (pending > 0 || publishing > 0 || todo.length > 0) short.push(pending > 0 ? "The rest follow by themselves." : "Checking for updates carries on by itself.");
+    else if (pending > 0 || publishing > 0 || todo.length > 0) short.push(readyTotal < sources.length ? "The rest follow by themselves." : "Checking for updates carries on by itself.");
     const progress = short.join(" ");
     return {
       ok: true,
@@ -25470,13 +25505,14 @@ ${zip}`;
         done: done.filter((slug) => typeof slug === "string"),
         ...typeof run === "number" && Number.isFinite(run) ? { run } : {},
         ...Array.isArray(parsed2.continuation?.indexed) ? { indexed: parsed2.continuation.indexed.filter((slug) => typeof slug === "string") } : {},
+        ...typeof parsed2.continuation?.adding === "object" && parsed2.continuation.adding !== null ? { adding: parsed2.continuation.adding } : {},
         ...parsed2.continuation?.metadata === true ? { metadata: true } : {}
       };
     } catch {
       return null;
     }
   }
-  async function indexDueInRun(ctx, ingest, slugs, run, indexed) {
+  async function indexDueInRun(ctx, ingest, slugs, run, indexed, beingAdded) {
     const status = await ingest.status();
     const indexer = new CollectionIndexer(ctx.host.kv, { blobs: new BlobStore(ctx.host, LIBRARY_KEY) });
     const claims = await claimedPlatforms(ctx.host.kv);
@@ -25494,7 +25530,7 @@ ${zip}`;
         continue;
       }
       const by = claims.get(indexClaim(candidate));
-      if (by !== void 0 && by !== BUILD_HOLDER) {
+      if (beingAdded.includes(candidate) || by !== void 0 && by !== BUILD_HOLDER) {
         waiting.push(candidate);
         continue;
       }
@@ -25506,12 +25542,20 @@ ${zip}`;
   var BUILD_WAIT_MS = 2e3;
   var BUILD_PUBLISH_MS = 6e4;
   var BUILD_PUBLISH_RESERVE_MS = 5e3;
+  var FIRST_PUBLISH_CALLS = 40;
   function count3(platforms2) {
     return `${platforms2} platform${platforms2 === 1 ? "" : "s"}`;
   }
   function names(slugs) {
     const shown = slugs.slice(0, 3).map(labelOf);
     return slugs.length > shown.length ? `${shown.join(", ")} and ${slugs.length - shown.length} more` : shown.join(", ");
+  }
+  async function firstPublishDue(tools, slugs, run) {
+    const { platforms: platforms2 } = await tools.ingest.status();
+    const imported = slugs.filter((slug) => platforms2[slug]?.state === "ingested" && doneInRun(platforms2[slug], run));
+    if (imported.length === 0) return [];
+    const { listed } = await tools.publisher.status();
+    return imported.filter((slug) => listed[slug] === void 0);
   }
   async function buildStep(ctx) {
     const callStartedAt = Date.now();
@@ -25537,9 +25581,35 @@ ${zip}`;
     const sources = ingestable(leftOutPlatforms(await readSettings(ctx.host)));
     const indexed = new Set(token2.indexed ?? []);
     const sofar = (platforms2) => `${platforms2} of ${count3(sources.length)} done.`;
-    const continuation = () => ({ done: [...done], run, indexed: [...indexed] });
+    const adding = token2.adding ?? {};
+    const continuation = () => ({ done: [...done], run, indexed: [...indexed], adding });
+    const publishSlice = async (slug2) => await tools.publisher.publish(slug2, {
+      deadlineAt: Math.min(callStartedAt + budgetMs - BUILD_PUBLISH_RESERVE_MS, Date.now() + BUILD_PUBLISH_MS)
+    });
+    const waitingToAdd = [];
+    const unlisted = await firstPublishDue(tools, sources.map((source) => source.slug), run);
+    for (const slug2 of unlisted) {
+      if ((adding[slug2] ?? 0) >= FIRST_PUBLISH_CALLS) continue;
+      const outcome2 = await withPlatformClaim(ctx.host.kv, slug2, BUILD_HOLDER, async () => {
+        adding[slug2] = (adding[slug2] ?? 0) + 1;
+        try {
+          return describePublish(await publishSlice(slug2));
+        } catch (caught) {
+          adding[slug2] = FIRST_PUBLISH_CALLS;
+          return `publish failed: ${caught instanceof Error ? caught.message : String(caught)}`;
+        }
+      });
+      if (outcome2 === "claimed") {
+        waitingToAdd.push(slug2);
+        continue;
+      }
+      console.log(`[build] ${slug2} added: ${outcome2}`);
+      const imported = await tools.ingest.status();
+      const counted = sources.filter((source) => done.has(source.slug) || doneInRun(imported.platforms[source.slug], run)).length;
+      return json(200, { continueInMs: 0, continuation: continuation(), progress: `${sofar(counted)} Adding the games of ${labelOf(slug2)}.` });
+    }
     const pick2 = await nextRunPlatform(tools.ingest, ctx.host.kv, sources.map((source) => source.slug), run, BUILD_HOLDER, done);
-    const due = "claim" in pick2 ? null : await indexDueInRun(ctx, tools.ingest, sources.map((source) => source.slug), run, indexed);
+    const due = "claim" in pick2 ? null : await indexDueInRun(ctx, tools.ingest, sources.map((source) => source.slug), run, indexed, waitingToAdd);
     if (due !== null && due.slug !== null) {
       const slug2 = due.slug;
       const outcome2 = await withPlatformClaim(ctx.host.kv, indexClaim(slug2), BUILD_HOLDER, async (indexClaimHeld) => {
@@ -25564,6 +25634,13 @@ ${zip}`;
         progress: `${sofar(pick2.done)} Importing ${names(pick2.waitingOn)}.`
       });
     }
+    if ("finished" in pick2 && due?.slug == null && waitingToAdd.length > 0) {
+      return json(200, {
+        continueInMs: BUILD_WAIT_MS,
+        continuation: continuation(),
+        progress: `${sofar(pick2.done)} Adding the games of ${names(waitingToAdd)}.`
+      });
+    }
     if ("finished" in pick2 && due !== null && (due.waiting.length > 0 || due.slug !== null)) {
       return json(200, {
         continueInMs: BUILD_WAIT_MS,
@@ -25576,21 +25653,23 @@ ${zip}`;
       await tools.store.reconcile(PINNED_PLATFORMS.map((platform2) => platform2.slug));
       const platforms2 = (await tools.ingest.status()).platforms;
       const failed = sources.map((source) => source.slug).filter((slug2) => platforms2[slug2]?.state === "failed");
+      const left = unlisted.length === 0 ? "" : ` ${names(unlisted)} ${unlisted.length === 1 ? "is" : "are"} still being added, and ${unlisted.length === 1 ? "follows" : "follow"} by ${unlisted.length === 1 ? "itself" : "themselves"}.`;
+      const ready = pick2.done - failed.length - unlisted.length;
       return json(200, {
         done: true,
-        progress: failed.length === 0 ? `All ${count3(pick2.done)} ${pick2.done === 1 ? "is" : "are"} ready.` : `${pick2.done - failed.length} of ${count3(sources.length)} are ready. ${names(failed)} could not be imported; the Game catalogue page says why.`
+        progress: failed.length === 0 && unlisted.length === 0 ? `All ${count3(pick2.done)} ${pick2.done === 1 ? "is" : "are"} ready.` : `${ready} of ${count3(sources.length)} are ready.${left}${failed.length === 0 ? "" : ` ${names(failed)} could not be imported; the Game catalogue page says why.`}`
       });
     }
     claim = pick2.claim;
     const slug = claim.slug;
     let outcome;
+    let cut = false;
     try {
       outcome = await importAndPublish(tools.ingest, async (target) => {
         const source = sources.find((entry2) => entry2.slug === target);
         if (source !== void 0) await adoptSource(ctx.host.kv, tools.refresher, await checkedSource(tools.store, source, prebuiltBase(INGEST_FORMAT)), null, Date.now());
-        const result = await tools.publisher.publish(target, {
-          deadlineAt: Math.min(callStartedAt + budgetMs - BUILD_PUBLISH_RESERVE_MS, Date.now() + BUILD_PUBLISH_MS)
-        });
+        const result = await publishSlice(target);
+        cut = result.partial;
         return describePublish(result);
       }, slug);
     } finally {
@@ -25609,7 +25688,7 @@ ${zip}`;
     return json(200, {
       continueInMs: 0,
       continuation: continuation(),
-      progress: `${sofar(pick2.done + 1)} ${labelOf(slug)} ${step.state !== "ingested" ? "could not be imported" : published.startsWith("publish failed") ? "is imported, and adding it to the library is tried again by itself" : "is ready"}.`
+      progress: `${sofar(pick2.done + 1)} ${labelOf(slug)} ${step.state !== "ingested" ? "could not be imported" : published.startsWith("publish failed") ? "is imported, and adding it to the library is tried again by itself" : cut ? "is imported, and its games are being added" : "is ready"}.`
     });
   }
 
@@ -30302,11 +30381,12 @@ ${zip}`;
     const tools = catalogueTools(ctx.host);
     const ingest = await tools.ingest.status();
     const kept3 = ingestable(leftOutPlatforms(settings)).map((source) => source.slug);
-    const imported = kept3.filter((slug) => ingest.platforms[slug]?.state === "ingested");
     const failed = kept3.filter((slug) => ingest.platforms[slug]?.state === "failed");
-    const running = await activeRun(ctx.host.kv, now) !== null;
-    const fresh = imported.length === 0 && failed.length === 0 && !await buildStarted(ctx.host.kv);
     const { games, listed } = await tools.publisher.status();
+    const read2 = kept3.filter((slug) => ingest.platforms[slug]?.state === "ingested");
+    const imported = read2.filter((slug) => listed[slug] !== void 0);
+    const running = await activeRun(ctx.host.kv, now) !== null;
+    const fresh = read2.length === 0 && failed.length === 0 && !await buildStarted(ctx.host.kv);
     const phase = fresh ? "new" : failed.length > 0 ? "failed" : imported.length < kept3.length ? "building" : running ? "updating" : "ready";
     return {
       phase,

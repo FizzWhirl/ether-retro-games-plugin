@@ -1544,7 +1544,9 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
   const finalStatus = await ingest.status();
   const ingestedTotal = countIngested(finalStatus, sources);
   const pending = Math.max(0, sources.length - ingestedTotal);
-  const publishedTotal = (await publisher.status()).published;
+  const { published: publishedTotal, listed } = await publisher.status();
+  // On the devices: imported and written to Ether at least once.
+  const readyTotal = sources.filter(({ slug }) => finalStatus.platforms[slug]?.state === "ingested" && listed[slug] !== undefined).length;
 
   // A platform with no catalogue of its own (an alias of another, or one no game list exists for)
   // is never worked on. It is expected, not an error; counting them is more useful than silently
@@ -1616,9 +1618,9 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
   const detail = sentences.join(" ");
   // The job's progress stays short and plain: the Owner wants to know how far it has got and
   // whether anything needs them, not which phase ran. The detail goes to the log.
-  const short = [pending === 0 ? `All ${count(sources.length, "platform")} ${sources.length === 1 ? "is" : "are"} ready.` : `${ingestedTotal} of ${count(sources.length, "platform")} ready.`];
+  const short = [readyTotal === sources.length ? `All ${count(sources.length, "platform")} ${sources.length === 1 ? "is" : "are"} ready.` : `${readyTotal} of ${count(sources.length, "platform")} ready.`];
   if (failureCount > 0) short.push("Some had a problem and are tried again later.");
-  else if (pending > 0 || publishing > 0 || todo.length > 0) short.push(pending > 0 ? "The rest follow by themselves." : "Checking for updates carries on by itself.");
+  else if (pending > 0 || publishing > 0 || todo.length > 0) short.push(readyTotal < sources.length ? "The rest follow by themselves." : "Checking for updates carries on by itself.");
   const progress = short.join(" ");
 
   return {

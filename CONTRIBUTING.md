@@ -72,25 +72,18 @@ starts Claude Code on its branch (`claude.yml`).
 The **codeql** workflow (JavaScript/TypeScript, Python, Actions) runs on every push, pull request and
 weekly. In a private copy it skips itself, since code scanning there needs GitHub Advanced Security.
 
-## Checks on your own pull requests
+## Checks on a pull request
 
-A pull request the Owner opens spends no Actions minutes: ci.yml's and compat.yml's jobs skip it, and
-the same checks run on the Owner's Mac instead. Before pushing, run
+GitHub runs ci.yml on every pull request, and compat.yml when it touches what the clients read. main's branch
+protection requires ci.yml's `gate`. To run the same checks on a Mac first:
 
 ```bash
 scripts/local-ci.sh <branch>
 ```
 
-which checks the branch's exact commit in a clean worktree (actionlint, the manifest, `npm run check`,
-the package through Ether's conformance kit, and Grout, Argosy and the RomM shape diff when the RomM API
-changes; Argosy needs a JDK 17 and Gradle, the diff needs Docker). After pushing, report what passed:
-
-```bash
-scripts/local-ci.sh --report <branch>
-```
-
-That posts a `gate` commit status, which main's branch protection requires. Bot pull requests, pushes
-to main, the daily runs and releases still run on GitHub.
+It checks the branch's exact commit in a clean worktree (actionlint, the manifest, `npm run check`, the package
+through Ether's conformance kit, and Grout, Argosy and the RomM shape diff when the RomM API changes; Argosy needs a
+JDK 17 and Gradle, the diff needs Docker).
 
 ## Upstream drift
 
