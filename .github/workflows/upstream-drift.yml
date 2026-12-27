@@ -1,0 +1,59 @@
+name: upstream-drift
+
+# Once a day: does the r-Roms megathread still read as the code assumes (hosted/scripts/upstream-drift.ts;
+# CONTRIBUTING.md, "Upstream drift")? When it does not, one issue says what differs, and the next clean run
+# closes it. New RomM, Argosy and Grout releases are compat.yml's. Minerva answers GitHub's machines 403, so
+# its part is run by hand.
+
+on:
+  schedule:
+    - cron: "23 6 * * *" # daily, 06:23 UTC
+  workflow_dispatch:
+  # A change to the check is run once, and files nothing.
+  pull_request:
+    paths: ["hosted/scripts/upstream-drift.ts", ".github/workflows/upstream-drift.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-drift-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write # one issue while anything differs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Check
+        id: check
+        run: |
+          drift() { node hosted/scripts/upstream-drift.ts --only rroms > report.md; }
+          differs=false
+          # A host down for a moment is not drift: what differs must still differ ten minutes later.
+          if ! drift; then
+            cat report.md
+            sleep 600
+            drift || differs=true
+          fi
+          cat report.md | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "differs=$differs" >> "$GITHUB_OUTPUT"
+      - name: Open or close the issue
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIFFERS: ${{ steps.check.outputs.differs }}
+        run: |
+          title="Upstream drift: r-Roms changed"
+          if [ "$DIFFERS" = true ]; then
+            scripts/issue-state.sh open "$title" report.md
+          else
+            scripts/issue-state.sh close "$title" "Nothing differs any more."
+          fi

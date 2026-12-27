@@ -5,7 +5,7 @@
 // fetched when a game is opened (`src/sources/retroachievements.ts`).
 //
 // **The key is a RetroAchievements web API key**, `RA_API_KEY` in the build's environment (an Actions
-// secret, or `~/.ether-test/keys/retroachievements.env` for `build-catalogue-local.sh`). Without it the
+// secret). Without it the
 // stage is skipped and the build still succeeds. RetroAchievements takes the key only as the `y` query
 // parameter (api-docs.retroachievements.org, read 2026-12-14), so no URL here is ever logged.
 //

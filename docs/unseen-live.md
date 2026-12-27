@@ -612,8 +612,8 @@ Move an entry to status.md's "Working" list once it has been seen on a device, a
   (`health:v1:failures`); maintenance's last phase counts one platform at a time from local state
   (`health:v2:census`). The page reads two keys and asks nothing of the network. Ether's own drawer
   already shows recent calls, jobs and KV totals, so none of that is repeated. Not counted: what the
-  indexers or the debrid's own search hold, which only a play asks. Upstream drift is checked on the
-  owner's Mac (`scripts/upstream-drift.sh`), so the install cannot show it. On large pack platforms
+  indexers or the debrid's own search hold, which only a play asks. Upstream drift is checked
+  outside it (`hosted/scripts/upstream-drift.ts`), so the install cannot show it. On large pack platforms
   (`c64`), the census no longer loops at `at: 0` when loading holdings overruns the slice budget: it
   skips unused packed buckets (`holdings(..., { packed: false })`), reuses loaded holdings across
   slices until `setIndex.builtAt` changes or the platform finishes, and advances at least one batch

@@ -30,6 +30,15 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: hosted/package-lock.json
+      - name: Lint the workflows
+        env:
+          SHELLCHECK_OPTS: --severity=warning
+        run: |
+          mkdir -p .tmp/actionlint && cd .tmp/actionlint
+          curl -fsSLo a.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  a.tar.gz" | sha256sum -c -
+          tar xzf a.tar.gz actionlint
+          cd ../.. && .tmp/actionlint/actionlint
       - name: Check manifest against Ether's schema and rules
         # check_manifest.py validates against Ether's own schema before applying the cross-field
         # rules the schema cannot express, so a missing jsonschema fails the job instead of

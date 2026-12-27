@@ -32,7 +32,7 @@ services:
       ENABLE_RESCAN_ON_FILESYSTEM_CHANGE: "false"
       ENABLE_SCHEDULED_RESCAN: "false"
     ports:
-      # Another port lets scripts/upstream-drift.sh run beside a parity check (ROMM_PORT, with -p).
+      # ROMM_PORT, with -p, runs a second one beside this.
       - "127.0.0.1:${ROMM_PORT:-8080}:8080"
     volumes:
       - ./library:/romm/library

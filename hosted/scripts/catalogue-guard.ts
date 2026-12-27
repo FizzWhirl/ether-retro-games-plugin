@@ -1,5 +1,5 @@
 // The catalogue's regression guard: a new build against the release it would replace, platform by
-// platform, before `scripts/build-catalogue-local.sh --publish` uploads it.
+// platform, before `catalogue.yml` publishes it.
 //
 //   node scripts/catalogue-guard.ts <previous-dir> <new-dir> [--hold] [--accept-drop <slug>[:<field>]]... [--notes <file>]
 //
@@ -34,7 +34,7 @@
 // time, from indexes an install builds (`providers/collections.ts`, `providers/minerva.ts`): no file of
 // the catalogue records them, so their coverage is not counted here. A host changing under them (Minerva
 // lower-casing its names broke every Minerva play while every count here stood still) is the upstream
-// drift check's to catch (`scripts/upstream-drift.ts`), which `build-catalogue-local.sh` runs first.
+// drift check's to catch (`scripts/upstream-drift.ts`), run daily.
 
 import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
