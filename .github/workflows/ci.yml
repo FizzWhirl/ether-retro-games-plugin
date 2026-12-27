@@ -1,0 +1,93 @@
+name: ci
+
+# One job on a pull request, because Actions bills every job by the minute rounded up and the four
+# separate jobs this used to run cost more in set-up than in checking (owner, 2026-12-14: 1,690
+# job-minutes in two weeks). Node 24 runs the gate again after a merge, not on every push.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    # Skipped on a pull request the Owner opened: scripts/local-ci.sh runs this on their machine and
+    # reports a `gate` status, which main's branch protection requires (owner, 2026-12-14: no Actions
+    # minutes on their own pull requests). Dependabot's pull requests too: Actions cannot
+    # start jobs on this account, and local-ci.sh runs the same checks (owner, 2026-12-19). Pushes and
+    # dispatches still run here.
+    if: github.event_name != 'pull_request' || (github.event.pull_request.user.login != github.repository_owner && github.event.pull_request.user.login != 'dependabot[bot]')
+    # GitHub counts a skipped job as a passing check, so a skipped `gate` would satisfy main's
+    # protection without local-ci.sh having run. Skipped, it carries another name, and only the status
+    # local-ci.sh reports is `gate`.
+    name: ${{ (github.event_name == 'pull_request' && (github.event.pull_request.user.login == github.repository_owner || github.event.pull_request.user.login == 'dependabot[bot]')) && 'gate (on the Owner''s machine)' || 'gate' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # The engines floor (22.18; "22" resolves to the latest 22.x): it runs the TypeScript
+          # sources directly, with type stripping on by default.
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: hosted/package-lock.json
+      - name: Check manifest against Ether's schema and rules
+        # check_manifest.py validates against Ether's own schema before applying the cross-field
+        # rules the schema cannot express, so a missing jsonschema fails the job instead of
+        # silently skipping half the check. The runner's own Python is enough.
+        run: |
+          python3 -m pip install --quiet jsonschema
+          python3 scripts/check_manifest.py manifest.json
+          for f in manifest.json settings.schema.json schemas/plugin-manifest.v1.json dat-sources.json; do
+            python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f"
+          done
+      - name: Install the toolchain
+        working-directory: hosted
+        run: npm ci
+      - name: Gate — typecheck, layers, docs, bundle staleness, tests
+        # The one gate AGENTS.md names. `bundle:check` fails when dist/plugin.js is not what the
+        # sources build: the manifest points at that file, and a stale bundle installs and then
+        # runs last week's code.
+        working-directory: hosted
+        run: npm run check
+      - name: Pack
+        id: pack
+        run: echo "path=$(scripts/pack.sh)" >> "$GITHUB_OUTPUT"
+      - name: Ether conformance kit
+        # Exactly what a release ships, through Ether's own install-time check, with the oldest Ether
+        # release the plugin supports (.github/ether-release).
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ether-check.sh "$(cat .github/ether-release)" "${{ steps.pack.outputs.path }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: etherpkg
+          path: ${{ steps.pack.outputs.path }}
+          retention-days: 14
+
+  node-24:
+    # The current LTS the plugin is developed on, once a change is on main.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: hosted
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: hosted/package-lock.json
+      - run: npm ci
+      - run: npm run check

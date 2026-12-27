@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# The gate, before a commit that touches the plugin. Enable once: git config core.hooksPath .githooks
+set -euo pipefail
+if git diff --cached --name-only | grep -qE '^(hosted/|manifest\.json|settings\.schema\.json|docs/architecture\.md)'; then
+  root="$(git rev-parse --show-toplevel)"; mkdir -p "$root/.tmp"; cd "$root/hosted"
+  npm run check >"$root/.tmp/check.log" 2>&1 || { echo "npm run check failed; commit refused:" >&2; tail -25 "$root/.tmp/check.log" >&2; exit 1; }
+fi

@@ -1,0 +1,404 @@
+name: compat
+
+# Grout and Argosy, each built from its own source, driven against the plugin's RomM API; and the
+# plugin's response shapes diffed against a real RomM (compat/README.md).
+#
+# On a push or pull request the clients run at the refs pinned in compat/clients.json, and RomM at
+# the version the plugin answers as (ROMM_VERSION in hosted/src/romm/routes.ts). Once a day all
+# three also run at their latest release (Argosy's betas included). Releases newer than the pins get
+# one pull request moving the pins (label `client-release`; a draft, also `client-breaks`, when
+# something fails), and Claude Code then works on its branch (ADR-0086). Without the
+# CLAUDE_CODE_OAUTH_TOKEN secret the pull request waits for a person.
+
+on:
+  push:
+    branches: [main]
+    paths: ["hosted/src/**", "hosted/scripts/serve-fixture.ts", "compat/**", ".github/workflows/compat.yml"]
+  # A pull request runs the clients only when it changes the RomM API itself or the harness: five jobs
+  # a push cost more than the gate (owner, 2026-12-14). Any other change to the plugin is driven
+  # against the clients when it reaches main, and every day.
+  pull_request:
+    paths: ["hosted/src/romm/**", "hosted/src/catalogue.ts", "hosted/src/index-catalogue.ts", "hosted/scripts/serve-fixture.ts", "compat/**", ".github/workflows/compat.yml"]
+  schedule:
+    - cron: "41 4 * * *" # daily, 04:41 UTC
+  workflow_dispatch:
+    inputs:
+      latest:
+        description: "Run the clients at their latest release instead of the pin"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  refs:
+    # Skipped on a pull request the Owner opened, and every job after it with it: scripts/local-ci.sh
+    # drives the clients on their machine (owner, 2026-12-14), and Dependabot's
+    # pull requests (owner, 2026-12-19). Pushes to main, the
+    # daily run and dispatches still run here.
+    if: github.event_name != 'pull_request' || (github.event.pull_request.user.login != github.repository_owner && github.event.pull_request.user.login != 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    outputs:
+      grout: ${{ steps.refs.outputs.grout }}
+      argosy: ${{ steps.refs.outputs.argosy }}
+      romm: ${{ steps.refs.outputs.romm }}
+      grout_pin: ${{ steps.refs.outputs.grout_pin }}
+      argosy_pin: ${{ steps.refs.outputs.argosy_pin }}
+      romm_pin: ${{ steps.refs.outputs.romm_pin }}
+      latest: ${{ steps.refs.outputs.latest }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: refs
+        run: |
+          grout_pin="$(jq -r .grout.tag compat/clients.json)"
+          argosy_pin="$(jq -r .argosy.tag compat/clients.json)"
+          romm_pin="$(grep -oE 'ROMM_VERSION = "[^"]+"' hosted/src/romm/routes.ts | cut -d'"' -f2)"
+          echo "grout_pin=$grout_pin" >> "$GITHUB_OUTPUT"
+          echo "argosy_pin=$argosy_pin" >> "$GITHUB_OUTPUT"
+          echo "romm_pin=$romm_pin" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = schedule ] || [ "${{ inputs.latest }}" = true ]; then
+            echo "latest=true" >> "$GITHUB_OUTPUT"
+            echo "grout=$(gh release view -R "$(jq -r .grout.repo compat/clients.json)" --json tagName -q .tagName)" >> "$GITHUB_OUTPUT"
+            # `gh release view` skips prereleases; Argosy's betas are what its users run first.
+            echo "argosy=$(gh api "repos/$(jq -r .argosy.repo compat/clients.json)/releases?per_page=1" -q '.[0].tag_name')" >> "$GITHUB_OUTPUT"
+            echo "romm=$(gh release view -R "$(jq -r .romm.repo compat/clients.json)" --json tagName -q .tagName)" >> "$GITHUB_OUTPUT"
+          else
+            echo "latest=false" >> "$GITHUB_OUTPUT"
+            echo "grout=$(jq -r .grout.commit compat/clients.json)" >> "$GITHUB_OUTPUT"
+            echo "argosy=$(jq -r .argosy.commit compat/clients.json)" >> "$GITHUB_OUTPUT"
+            echo "romm=$romm_pin" >> "$GITHUB_OUTPUT"
+          fi
+          # Tag names come from other projects and reach commands, branch names and Claude's prompt:
+          # letters, digits, dots, dashes and underscores only.
+          for ref in "$(sed -n 's/^grout=//p' "$GITHUB_OUTPUT")" "$(sed -n 's/^argosy=//p' "$GITHUB_OUTPUT")" "$(sed -n 's/^romm=//p' "$GITHUB_OUTPUT")"; do
+            [[ "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || { echo "refusing the release tag name '$ref'" >&2; exit 1; }
+          done
+
+  grout:
+    needs: refs
+    runs-on: ubuntu-latest
+    # Runs Grout's own code: keeps no token, and saves no npm cache that other jobs restore.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rommapp/grout
+          ref: ${{ needs.refs.outputs.grout }}
+          path: .clients/grout
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .clients/grout/go.mod
+          cache: false
+      - name: Serve the plugin
+        run: compat/serve.sh
+      - name: Grout ${{ needs.refs.outputs.grout }} against the plugin
+        run: compat/run-grout.sh .clients/grout http://127.0.0.1:8790/romm
+
+  argosy:
+    needs: refs
+    runs-on: ubuntu-latest
+    # Runs Argosy's own code: keeps no token, and saves no npm cache that other jobs restore.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rommapp/argosy-launcher
+          ref: ${{ needs.refs.outputs.argosy }}
+          path: .clients/argosy
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # The version Argosy's own wrapper names.
+          gradle-version: "8.9"
+      - name: Serve the plugin
+        run: compat/serve.sh
+      - name: Argosy ${{ needs.refs.outputs.argosy }} against the plugin
+        run: compat/run-argosy.sh .clients/argosy http://127.0.0.1:8790/romm
+
+  romm-parity:
+    needs: refs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: hosted/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Start RomM ${{ needs.refs.outputs.romm }}
+        env:
+          VERSION: ${{ needs.refs.outputs.romm }}
+        run: |
+          version="$VERSION"
+          echo "ROMM_VERSION=$version" >> "$GITHUB_ENV"
+          echo "RomM $version" >> "$GITHUB_STEP_SUMMARY"
+          ROMM_VERSION="$version" docker compose -f compat/romm/compose.yml up -d --wait
+      - name: Provision it
+        id: provision
+        run: |
+          python3 -m pip install --quiet requests
+          token="$(python3 compat/romm/provision.py)"
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+      - name: Serve the plugin
+        run: compat/serve.sh
+      - name: Diff the response shapes
+        env:
+          ROMM_TOKEN: ${{ steps.provision.outputs.token }}
+        run: |
+          set -o pipefail
+          node compat/parity.ts --romm http://127.0.0.1:8080 --romm-token "$ROMM_TOKEN" --plugin http://127.0.0.1:8790/romm | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: RomM's log
+        if: failure()
+        run: docker compose -f compat/romm/compose.yml logs --tail 200 romm
+
+  adopt:
+    # Only when the clients ran at their latest release and one of them is newer than its pin.
+    needs: [refs, grout, argosy, romm-parity]
+    if: >-
+      always() && needs.refs.outputs.latest == 'true' && (needs.refs.outputs.grout != needs.refs.outputs.grout_pin ||
+      needs.refs.outputs.argosy != needs.refs.outputs.argosy_pin || needs.refs.outputs.romm != needs.refs.outputs.romm_pin)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+    outputs:
+      branch: ${{ steps.adopt.outputs.branch }}
+      pr: ${{ steps.adopt.outputs.pr }}
+      title: ${{ steps.adopt.outputs.title }}
+      checks: ${{ steps.adopt.outputs.checks }}
+      broken: ${{ steps.adopt.outputs.broken }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GROUT: ${{ needs.refs.outputs.grout }}
+      GROUT_PIN: ${{ needs.refs.outputs.grout_pin }}
+      GROUT_RESULT: ${{ needs.grout.result }}
+      ARGOSY: ${{ needs.refs.outputs.argosy }}
+      ARGOSY_PIN: ${{ needs.refs.outputs.argosy_pin }}
+      ARGOSY_RESULT: ${{ needs.argosy.result }}
+      ROMM: ${{ needs.refs.outputs.romm }}
+      ROMM_PIN: ${{ needs.refs.outputs.romm_pin }}
+      ROMM_RESULT: ${{ needs.romm-parity.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: hosted/package-lock.json
+      - name: Open a pull request moving the pins
+        id: adopt
+        run: |
+          names=() parts=() rows=()
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          pin_client() { # key, name, tag, pin, result
+            local repo sha
+            repo="$(jq -r ".$1.repo" compat/clients.json)"
+            sha="$(gh api "repos/$repo/commits/$3" -q .sha)"
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "no commit for $2 $3" >&2; exit 1; }
+            jq --arg tag "$3" --arg sha "$sha" ".$1.tag = \$tag | .$1.commit = \$sha" compat/clients.json > .tmp/clients.json
+            mv .tmp/clients.json compat/clients.json
+            names+=("$2 $3"); parts+=("$1-$3")
+            rows+=("| $2 [$3](https://github.com/$repo/releases/tag/$3) driven against the plugin ([run]($run)); pin was [$4](https://github.com/$repo/compare/$4...$3) | **$5** |")
+          }
+          mkdir -p .tmp
+          [ "$GROUT" = "$GROUT_PIN" ] || pin_client grout Grout "$GROUT" "$GROUT_PIN" "$GROUT_RESULT"
+          [ "$ARGOSY" = "$ARGOSY_PIN" ] || pin_client argosy Argosy "$ARGOSY" "$ARGOSY_PIN" "$ARGOSY_RESULT"
+          if [ "$ROMM" != "$ROMM_PIN" ]; then
+            sed -i "s/ROMM_VERSION = \"[^\"]*\"/ROMM_VERSION = \"$ROMM\"/" hosted/src/romm/routes.ts
+            names+=("RomM $ROMM"); parts+=("romm-$ROMM")
+            rows+=("| The plugin's reply shapes against RomM [$ROMM](https://github.com/rommapp/romm/releases/tag/$ROMM) ([run]($run)); it answered as [$ROMM_PIN](https://github.com/rommapp/romm/compare/$ROMM_PIN...$ROMM) | **$ROMM_RESULT** |")
+          fi
+          title="Adopt $(printf '%s and ' "${names[@]}" | sed 's/ and $//')"
+          branch="client/$(IFS=-; echo "${parts[*]}")"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null || [ "$(gh pr list --state all --head "$branch" --json number -q length)" != 0 ]; then
+            echo "already proposed: $branch" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          checks=pass
+          (cd hosted && npm ci && npm run build && npm run check) > .tmp/adopt-check.txt 2>&1 || checks=fail
+          broken=false
+          for result in "$GROUT_RESULT" "$ARGOSY_RESULT" "$ROMM_RESULT" "$checks"; do
+            case "$result" in success|pass) ;; *) broken=true ;; esac
+          done
+
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add compat/clients.json hosted/src/romm/routes.ts hosted/dist
+          git commit -q --no-verify -m "$title" -m "By compat.yml, from its run at the latest releases ($run)."
+          git push -q origin "$branch"
+
+          {
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            printf '%s\n' "${rows[@]}"
+            echo "| \`npm run check\` with the pins moved | **$checks** |"
+            echo
+            if [ "$broken" = true ]; then
+              echo "Something fails: a draft until it passes."
+            else
+              echo "Nothing fails."
+            fi
+            echo "Claude Code works on this branch when the repository has the \`CLAUDE_CODE_OAUTH_TOKEN\` secret; \`@claude\` in a comment starts it again."
+            echo
+            echo "<details><summary>npm run check</summary>"
+            echo
+            echo '```'
+            grep -E '^not ok|^# (pass|fail)|error' .tmp/adopt-check.txt | tail -60
+            echo '```'
+            echo "</details>"
+            echo
+            echo "### Before merging"
+            echo
+            echo "- [ ] What changed in the clients' RomM calls, against \`docs/romm-api.md\` and \`docs/client-landscape.md\`"
+            echo "- [ ] Played on a device, if a download or a listing changed"
+          } > .tmp/pr.md
+
+          gh label create client-release --color 1d76db --description "A new Grout, Argosy or RomM release to check and adopt" --force
+          labels=client-release draft=()
+          if [ "$broken" = true ]; then
+            gh label create client-breaks --color b60205 --description "A new Grout, Argosy or RomM release fails against the plugin" --force
+            labels="$labels,client-breaks"
+            draft=(--draft)
+          fi
+          url="$(gh pr create "${draft[@]}" --base main --head "$branch" --title "$title" --label "$labels" --body-file .tmp/pr.md)"
+          pr="${url##*/}"
+          echo "[$title]($url)" >> "$GITHUB_STEP_SUMMARY"
+
+          # Older adoptions still open are superseded by this one.
+          for old in $(gh pr list --state open --label client-release --json number,headRefName -q ".[] | select(.headRefName != \"$branch\") | .number"); do
+            gh pr close "$old" --delete-branch --comment "Superseded by #$pr."
+          done
+          # A pull request opened with this run's token starts no workflows: start its checks.
+          gh workflow run ci.yml --ref "$branch"
+          gh workflow run compat.yml --ref "$branch"
+
+          {
+            echo "branch=$branch"
+            echo "pr=$pr"
+            echo "title=$title"
+            echo "checks=$checks"
+            echo "broken=$broken"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.adopt.outputs.branch != ''
+        with:
+          name: adopt-check
+          path: .tmp/adopt-check.txt
+          retention-days: 14
+
+  claude:
+    # Claude Code on the adoption's branch: a fix when something fails, else new calls worth answering.
+    needs: [refs, grout, argosy, romm-parity, adopt]
+    if: always() && needs.adopt.outputs.branch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    env:
+      HAS_CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - if: env.HAS_CLAUDE != 'true'
+        env:
+          PR: ${{ needs.adopt.outputs.pr }}
+        run: echo "No CLAUDE_CODE_OAUTH_TOKEN secret, so #$PR waits for a person." | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: env.HAS_CLAUDE == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.adopt.outputs.branch }}
+      # Each client's source at its new release, and its changes since the pin, for Claude to read.
+      # No history is left behind (.git is removed), so git there cannot reach another repository.
+      - if: env.HAS_CLAUDE == 'true'
+        name: The new releases' source and changes
+        env:
+          GROUT: ${{ needs.refs.outputs.grout }}
+          GROUT_PIN: ${{ needs.refs.outputs.grout_pin }}
+          ARGOSY: ${{ needs.refs.outputs.argosy }}
+          ARGOSY_PIN: ${{ needs.refs.outputs.argosy_pin }}
+          ROMM: ${{ needs.refs.outputs.romm }}
+          ROMM_PIN: ${{ needs.refs.outputs.romm_pin }}
+        run: |
+          mkdir -p .tmp/upstream .upstream
+          fetch() { # name, repo, tag, pin
+            [ "$3" = "$4" ] && return 0
+            git clone -q --filter=blob:none --no-checkout "https://github.com/$2.git" ".upstream/$1"
+            git -C ".upstream/$1" checkout -q "$3"
+            git -C ".upstream/$1" diff --stat "$4" "$3" > ".tmp/upstream/$1.stat" || true
+            git -C ".upstream/$1" diff "$4" "$3" | head -c 2000000 > ".tmp/upstream/$1.diff" || true
+            rm -rf ".upstream/$1/.git"
+          }
+          fetch grout rommapp/grout "$GROUT" "$GROUT_PIN"
+          fetch argosy rommapp/argosy-launcher "$ARGOSY" "$ARGOSY_PIN"
+          fetch romm rommapp/romm "$ROMM" "$ROMM_PIN"
+      - if: env.HAS_CLAUDE == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: adopt-check
+          path: .tmp
+      - if: env.HAS_CLAUDE == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: hosted/package-lock.json
+      - if: env.HAS_CLAUDE == 'true'
+        working-directory: hosted
+        run: npm ci
+      - if: env.HAS_CLAUDE == 'true'
+        uses: ./.github/actions/adopt-with-claude
+        with:
+          token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          branch: ${{ needs.adopt.outputs.branch }}
+          pr: ${{ needs.adopt.outputs.pr }}
+          title: ${{ needs.adopt.outputs.title }}
+          task: |
+            This branch moves the pins in compat/clients.json (Grout, Argosy) and ROMM_VERSION in
+            hosted/src/romm/routes.ts (the RomM version the plugin answers as) to new releases.
+
+            Results:
+            - Grout driven against the plugin: ${{ needs.grout.result }}; Argosy: ${{ needs.argosy.result }};
+              the plugin's reply shapes against RomM: ${{ needs.romm-parity.result }}
+              (`gh run view ${{ github.run_id }} --log-failed`).
+            - `npm run check` with the pins moved: ${{ needs.adopt.outputs.checks }} (.tmp/adopt-check.txt).
+            - .upstream/<name>/ is each new release's source; .tmp/upstream/<name>.stat and .diff are
+              its changes since the pin (the diff cut at 2 MB).
+
+            ${{ needs.adopt.outputs.broken == 'true' && 'Something fails. Make the plugin answer these releases: fix hosted/src/ with tests, or, for a RomM parity difference no client reads, add it to compat/romm-parity-baseline.txt under a group whose reason fits. compat/README.md explains each check; the PR''s own compat run (started on this branch) shows whether a fix holds.' || 'Nothing fails. Read the changes for RomM calls or fields the clients now use that the plugin does not answer, or answers differently from RomM, as Argosy''s checksums and Grout''s platform_fs_slug were (docs/unseen-live.md). If there are none, comment on the pull request saying so and change nothing.' }}
+
+            Before changing a listing or a download, read docs/client-landscape.md: Argosy and Grout
+            want opposite shapes. Update the versions named in docs/status.md and docs/client-landscape.md.

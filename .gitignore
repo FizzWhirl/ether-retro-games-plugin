@@ -1,0 +1,23 @@
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+
+# the hosted build's toolchain: installed, not committed
+node_modules/
+
+# derived ingest state, rebuilt by the setup step. Anchored to the repository root so it does
+# not also hide `hosted/data/`, which holds the BIOS manifest source the build embeds — that
+# one is an input, not derived state, and hiding it left a tracked generated file with no way
+# to regenerate it on a fresh clone.
+/data/
+.tmp/
+
+# Finder's copies of a file (`xiso 2.ts`, `ADR 3.md`): never the code. Committed once, they were
+# compiled and tested beside their originals; `npm run layers:check` refuses a tracked one too.
+* [0-9].*
+* [0-9][0-9].*
+
+# the Argosy compat suite's Gradle state and build (compat/run-argosy.sh)
+compat/argosy/.gradle/
+compat/argosy/build/

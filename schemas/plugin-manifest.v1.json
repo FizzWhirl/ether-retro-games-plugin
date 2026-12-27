@@ -1,0 +1,2761 @@
+{
+  "$id": "https://ether.dev/schemas/plugin-manifest.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A Stremio add-on manifest plus the ether block. This schema mirrors the rules enforced by internal/plugins Manifest.Validate; the Go validator is authoritative.",
+  "properties": {
+    "adult": {
+      "type": "boolean"
+    },
+    "background": {
+      "type": "string"
+    },
+    "behaviorHints": true,
+    "catalogs": {
+      "items": {
+        "properties": {
+          "extra": true,
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "description": {
+      "maxLength": 300,
+      "type": "string"
+    },
+    "ether": {
+      "properties": {
+        "author": {
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "capabilities": {
+          "items": {
+            "enum": [
+              "stream_source",
+              "debrid_provider",
+              "list_source",
+              "metadata",
+              "sign_in",
+              "plugin_directory",
+              "livetv_channels",
+              "subtitles",
+              "markers",
+              "notify",
+              "events",
+              "flow_actions",
+              "ranking_step",
+              "rule_condition",
+              "tools",
+              "ui",
+              "onair_content",
+              "livetv_pack",
+              "poster_badges",
+              "catalog_provider",
+              "kind_resolver",
+              "frontend_adapter",
+              "matcher",
+              "live_events",
+              "screens",
+              "debrid_cache_hints",
+              "debrid_cache_hints_search"
+            ]
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "cluster": {
+          "enum": [
+            "leader",
+            "every_node"
+          ]
+        },
+        "contributes": {
+          "description": "Per-capability metadata. Mandatory metadata is enforced by the Go validator.",
+          "properties": {
+            "channels": {
+              "properties": {
+                "refresh": {
+                  "type": "string"
+                },
+                "test": {
+                  "const": true
+                }
+              },
+              "required": [
+                "test"
+              ],
+              "type": "object"
+            },
+            "commands": {
+              "items": {
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "maxLength": 40,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "label",
+                  "action"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "events": {
+              "description": "Event subscriptions and custom events published to Ether's event bus. At least one of subscribe or publish is required when events capability is declared.",
+              "properties": {
+                "publish": {
+                  "items": {
+                    "properties": {
+                      "description": {
+                        "maxLength": 200,
+                        "type": "string"
+                      },
+                      "fields": {
+                        "items": {
+                          "properties": {
+                            "description": {
+                              "maxLength": 200,
+                              "type": "string"
+                            },
+                            "enum": {
+                              "items": {
+                                "properties": {
+                                  "label": {
+                                    "maxLength": 60,
+                                    "type": "string"
+                                  },
+                                  "value": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "value"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "example": true,
+                            "filterable": {
+                              "type": "boolean"
+                            },
+                            "label": {
+                              "maxLength": 60,
+                              "type": "string"
+                            },
+                            "name": {
+                              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)*$",
+                              "type": "string"
+                            },
+                            "pii": {
+                              "type": "boolean"
+                            },
+                            "secret": {
+                              "type": "boolean"
+                            },
+                            "type": {
+                              "enum": [
+                                "string",
+                                "int",
+                                "float",
+                                "bool",
+                                "duration_ms",
+                                "timestamp",
+                                "enum",
+                                "string_list",
+                                "object"
+                              ],
+                              "type": "string"
+                            },
+                            "unit": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "type",
+                            "label"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 64,
+                        "type": "array"
+                      },
+                      "key": {
+                        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){0,2}$",
+                        "type": "string"
+                      },
+                      "label": {
+                        "maxLength": 60,
+                        "type": "string"
+                      },
+                      "version": {
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "label"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 64,
+                  "type": "array"
+                },
+                "subscribe": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "flowActions": {
+              "description": "Custom actions contributed to Ether Flows (requires flow_actions capability).",
+              "items": {
+                "properties": {
+                  "description": {
+                    "maxLength": 200,
+                    "type": "string"
+                  },
+                  "icon": {
+                    "type": "string"
+                  },
+                  "idempotent": {
+                    "type": "boolean"
+                  },
+                  "key": {
+                    "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                    "type": "string"
+                  },
+                  "label": {
+                    "maxLength": 60,
+                    "type": "string"
+                  },
+                  "outputs": {
+                    "items": {
+                      "properties": {
+                        "description": {
+                          "maxLength": 200,
+                          "type": "string"
+                        },
+                        "enum": {
+                          "items": {
+                            "properties": {
+                              "label": {
+                                "maxLength": 60,
+                                "type": "string"
+                              },
+                              "value": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "value"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "example": true,
+                        "filterable": {
+                          "type": "boolean"
+                        },
+                        "label": {
+                          "maxLength": 60,
+                          "type": "string"
+                        },
+                        "name": {
+                          "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*)*$",
+                          "type": "string"
+                        },
+                        "pii": {
+                          "type": "boolean"
+                        },
+                        "secret": {
+                          "type": "boolean"
+                        },
+                        "type": {
+                          "enum": [
+                            "string",
+                            "int",
+                            "float",
+                            "bool",
+                            "duration_ms",
+                            "timestamp",
+                            "enum",
+                            "string_list",
+                            "object"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "type",
+                        "label"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 64,
+                    "type": "array"
+                  },
+                  "params": {
+                    "items": {
+                      "properties": {
+                        "default": true,
+                        "description": {
+                          "maxLength": 200,
+                          "type": "string"
+                        },
+                        "enum": {
+                          "items": {
+                            "properties": {
+                              "label": {
+                                "maxLength": 60,
+                                "type": "string"
+                              },
+                              "value": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "value"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "key": {
+                          "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$",
+                          "type": "string"
+                        },
+                        "label": {
+                          "maxLength": 60,
+                          "type": "string"
+                        },
+                        "picker": {
+                          "enum": [
+                            "channel",
+                            "viewer",
+                            "library",
+                            "source",
+                            "event",
+                            "plugin"
+                          ],
+                          "type": "string"
+                        },
+                        "required": {
+                          "type": "boolean"
+                        },
+                        "secret": {
+                          "type": "boolean"
+                        },
+                        "template": {
+                          "type": "boolean"
+                        },
+                        "type": {
+                          "enum": [
+                            "string",
+                            "int",
+                            "float",
+                            "bool",
+                            "duration_ms",
+                            "timestamp",
+                            "enum",
+                            "string_list",
+                            "object"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "type",
+                        "label"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 64,
+                    "type": "array"
+                  },
+                  "route": {
+                    "pattern": "^/",
+                    "type": "string"
+                  },
+                  "sideEffect": {
+                    "type": "boolean"
+                  },
+                  "timeout": {
+                    "description": "Go duration up to 60s (default 30s).",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "label",
+                  "route"
+                ],
+                "type": "object"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            "frontendAdapters": {
+              "items": {
+                "properties": {
+                  "auth": {
+                    "type": "string"
+                  },
+                  "clients": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "defaultPort": {
+                    "type": "integer"
+                  },
+                  "icon": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "libraries": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "pairingCodeLength": {
+                    "default": 10,
+                    "description": "One-time code length in Connect apps when pairing paths are declared.",
+                    "maximum": 10,
+                    "minimum": 6,
+                    "type": "integer"
+                  },
+                  "pairingPaths": {
+                    "description": "Exact adapter subpaths accepting credential-less POSTs for pairing on token or Basic adapters.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 16,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
+                  "pathPrefix": {
+                    "type": "string"
+                  },
+                  "protocolHint": {
+                    "type": "string"
+                  },
+                  "publicPaths": {
+                    "description": "Exact adapter subpaths accepting GET without Authorization on token or Basic adapters.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 16,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
+                  "searchPaths": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "uploadPaths": {
+                    "description": "Adapter subpath globs that accept uploads streamed to disk. The smallest matching maxBytes applies to the entire wire body.",
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "maxBytes": {
+                          "maximum": 536870912,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "path": {
+                          "maxLength": 256,
+                          "pattern": "^/",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "maxBytes"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 16,
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "integration": {
+              "properties": {
+                "adds": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 4,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "connect": {
+                  "enum": [
+                    "fields",
+                    "device_code",
+                    "none"
+                  ]
+                },
+                "logo": {
+                  "type": "string"
+                },
+                "test": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "category",
+                "adds",
+                "connect"
+              ],
+              "type": "object"
+            },
+            "integrations": {
+              "items": {
+                "properties": {
+                  "defaultEnabled": {
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "key": {
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                    "type": "string"
+                  },
+                  "label": {
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "local": {
+                    "type": "boolean"
+                  },
+                  "logo": {
+                    "type": "string"
+                  },
+                  "mediaKinds": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "requiredFields": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 24,
+                    "type": "array"
+                  },
+                  "role": {
+                    "enum": [
+                      "catalog",
+                      "enrichment",
+                      "source"
+                    ]
+                  },
+                  "settings": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 24,
+                    "type": "array"
+                  },
+                  "jobRefreshHours": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 168
+                  },
+                  "testRoute": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "role",
+                  "label",
+                  "description",
+                  "mediaKinds"
+                ],
+                "type": "object"
+              },
+              "maxItems": 32,
+              "type": "array"
+            },
+            "listSources": {
+              "items": {
+                "properties": {
+                  "catalog": {
+                    "type": "string"
+                  },
+                  "hint": {
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "maxItems": {
+                    "maximum": 2000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "params": true,
+                  "refresh": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "label",
+                  "catalog"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "liveFeeds": {
+              "items": {
+                "properties": {
+                  "entityKinds": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "minIntervalSec": {
+                    "type": "integer"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "markers": {
+              "properties": {
+                "kinds": {
+                  "items": {
+                    "enum": [
+                      "intro",
+                      "credits",
+                      "recap",
+                      "preview"
+                    ]
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "kinds"
+              ],
+              "type": "object"
+            },
+            "mediaKinds": {
+              "items": {
+                "properties": {
+                  "art": {
+                    "items": {
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "role": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "browse": {
+                    "properties": {
+                      "expand": {
+                        "properties": {
+                          "facets": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "levels": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "ttlHours": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "facets": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "liveSearch": {
+                        "type": "boolean"
+                      },
+                      "search": {
+                        "type": "boolean"
+                      },
+                      "searchFields": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "sorts": {
+                        "items": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "title",
+                                "added",
+                                "released",
+                                "year",
+                                "rating",
+                                "index",
+                                "lastViewed"
+                              ]
+                            },
+                            {
+                              "pattern": "^field:[a-z][a-zA-Z0-9_]{0,39}$",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "cache": {
+                    "properties": {
+                      "maxBytes": {
+                        "type": "integer"
+                      },
+                      "ttl": {
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "fields": {
+                    "items": {
+                      "properties": {
+                        "enum": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "fact": {
+                          "type": "boolean"
+                        },
+                        "facetValues": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "maxItems": 64,
+                          "uniqueItems": true,
+                          "type": "array"
+                        },
+                        "indexed": {
+                          "type": "boolean"
+                        },
+                        "key": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "rules": {
+                          "type": "boolean"
+                        },
+                        "presence": {
+                          "type": "boolean"
+                        },
+                        "type": {
+                          "enum": [
+                            "string",
+                            "int",
+                            "float",
+                            "bool",
+                            "date",
+                            "duration",
+                            "enum",
+                            "strings",
+                            "people"
+                          ]
+                        },
+                        "values": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "import": {
+                    "properties": {
+                      "identify": {
+                        "type": "boolean"
+                      },
+                      "links": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "levels": {
+                    "items": {
+                      "properties": {
+                        "container": {
+                          "type": "boolean"
+                        },
+                        "key": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "labelPlural": {
+                          "type": "string"
+                        },
+                        "launchable": {
+                          "type": "boolean"
+                        },
+                        "media": {
+                          "enum": [
+                            "video",
+                            "music",
+                            "audiobook",
+                            "book",
+                            "podcast",
+                            "photo"
+                          ]
+                        },
+                        "members": {
+                          "type": "boolean"
+                        },
+                        "parent": {
+                          "type": "string"
+                        },
+                        "playable": {
+                          "type": "boolean"
+                        },
+                        "presentation": {
+                          "properties": {
+                            "cardShape": {
+                              "type": "string"
+                            },
+                            "detailFacts": {
+                              "items": {
+                                "properties": {
+                                  "field": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "viewerActions": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "role": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "library": {
+                    "properties": {
+                      "card": {
+                        "enum": [
+                          "poster",
+                          "landscape",
+                          "square"
+                        ]
+                      },
+                      "catalogueField": {
+                        "type": "string"
+                      },
+                      "dateDisplay": {
+                        "enum": [
+                          "year",
+                          "date"
+                        ]
+                      },
+                      "experience": {
+                        "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                        "type": "string"
+                      },
+                      "icon": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "shelves": {
+                        "items": {
+                          "properties": {
+                            "direction": {
+                              "enum": [
+                                "asc",
+                                "desc"
+                              ]
+                            },
+                            "facet": {
+                              "type": "string"
+                            },
+                            "filters": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": {
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "type": "object"
+                                },
+                                {
+                                  "properties": {
+                                    "exclude": {
+                                      "items": {
+                                        "properties": {
+                                          "field": {
+                                            "type": "string"
+                                          },
+                                          "label": {
+                                            "type": "string"
+                                          },
+                                          "labels": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "op": {
+                                            "type": "string"
+                                          },
+                                          "value": {}
+                                        },
+                                        "type": "object"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "groups": {
+                                      "items": {
+                                        "properties": {
+                                          "action": {
+                                            "type": "string"
+                                          },
+                                          "match": {
+                                            "type": "string"
+                                          },
+                                          "mediaType": {
+                                            "type": "string"
+                                          },
+                                          "name": {
+                                            "type": "string"
+                                          },
+                                          "rules": {
+                                            "items": {
+                                              "properties": {
+                                                "field": {
+                                                  "type": "string"
+                                                },
+                                                "label": {
+                                                  "type": "string"
+                                                },
+                                                "labels": {
+                                                  "items": {
+                                                    "type": "string"
+                                                  },
+                                                  "type": "array"
+                                                },
+                                                "op": {
+                                                  "type": "string"
+                                                },
+                                                "value": {}
+                                              },
+                                              "type": "object"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "scope": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "type": "object"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "match": {
+                                      "type": "string"
+                                    },
+                                    "rules": {
+                                      "items": {
+                                        "properties": {
+                                          "field": {
+                                            "type": "string"
+                                          },
+                                          "label": {
+                                            "type": "string"
+                                          },
+                                          "labels": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "op": {
+                                            "type": "string"
+                                          },
+                                          "value": {}
+                                        },
+                                        "type": "object"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "showSpecials": {
+                                      "type": "boolean"
+                                    },
+                                    "visibilityDefault": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                {
+                                  "properties": {
+                                    "field": {
+                                      "type": "string"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "labels": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "op": {
+                                      "type": "string"
+                                    },
+                                    "value": {}
+                                  },
+                                  "type": "object"
+                                },
+                                {
+                                  "items": {
+                                    "properties": {
+                                      "field": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "labels": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "op": {
+                                        "type": "string"
+                                      },
+                                      "value": {}
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                }
+                              ]
+                            },
+                            "key": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "layout": {
+                              "type": "string"
+                            },
+                            "level": {
+                              "type": "string"
+                            },
+                            "purpose": {
+                              "type": "string"
+                            },
+                            "sort": {
+                              "enum": [
+                                "title",
+                                "added",
+                                "released",
+                                "year",
+                                "rating",
+                                "index",
+                                "lastViewed"
+                              ]
+                            },
+                            "value": {
+                              "type": "string"
+                            },
+                            "values": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "tabs": {
+                        "items": {
+                          "properties": {
+                            "card": {
+                              "enum": [
+                                "poster",
+                                "landscape",
+                                "square"
+                              ]
+                            },
+                            "direction": {
+                              "enum": [
+                                "asc",
+                                "desc"
+                              ]
+                            },
+                            "facet": {
+                              "type": "string"
+                            },
+                            "filters": {
+                              "properties": {
+                                "exclude": {
+                                  "items": {
+                                    "properties": {
+                                      "field": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "labels": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "op": {
+                                        "type": "string"
+                                      },
+                                      "value": {}
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "groups": {
+                                  "items": {
+                                    "properties": {
+                                      "action": {
+                                        "type": "string"
+                                      },
+                                      "match": {
+                                        "type": "string"
+                                      },
+                                      "mediaType": {
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "rules": {
+                                        "items": {
+                                          "properties": {
+                                            "field": {
+                                              "type": "string"
+                                            },
+                                            "label": {
+                                              "type": "string"
+                                            },
+                                            "labels": {
+                                              "items": {
+                                                "type": "string"
+                                              },
+                                              "type": "array"
+                                            },
+                                            "op": {
+                                              "type": "string"
+                                            },
+                                            "value": {}
+                                          },
+                                          "type": "object"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "scope": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "match": {
+                                  "type": "string"
+                                },
+                                "rules": {
+                                  "items": {
+                                    "properties": {
+                                      "field": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "labels": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "op": {
+                                        "type": "string"
+                                      },
+                                      "value": {}
+                                    },
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "showSpecials": {
+                                  "type": "boolean"
+                                },
+                                "visibilityDefault": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "key": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "enum": [
+                                "recommended",
+                                "library",
+                                "collections",
+                                "people",
+                                "view",
+                                "live"
+                              ]
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "layout": {
+                              "enum": [
+                                "grid",
+                                "list",
+                                "timeline"
+                              ]
+                            },
+                            "level": {
+                              "type": "string"
+                            },
+                            "order": {
+                              "enum": [
+                                "count",
+                                "name"
+                              ]
+                            },
+                            "search": {
+                              "type": "boolean"
+                            },
+                            "searchPlaceholder": {
+                              "type": "string"
+                            },
+                            "shelves": {
+                              "items": {
+                                "properties": {
+                                  "direction": {
+                                    "enum": [
+                                      "asc",
+                                      "desc"
+                                    ]
+                                  },
+                                  "facet": {
+                                    "type": "string"
+                                  },
+                                  "filters": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": {
+                                          "items": {
+                                            "type": "string"
+                                          },
+                                          "type": "array"
+                                        },
+                                        "type": "object"
+                                      },
+                                      {
+                                        "properties": {
+                                          "exclude": {
+                                            "items": {
+                                              "properties": {
+                                                "field": {
+                                                  "type": "string"
+                                                },
+                                                "label": {
+                                                  "type": "string"
+                                                },
+                                                "labels": {
+                                                  "items": {
+                                                    "type": "string"
+                                                  },
+                                                  "type": "array"
+                                                },
+                                                "op": {
+                                                  "type": "string"
+                                                },
+                                                "value": {}
+                                              },
+                                              "type": "object"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "groups": {
+                                            "items": {
+                                              "properties": {
+                                                "action": {
+                                                  "type": "string"
+                                                },
+                                                "match": {
+                                                  "type": "string"
+                                                },
+                                                "mediaType": {
+                                                  "type": "string"
+                                                },
+                                                "name": {
+                                                  "type": "string"
+                                                },
+                                                "rules": {
+                                                  "items": {
+                                                    "properties": {
+                                                      "field": {
+                                                        "type": "string"
+                                                      },
+                                                      "label": {
+                                                        "type": "string"
+                                                      },
+                                                      "labels": {
+                                                        "items": {
+                                                          "type": "string"
+                                                        },
+                                                        "type": "array"
+                                                      },
+                                                      "op": {
+                                                        "type": "string"
+                                                      },
+                                                      "value": {}
+                                                    },
+                                                    "type": "object"
+                                                  },
+                                                  "type": "array"
+                                                },
+                                                "scope": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "type": "object"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "match": {
+                                            "type": "string"
+                                          },
+                                          "rules": {
+                                            "items": {
+                                              "properties": {
+                                                "field": {
+                                                  "type": "string"
+                                                },
+                                                "label": {
+                                                  "type": "string"
+                                                },
+                                                "labels": {
+                                                  "items": {
+                                                    "type": "string"
+                                                  },
+                                                  "type": "array"
+                                                },
+                                                "op": {
+                                                  "type": "string"
+                                                },
+                                                "value": {}
+                                              },
+                                              "type": "object"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "showSpecials": {
+                                            "type": "boolean"
+                                          },
+                                          "visibilityDefault": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "type": "object"
+                                      },
+                                      {
+                                        "properties": {
+                                          "field": {
+                                            "type": "string"
+                                          },
+                                          "label": {
+                                            "type": "string"
+                                          },
+                                          "labels": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "op": {
+                                            "type": "string"
+                                          },
+                                          "value": {}
+                                        },
+                                        "type": "object"
+                                      },
+                                      {
+                                        "items": {
+                                          "properties": {
+                                            "field": {
+                                              "type": "string"
+                                            },
+                                            "label": {
+                                              "type": "string"
+                                            },
+                                            "labels": {
+                                              "items": {
+                                                "type": "string"
+                                              },
+                                              "type": "array"
+                                            },
+                                            "op": {
+                                              "type": "string"
+                                            },
+                                            "value": {}
+                                          },
+                                          "type": "object"
+                                        },
+                                        "type": "array"
+                                      }
+                                    ]
+                                  },
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "layout": {
+                                    "type": "string"
+                                  },
+                                  "level": {
+                                    "type": "string"
+                                  },
+                                  "purpose": {
+                                    "type": "string"
+                                  },
+                                  "sort": {
+                                    "enum": [
+                                      "title",
+                                      "added",
+                                      "released",
+                                      "year",
+                                      "rating",
+                                      "index",
+                                      "lastViewed"
+                                    ]
+                                  },
+                                  "value": {
+                                    "type": "string"
+                                  },
+                                  "values": {
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "sort": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "title",
+                                    "added",
+                                    "released",
+                                    "year",
+                                    "rating",
+                                    "index",
+                                    "lastViewed"
+                                  ]
+                                },
+                                {
+                                  "pattern": "^field:[a-z][a-zA-Z0-9_]{0,39}$",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "when": {
+                        "properties": {
+                          "dates": {
+                            "items": {
+                              "properties": {
+                                "from": {
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "type": "string"
+                                },
+                                "yearly": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "dayparts": {
+                            "items": {
+                              "enum": [
+                                "morning",
+                                "afternoon",
+                                "evening",
+                                "late"
+                              ]
+                            },
+                            "type": "array"
+                          },
+                          "days": {
+                            "items": {
+                              "maximum": 6,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "type": "array"
+                          },
+                          "fromHour": {
+                            "maximum": 24,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "holidays": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "months": {
+                            "items": {
+                              "maximum": 12,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "type": "array"
+                          },
+                          "toHour": {
+                            "maximum": 24,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "lyrics": {
+                    "type": "boolean"
+                  },
+                  "match": {
+                    "properties": {
+                      "thresholdDefault": {
+                        "type": "number"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "media": {
+                    "enum": [
+                      "video",
+                      "music",
+                      "audiobook",
+                      "book",
+                      "podcast",
+                      "photo"
+                    ]
+                  },
+                  "metadataOnly": {
+                    "type": "boolean"
+                  },
+                  "present": {
+                    "properties": {
+                      "adapterOnly": {
+                        "type": "boolean"
+                      },
+                      "mediaBrowser": {
+                        "properties": {
+                          "collectionType": {
+                            "type": "string"
+                          },
+                          "default": {
+                            "type": "boolean"
+                          },
+                          "itemTypes": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "plex": {
+                        "properties": {
+                          "base": {
+                            "type": "string"
+                          },
+                          "default": {
+                            "type": "boolean"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "silo": {
+                        "properties": {
+                          "default": {
+                            "type": "boolean"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "stremio": {
+                        "properties": {
+                          "default": {
+                            "type": "boolean"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "vela": {
+                        "properties": {
+                          "default": {
+                            "type": "boolean"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "xtream": {
+                        "properties": {
+                          "category": {
+                            "type": "string"
+                          },
+                          "default": {
+                            "type": "boolean"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "related": {
+                    "properties": {
+                      "continuation": {
+                        "type": "boolean"
+                      },
+                      "similar": {
+                        "type": "boolean"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "searchCategories": {
+                    "items": {
+                      "maximum": 8999,
+                      "minimum": 1000,
+                      "type": "integer"
+                    },
+                    "maxItems": 16,
+                    "type": "array"
+                  },
+                  "sync": {
+                    "properties": {
+                      "mode": {
+                        "type": "string"
+                      },
+                      "refresh": {
+                        "type": "string"
+                      },
+                      "onOpen": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "job": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{0,63}$"
+                          }
+                        }
+                      },
+                      "undo": {
+                        "enum": [
+                          "snapshots",
+                          "ids"
+                        ]
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "metadata": {
+              "properties": {
+                "episodeOrders": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "images": {
+                  "type": "boolean"
+                },
+                "lists": {
+                  "type": "boolean"
+                },
+                "people": {
+                  "type": "boolean"
+                },
+                "search": {
+                  "type": "boolean"
+                },
+                "source": {
+                  "type": "boolean"
+                },
+                "types": {
+                  "items": {
+                    "enum": [
+                      "movie",
+                      "show"
+                    ]
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            },
+            "notification": {
+              "properties": {
+                "fields": true,
+                "formats": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "maxLength": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "sendTest": {
+                  "const": true
+                }
+              },
+              "required": [
+                "sendTest"
+              ],
+              "type": "object"
+            },
+            "onairFeeds": {
+              "items": {
+                "properties": {
+                  "fields": {
+                    "additionalProperties": {
+                      "enum": [
+                        "text",
+                        "number",
+                        "image",
+                        "list"
+                      ]
+                    },
+                    "type": "object"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "maxAge": {
+                    "type": "string"
+                  },
+                  "sample": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "id",
+                  "fields",
+                  "maxAge"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "onairSegments": {
+              "items": {
+                "properties": {
+                  "duration": {
+                    "maximum": 600,
+                    "minimum": 4,
+                    "multipleOf": 4,
+                    "type": "integer"
+                  },
+                  "feeds": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "file": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "rating": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "duration",
+                  "file",
+                  "feeds"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "pages": {
+              "items": {
+                "properties": {
+                  "group": {
+                    "type": "string"
+                  },
+                  "icon": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "route": {
+                    "pattern": "^/",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "label",
+                  "route"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "posterBadges": {
+              "items": {
+                "properties": {
+                  "ratingIconSvg": {
+                    "description": "Optional static SVG up to 8192 bytes. Requires ratingMark.",
+                    "maxLength": 8192,
+                    "type": "string"
+                  },
+                  "ratingMark": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9 .&+-]{0,11}$",
+                    "type": "string"
+                  },
+                  "description": {
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "key": {
+                    "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                    "type": "string"
+                  },
+                  "label": {
+                    "maxLength": 40,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "label"
+                ],
+                "type": "object"
+              },
+              "maxItems": 4,
+              "type": "array"
+            },
+            "rankingSteps": {
+              "items": {
+                "properties": {
+                  "budget": true,
+                  "editor": true,
+                  "hint": {
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "maxLength": 40,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "label"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "ruleConditions": {
+              "items": {
+                "properties": {
+                  "editor": true,
+                  "key": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "operators": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "key",
+                  "label"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "screens": {
+              "items": {
+                "properties": {
+                  "actions": {
+                    "additionalProperties": {
+                      "properties": {
+                        "args": {
+                          "additionalProperties": {
+                            "properties": {
+                              "enum": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "max": {
+                                "type": "integer"
+                              },
+                              "min": {
+                                "type": "integer"
+                              },
+                              "required": {
+                                "type": "boolean"
+                              },
+                              "type": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "object"
+                        },
+                        "confirm": {
+                          "type": "string"
+                        },
+                        "rate": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": "object"
+                  },
+                  "contentRating": {
+                    "type": "string"
+                  },
+                  "default": {
+                    "type": "boolean"
+                  },
+                  "frontends": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "icon": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "libraryKind": {
+                    "type": "string"
+                  },
+                  "pages": {
+                    "additionalProperties": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "type": "object"
+                  },
+                  "placement": {
+                    "type": "string"
+                  },
+                  "sections": {},
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "setup": {
+              "properties": {
+                "closing": {
+                  "description": "Markdown shown after all steps pass or are skipped. Supports $t: strings.",
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "intro": {
+                  "description": "Markdown shown before the steps. Supports $t: strings.",
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "steps": {
+                  "items": {
+                    "properties": {
+                      "pairing": {
+                        "additionalProperties": false,
+                        "description": "Use Ether pairing for a frontend adapter with pairingPaths, or declare both plugin-issued routes.",
+                        "oneOf": [
+                          { "required": ["adapter"], "not": { "anyOf": [{ "required": ["start"] }, { "required": ["poll"] }] } },
+                          { "required": ["start", "poll"], "not": { "required": ["adapter"] } }
+                        ],
+                        "properties": {
+                          "adapter": {
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                            "type": "string"
+                          },
+                          "poll": {
+                            "pattern": "^/ether/v1/setup/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                            "type": "string"
+                          },
+                          "start": {
+                            "pattern": "^/ether/v1/setup/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "steps"
+              ],
+              "type": "object"
+            },
+            "slots": {
+              "items": {
+                "allOf": [
+                  {
+                    "else": {
+                      "not": {
+                        "required": [
+                          "action"
+                        ]
+                      },
+                      "required": [
+                        "route"
+                      ]
+                    },
+                    "if": {
+                      "properties": {
+                        "slot": {
+                          "pattern": "^actionMenu\\."
+                        }
+                      },
+                      "required": [
+                        "slot"
+                      ]
+                    },
+                    "then": {
+                      "not": {
+                        "required": [
+                          "route"
+                        ]
+                      },
+                      "required": [
+                        "action"
+                      ]
+                    }
+                  }
+                ],
+                "properties": {
+                  "action": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "maxLength": 40,
+                    "type": "string"
+                  },
+                  "route": {
+                    "pattern": "^/",
+                    "type": "string"
+                  },
+                  "slot": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "slot",
+                  "key",
+                  "label"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "source": {
+              "properties": {
+                "abilities": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "class": {
+                  "enum": [
+                    "debrid",
+                    "usenet",
+                    "indexer",
+                    "direct"
+                  ]
+                },
+                "fileCoverage": {
+                  "description": "Opt a hosted stream_source with folders read permission in to POST /ether/source/file-coverage. Ether sends {root, paths} with up to 32 slash-relative paths, including directories. Return {covered} with the exact requested paths already matched by the plugin. Ether keeps entries visible if the callback fails.",
+                  "type": "boolean"
+                },
+                "limits": true,
+                "scope": {
+                  "description": "Offer the source to its own library or to shared searches. Own scope requires a content plugin with a source search.",
+                  "enum": ["own", "shared"],
+                  "default": "shared"
+                },
+                "search": {
+                  "additionalProperties": false,
+                  "description": "Opt a stream_source plugin in to category searches (GET /ether/search). Ether routes an indexer_search with a category only to source plugins that declared one of the requested Newznab categories; a top category (3000) covers its subcategories (3010, 3040). Answers use the stream route's shape: lazy releases are listed on GET /ether/files/{id} and opened on GET /ether/open/{id}?file=\u0026fileIndex=; the bytes stream as a Range source on the plugin's permissions.network hosts.",
+                  "properties": {
+                    "background": {
+                      "default": false,
+                      "description": "Let Ether send scheduled and warm-up category searches. The plugin's search limits and Ether's request spacing still apply.",
+                      "type": "boolean"
+                    },
+                    "categories": {
+                      "items": {
+                        "maximum": 8999,
+                        "minimum": 1000,
+                        "type": "integer"
+                      },
+                      "maxItems": 16,
+                      "minItems": 1,
+                      "type": "array",
+                      "uniqueItems": true
+                    },
+                    "lookups": {
+                      "description": "Typed lookups the plugin answers (for example album or book); a caller's lookup fields reach the plugin as lookup.\u003cfield\u003e query parameters.",
+                      "items": {
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                        "type": "string"
+                      },
+                      "maxItems": 8,
+                      "type": "array",
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [
+                    "categories"
+                  ],
+                  "type": "object"
+                },
+                "season": {
+                  "description": "Set when the plugin can answer a whole season in one lookup: asked for the stream route of a season's first episode with the season hint and no episode hint, it returns every release of that season, single episodes and packs. The console's Pin a release for every episode then asks it once per season and fills every episode row from that answer instead of asking per episode. Play still asks per episode. Leave it unset when a season lookup returns only packs.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "class"
+              ],
+              "type": "object"
+            },
+            "subtitles": {
+              "properties": {
+                "formats": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "languages": true
+              },
+              "type": "object"
+            },
+            "tools": {
+              "items": {
+                "properties": {
+                  "description": {
+                    "type": "string"
+                  },
+                  "destructive": {
+                    "type": "boolean"
+                  },
+                  "inputSchema": {
+                    "type": "object"
+                  },
+                  "name": {
+                    "pattern": "^[a-z][a-z0-9_]{1,63}$",
+                    "type": "string"
+                  },
+                  "openWorld": {
+                    "type": "boolean"
+                  },
+                  "readOnly": {
+                    "type": "boolean"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "title",
+                  "description",
+                  "inputSchema"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "health": {
+          "properties": {
+            "interval": {
+              "description": "Go duration, at least 15s.",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "icon": {
+          "description": "SVG path or URL.",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "source",
+            "integration",
+            "notification_channel",
+            "livetv_source",
+            "extension",
+            "content"
+          ]
+        },
+        "license": {
+          "type": "string"
+        },
+        "permissions": {
+          "properties": {
+            "ai": {
+              "description": "Use the owner's configured language model for bounded completions in actions, jobs, sync, and other non-viewer routes (\"complete\"), or also on interactive search routes — Stremio catalog search, kinds search, and frontend adapter search routes — with a hard 20 s bound and per-query caching (\"complete+search\"). Every other viewer/client path stays refused.",
+              "enum": [
+                "none",
+                "complete",
+                "complete+search"
+              ]
+            },
+            "catalog": {
+              "enum": [
+                "none",
+                "read"
+              ]
+            },
+            "collections": {
+              "enum": [
+                "none",
+                "write"
+              ]
+            },
+            "folders": {
+              "enum": [
+                "none",
+                "read"
+              ]
+            },
+            "media": {
+              "description": "Probe container metadata ({durationSec, container, width, height, sizeBytes}) for a PlayableSource via media.probe from jobs, actions, background sync, and other non-viewer routes (\"probe\"). Reuses Ether's durable release_probes cache, is rate-limited per plugin, and is bounded at 10 s per probe. Every viewer or client request path is refused.",
+              "enum": [
+                "none",
+                "probe"
+              ]
+            },
+            "tcp": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["destinations"],
+              "properties": {
+                "destinations": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 32,
+                  "items": { "type": "string" },
+                  "description": "Exact host:port destinations, or operator for addresses entered by the owner."
+                },
+                "caSetting": { "type": "string" },
+                "insecureSetting": { "type": "string" },
+                "playback": { "type": "boolean" }
+              }
+            },
+            "network": {
+              "items": {
+                "pattern": "^(\\*\\.)?([a-z0-9-]+\\.)*[a-z0-9-]+$",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "secrets": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "sources": {
+              "description": "Ask Ether to search indexers and inspect or acquire debrid/Usenet releases via sources.resolve (\"search\", \"search+check\", \"acquire\", or \"acquire+check\"). The \"+check\" variants also permit background usenet_check calls in jobs and schedules within the owner's per-plugin daily allowance. Requires the kind_resolver or stream_source capability.",
+              "enum": [
+                "none",
+                "search",
+                "search+check",
+                "acquire",
+                "acquire+check"
+              ]
+            },
+            "storage": {
+              "description": "Keep up to 1 GiB of durable blobs per plugin. Durable blobs are removed by cache.delete or plugin uninstall.",
+              "enum": [
+                "none",
+                "durable"
+              ]
+            },
+            "viewers": {
+              "properties": {
+                "identity": {
+                  "enum": [
+                    "none",
+                    "granted_viewers",
+                    "all"
+                  ]
+                },
+                "watch_history": {
+                  "enum": [
+                    "none",
+                    "own_items",
+                    "granted_viewers",
+                    "all"
+                  ]
+                },
+                "write_watch_state": {
+                  "enum": [
+                    "none",
+                    "granted_viewers"
+                  ]
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "protocol": {
+          "const": 1
+        },
+        "repo": {
+          "type": "string"
+        },
+        "runtime": {
+          "properties": {
+            "entry": {
+              "description": "Compiled JS file. Hosted only.",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "hosted",
+                "remote"
+              ]
+            },
+            "limits": {
+              "description": "Hosted/data requests are clamped to owner-controlled global or per-plugin ceilings. Default ceilings: 2 GiB memory (up to wasm32 4 GiB), 12h, effectively unlimited background compute, 8 GiB download/member and 32 GiB total expansion. Viewer request-path time/compute budgets stay tight.",
+              "properties": {
+                "archiveExpandedBytes": {
+                  "default": 34359738368,
+                  "description": "Clamped to the owner ceiling; omitted or zero uses that ceiling.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "archiveMemberBytes": {
+                  "default": 8589934592,
+                  "description": "Clamped to the owner ceiling; omitted or zero uses that ceiling.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "archiveMembers": {
+                  "default": 65535,
+                  "description": "Clamped to the owner ceiling; omitted or zero uses that ceiling.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "deadline": {
+                  "description": "Positive Go duration; omitted uses the owner ceiling (default 12h).",
+                  "type": "string"
+                },
+                "fetchBytes": {
+                  "default": 8589934592,
+                  "description": "Clamped to the owner ceiling; omitted or zero uses that ceiling.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "maxItems": {
+                  "default": 2000000,
+                  "description": "Maximum stored items across the plugin's content libraries; clamped to the owner ceiling unless overridden per plugin.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "memoryBytes": {
+                  "default": 33554432,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "poolSize": {
+                  "default": 2,
+                  "description": "Hosted WASM instance pool size; default 2, clamped to the owner ceiling (default 4, raisable up to 16). With poolSize \u003e= 3 at least one instance is reserved exclusively for playback resolves and background jobs hold at most poolSize - 2; with poolSize == 2 background jobs and frontend adapters share at most one instance so resolves and health checks keep one free.",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "unitBudget": {
+                  "default": 1152921504606847000,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            "module": {
+              "description": "WASM file. Hosted only.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "schedule": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "properties": {
+                  "call": {
+                    "pattern": "^/",
+                    "type": "string"
+                  },
+                  "every": {
+                    "description": "Go duration, at least 15m.",
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "Optional display name or $t: key.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "every",
+                  "call"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          ]
+        },
+        "search": {
+          "additionalProperties": false,
+          "description": "Global search participation. The default is enabled.",
+          "oneOf": [
+            {
+              "required": [
+                "global"
+              ]
+            },
+            {
+              "required": [
+                "globalSetting"
+              ]
+            }
+          ],
+          "properties": {
+            "global": {
+              "description": "Include the plugin catalogue in global search.",
+              "type": "boolean"
+            },
+            "globalSetting": {
+              "description": "Key of a plugin boolean setting that controls global search participation.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "settings": {
+          "description": "Settings schema, {} or {\"$ref\":\"file\"}. A field can declare visibleWhen with key naming another field in the same form and either equals (a JSON value) or in (an array of JSON values). The console hides the field when the value does not match and keeps its saved value."
+        },
+        "strings": {
+          "description": "Locale to file path or inline key map. en is required when $t: keys are used.",
+          "type": "object"
+        },
+        "summary": {
+          "description": "Plain text or a $t: key. Sentence case, no em dashes.",
+          "maxLength": 80,
+          "type": "string"
+        }
+      },
+      "required": [
+        "protocol",
+        "kind",
+        "runtime"
+      ],
+      "type": "object"
+    },
+    "id": {
+      "description": "Reverse-DNS, lower case, unique, never reused.",
+      "maxLength": 120,
+      "pattern": "^[a-z0-9]+(\\.[a-z0-9][a-z0-9-]*)+$",
+      "type": "string"
+    },
+    "idPrefixes": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "logo": {
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 60,
+      "minLength": 1,
+      "type": "string"
+    },
+    "resources": true,
+    "types": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "version": {
+      "description": "SemVer. Updates must increase it.",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-.+][0-9A-Za-z.-]*)?$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "name"
+  ],
+  "title": "Ether plugin manifest (EPP/1)",
+  "type": "object"
+}

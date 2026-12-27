@@ -1,0 +1,28 @@
+# Changelog
+
+Notable changes for people running the plugin. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions are `manifest.json`'s.
+
+Decisions made before the first release are in the [ADRs](docs/adr/).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-27
+
+The first release: Ether answers as a RomM server, so Grout and Argosy can browse a game library, download games and sync saves.
+
+### Added
+
+- **A catalogue of 82 platforms**, downloaded ready-made and kept up to date. Covers, descriptions, ratings and series come with it, and most games carry the ids that link them to IGDB and RetroAchievements.
+- **Choose what it lists.** Leave platforms out, add fan translations, hacks or other extra versions, or show one version per game (1G1R) by your languages and region order.
+- **Downloads** from your chosen sources. Each one can be turned off. A copy is matched to the catalogue by checksum, or by name in a trusted set.
+- **Disc games made easy to use.** On many platforms a disc comes as one compressed file (CHD), and Grout gets a multi-disc game as one ZIP with its playlist.
+- **Fan translations and hacks**, some ready-made and others patched and checked as you download them. Some need a free Internet Archive account.
+- **Save sync.** Saves and save states sync between your devices. In Argosy a save slot keeps its last ten saves.
+- **A library for each person.** Everyone signs in as themselves, and their saves, ratings, statuses, play sessions and screenshots are their own.
+- **BIOS files**, fetched when a client asks for them.
+- **Optional extras**, each with your own free key: more screenshots and trailers from IGDB, and achievements from RetroAchievements. Ether's language model can make themed collections for Argosy.
+- **A guided setup**, and a Game catalogue page that shows progress, what has a copy, and what went wrong.
+
+### Security
+
+- A device signs in with an Ether token that a signed-in person approves, and can be revoked in Ether at any time.

@@ -1,0 +1,19 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /hosted
+    schedule:
+      interval: weekly
+    groups:
+      toolchain:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    # "/" covers .github/workflows only; a composite action is a directory of its own.
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

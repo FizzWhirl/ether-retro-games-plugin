@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>MiNERVA Archive | Directory Listing</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Browse retro video games, system catalogs, and arcade dumps on the MiNERVA digital preservation archive.">
+    <meta name="keywords" content="rom directory, video games browse, retro arcade catalog, emulator files, torrent directory">
+    <meta name="author" content="MiNERVA Archive">
+    <link rel="canonical" href="https://minerva-archive.org/browse/No-Intro/Nintendo%20-%20Virtual%20Boy/">
+    <link rel="manifest" href="/site.webmanifest">
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/mobile.css">
+    <link rel="shortcut icon" href="/assets/favicon.svg" type="image/x-icon">
+    <script src="/js/directory_search.js" defer></script>
+    <script src="/js/sw-register.js" defer></script>
+</head>
+
+<body>
+    <nav class="nav">
+        <a href="/" draggable="false">Home</a>
+        <a href="/browse" aria-current="page" draggable="false"><u>Browse</u></a>
+        <a href="/search" draggable="false">Search</a>
+        <a href="/dashboard" draggable="false">Dashboard</a>
+        <a href="/leaderboard" draggable="false">Leaderboard</a>
+        <a href="/radio" draggable="false">Radio</a>
+        <a href="/account" draggable="false">Account</a>
+        <a href="/shop" draggable="false">Shop</a>
+        <a href="/donate" draggable="false">Donate</a>
+        <a href="/contact" draggable="false">Contact Us</a>
+        <a href="/faq" draggable="false">FAQ</a>
+        <a href="/dmca" draggable="false">DMCA</a>
+    </nav>
+
+    <main class="container">
+        <h1 class="title"><span class="typing">Directory</span></h1>
+
+        
+            <div class="breadcrumbs">
+                <a href="/browse/" draggable="false">Root</a> / 
+                    
+                        <a href="/browse/No-Intro/" draggable="false">No-Intro</a>
+                         / 
+                    
+                        <a href="/browse/No-Intro/Nintendo%20-%20Virtual%20Boy/" draggable="false">Nintendo - Virtual Boy</a>
+                        
+                    
+                
+                    <a href="/assets/dats/No-Intro/Nintendo - Virtual Boy (20260130-114942).dat" download title="Download System DAT" style="margin-left: 12px; text-decoration: none;" draggable="false">&#128450; Download DAT</a>
+                
+            </div>
+        
+
+        <div class="dir">
+            <input class="entry search_dir" id="search_dir" type="text" name="query" placeholder="Search this directory...">
+            
+                <div class="entry search_back">
+                    <a href="/browse/No-Intro/" draggable="false">../</a>
+                </div>
+            
+
+            <script>
+                const trackers = "&tr=udp%3A%2F%2Ftracker.example.org%3A1337%2Fannounce"; // api/trackers.js, via build.js
+
+                // These pages are static and the same for everyone, so the
+                // member's own announce URL is asked for when a magnet is
+                // opened, never written into the page. Without it, seeding what
+                // a folder button downloaded was credited to nobody.
+                let ownTracker = null;
+                function memberTracker() {
+                    ownTracker ??= fetch('/v1/api/account/me', { credentials: 'same-origin' })
+                        .then(res => res.ok ? res.json() : null)
+                        .then(data => data?.user?.announceUrl ? `&tr=${encodeURIComponent(data.user.announceUrl)}` : '')
+                        .catch(() => '');
+                    return ownTracker;
+                }
+
+                // One file: the ROM endpoint's magnet, which names the file
+                // (so=) and carries the member's tracker. This button used to
+                // open the bare magnet of the torrent the file is in -- the
+                // whole collection, often hundreds of gigabytes.
+                async function downloadFile(id) {
+                    const page = `/rom?id=${encodeURIComponent(id)}`;
+                    try {
+                        const res = await fetch(`${page}&format=json`, { credentials: 'same-origin' });
+                        const { magnet } = res.ok ? await res.json() : {};
+                        if (magnet && magnet.startsWith('magnet:?')) {
+                            window.location.href = magnet;
+                            return;
+                        }
+                    } catch { /* the ROM page below has the same link */ }
+                    window.location.href = page;
+                }
+
+                async function downloadMagnet(baseMagnet) {
+                    if (!baseMagnet || !baseMagnet.startsWith('magnet:?')) return;
+                    window.location.href = baseMagnet + await memberTracker() + trackers;
+                }
+
+                async function downloadMagnets(rawList) {
+                    if (!rawList) return;
+                    const list = typeof rawList === 'string' ? rawList.split(',') : rawList;
+                    // Opened before the await, while this still counts as the
+                    // click: a popup opened after it is blocked.
+                    const win = window.open('', '_blank');
+                    const own = await memberTracker();
+                    let magnetText = "";
+                    list.forEach(magnet => {
+                        if (magnet && magnet.startsWith('magnet:?')) {
+                            magnetText += (magnet + own + trackers) + "\n\n";
+                        }
+                    });
+                    if (win) {
+                        const safeText = magnetText.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        win.document.write('<html lang="en"><head><title>Magnet Links</title><style>body { background: #121212; color: #e0e0e0; font-family: monospace; padding: 20px; word-break: break-all; } pre { white-space: pre-wrap; background: #1e1e1e; padding: 15px; border-radius: 6px; border: 1px solid #333; }</style></head><body><h2>Magnet Links</h2><pre>' + safeText + '</pre></body></html>');
+                        win.document.close();
+                    }
+                }
+
+                document.addEventListener('click', (e) => {
+                    const btn = e.target.closest('.magnet-link-btn');
+                    if (!btn) return;
+                    e.preventDefault();
+                    if (btn.dataset.romId) {
+                        downloadFile(btn.dataset.romId);
+                    } else if (btn.dataset.magnet) {
+                        downloadMagnet(btn.dataset.magnet);
+                    } else if (btn.dataset.magnets) {
+                        try {
+                            downloadMagnets(JSON.parse(btn.dataset.magnets));
+                        } catch (err) {
+                            console.error('Failed parsing magnets', err);
+                        }
+                    }
+                });
+            </script>
+
+            
+                <div class="entry" data-name="example snake (world) (aftermarket) (unl).zip">
+                    
+                        <a href="/rom?id=9000001" draggable="false">Example Snake (World) (Aftermarket) (Unl).zip</a>
+                        <span>8.00 KB</span>
+                    
+                    <span style="text-align: right; display: flex; justify-content: flex-end; align-items: center; gap: 6px;">
+                        
+                            <a href="/assets/dats/No-Intro/Nintendo - Virtual Boy (20260130-114942).dat" download title="Download DAT File" data-m="0" draggable="false">&#128450;</a>
+                        
+                        
+                            
+                                <a href="/rom?id=9000001" class="magnet-link-btn" data-rom-id="9000001" data-m="0" draggable="false" title="Download this file">&#129522;</a>
+                            
+                        
+                    </span>
+                </div>
+            
+                <div class="entry" data-name="example blocks (usa).zip">
+                    
+                        <a href="/rom?id=9000002" draggable="false">Example Blocks (USA).zip</a>
+                        <span>293.00 KB</span>
+                    
+                    <span style="text-align: right; display: flex; justify-content: flex-end; align-items: center; gap: 6px;">
+                        
+                            <a href="/assets/dats/No-Intro/Nintendo - Virtual Boy (20260130-114942).dat" download title="Download DAT File" data-m="1" draggable="false">&#128450;</a>
+                        
+                        
+                            
+                                <a href="/rom?id=9000002" class="magnet-link-btn" data-rom-id="9000002" data-m="1" draggable="false" title="Download this file">&#129522;</a>
+                            
+                        
+                    </span>
+                </div>
+            
+                <div class="entry" data-name="example crosswords (world) (emulator version) (aftermarket) (unl).zip">
+                    
+                        <a href="/rom?id=9000003" draggable="false">Example Crosswords (World) (Emulator Version) (Aftermarket) (Unl).zip</a>
+                        <span>16.00 KB</span>
+                    
+                    <span style="text-align: right; display: flex; justify-content: flex-end; align-items: center; gap: 6px;">
+                        
+                            <a href="/assets/dats/No-Intro/Nintendo - Virtual Boy (20260130-114942).dat" download title="Download DAT File" data-m="2" draggable="false">&#128450;</a>
+                        
+                        
+                            
+                                <a href="/rom?id=9000003" class="magnet-link-btn" data-rom-id="9000003" data-m="2" draggable="false" title="Download this file">&#129522;</a>
+                            
+                        
+                    </span>
+                </div>
+            
+                <div class="entry" data-name="example crosswords (world) (hardware version) (aftermarket) (unl).zip">
+                    
+                        <a href="/rom?id=9000004" draggable="false">Example Crosswords (World) (Hardware Version) (Aftermarket) (Unl).zip</a>
+                        <span>14.00 KB</span>
+                    
+                    <span style="text-align: right; display: flex; justify-content: flex-end; align-items: center; gap: 6px;">
+                        
+                            <a href="/assets/dats/No-Intro/Nintendo - Virtual Boy (20260130-114942).dat" download title="Download DAT File" data-m="3" draggable="false">&#128450;</a>
+                        
+                        
+                            
+                                <a href="/rom?id=9000004" class="magnet-link-btn" data-rom-id="9000004" data-m="3" draggable="false" title="Download this file">&#129522;</a>
+                            
+                        
+                    </span>
+                </div>
+            
+                <div class="entry" data-name="example demo (world) (demo) (emulator version) (aftermarket) (unl).zip">
+                    
+                        <a href="/rom?id=9000005" draggable="false">Example Demo (World) (Demo) (Emulator Version) (Aftermarket) (Unl).zip</a>
+                        <span>6.50 MB</span>
+                    
+                    <span style="text-align: right; display: flex; justify-content: flex-end; align-items: center; gap: 6px;">
+                        
+                            <a href="/assets/dats/No-Intro/Nintendo - Virtual Boy (20260130-114942).dat" download title="Download DAT File" data-m="4" draggable="false">&#128450;</a>
+                        
+                        
+                            
+                                <a href="/rom?id=9000005" class="magnet-link-btn" data-rom-id="9000005" data-m="4" draggable="false" title="Download this file">&#129522;</a>
+                            
+                        
+                    </span>
+                </div>
+            
+            
+        </div>
+    </main>
+</body>
+</html>

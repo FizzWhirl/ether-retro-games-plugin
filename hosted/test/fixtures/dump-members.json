@@ -1,0 +1,245 @@
+{
+  "allowance": 65535,
+  "platforms": {
+    "3do": {
+      "members": 582,
+      "note": ""
+    },
+    "3ds": {
+      "members": 5761,
+      "note": ""
+    },
+    "64dd": {
+      "members": 21,
+      "note": ""
+    },
+    "acpc": {
+      "members": 5210,
+      "note": ""
+    },
+    "amiga": {
+      "members": 42997,
+      "note": ""
+    },
+    "arduboy": {
+      "members": 426,
+      "note": ""
+    },
+    "atari-st": {
+      "members": 22419,
+      "note": ""
+    },
+    "atari5200": {
+      "members": 187,
+      "note": ""
+    },
+    "atari7800": {
+      "members": 207,
+      "note": ""
+    },
+    "atari800": {
+      "members": 6980,
+      "note": ""
+    },
+    "c128": {
+      "members": 417,
+      "note": ""
+    },
+    "c64": {
+      "members": 163414,
+      "note": "zip64"
+    },
+    "cpet": {
+      "members": 245,
+      "note": ""
+    },
+    "dc": {
+      "members": 1695,
+      "note": ""
+    },
+    "enterprise": {
+      "members": 1316,
+      "note": ""
+    },
+    "galaksija": {
+      "members": 6,
+      "note": ""
+    },
+    "gamegear": {
+      "members": 711,
+      "note": ""
+    },
+    "gb": {
+      "members": 3123,
+      "note": ""
+    },
+    "gba": {
+      "members": 9196,
+      "note": ""
+    },
+    "gbc": {
+      "members": 2442,
+      "note": ""
+    },
+    "genesis": {
+      "members": 3593,
+      "note": ""
+    },
+    "intellivision": {
+      "members": 354,
+      "note": ""
+    },
+    "jaguar": {
+      "members": 399,
+      "note": ""
+    },
+    "lynx": {
+      "members": 691,
+      "note": ""
+    },
+    "mac": {
+      "members": 1509,
+      "note": ""
+    },
+    "mega-duck-slash-cougar-boy": {
+      "members": 30,
+      "note": ""
+    },
+    "n64": {
+      "members": 3008,
+      "note": ""
+    },
+    "nds": {
+      "members": 5928,
+      "note": ""
+    },
+    "neo-geo-cd": {
+      "members": 253,
+      "note": ""
+    },
+    "neo-geo-pocket": {
+      "members": 90,
+      "note": ""
+    },
+    "neo-geo-pocket-color": {
+      "members": 201,
+      "note": ""
+    },
+    "nes": {
+      "members": 12109,
+      "note": ""
+    },
+    "ngc": {
+      "members": 1637,
+      "note": ""
+    },
+    "odyssey": {
+      "members": 127,
+      "note": ""
+    },
+    "pc-8000": {
+      "members": 1587,
+      "note": ""
+    },
+    "pc-fx": {
+      "members": 58,
+      "note": ""
+    },
+    "philips-cd-i": {
+      "members": 1956,
+      "note": ""
+    },
+    "pokemon-mini": {
+      "members": 55,
+      "note": ""
+    },
+    "ps2": {
+      "members": 7307,
+      "note": ""
+    },
+    "ps3": {
+      "members": 26133,
+      "note": ""
+    },
+    "psp": {
+      "members": 5839,
+      "note": ""
+    },
+    "psx": {
+      "members": 7110,
+      "note": ""
+    },
+    "saturn": {
+      "members": 1805,
+      "note": ""
+    },
+    "sega32": {
+      "members": 168,
+      "note": ""
+    },
+    "segacd": {
+      "members": 461,
+      "note": ""
+    },
+    "sg1000": {
+      "members": 230,
+      "note": ""
+    },
+    "sharp-x68000": {
+      "members": 1740,
+      "note": ""
+    },
+    "sms": {
+      "members": 1249,
+      "note": ""
+    },
+    "snes": {
+      "members": 4015,
+      "note": ""
+    },
+    "supergrafx": {
+      "members": 13,
+      "note": ""
+    },
+    "supervision": {
+      "members": 98,
+      "note": ""
+    },
+    "tg16": {
+      "members": 997,
+      "note": ""
+    },
+    "turbografx-cd": {
+      "members": 521,
+      "note": ""
+    },
+    "vic-20": {
+      "members": 2622,
+      "note": ""
+    },
+    "virtualboy": {
+      "members": 154,
+      "note": ""
+    },
+    "wii": {
+      "members": 5037,
+      "note": ""
+    },
+    "wiiu": {
+      "members": 2892,
+      "note": ""
+    },
+    "wonderswan": {
+      "members": 272,
+      "note": ""
+    },
+    "x1": {
+      "members": 201,
+      "note": ""
+    },
+    "xbox": {
+      "members": 1457,
+      "note": ""
+    }
+  }
+}

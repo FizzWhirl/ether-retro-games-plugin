@@ -1,0 +1,265 @@
+name: catalogue
+
+# Build the whole catalogue once, as an install would, and publish it for every install to download
+# (ADR-0076). One release per import format (`catalogue-<INGEST_FORMAT>`), replaced in place: a
+# plugin reads the release of its own format, so a format bump is a new release while installs still
+# on the old format keep theirs.
+
+on:
+  schedule:
+    - cron: "17 14 * * 1" # weekly, Mondays: game lists change slowly, and a held platform waits for a look
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: "Rebuild only these platforms (slugs, space-separated); every other platform is kept from the current release. Empty builds all."
+        required: false
+        default: ""
+      accept_drop:
+        description: "Let a held platform take its new build although games, files or names fall (slugs or slug:field, comma-separated)."
+        required: false
+        default: ""
+      restore:
+        description: "Build nothing; put this earlier build back (its name, from the catalogue-builds release without .tar)."
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - "hosted/src/sources/**"
+      - "hosted/src/packed.ts"
+      - "hosted/src/library.ts"
+      - "hosted/scripts/build-catalogue.ts"
+      - "hosted/scripts/catalogue-*.ts"
+      - "hosted/scripts/software-library-scan.ts"
+      - "scripts/catalogue-release.sh"
+
+permissions:
+  contents: read
+
+# A run waits for the one before it: cancelled while it uploads, a build would leave half of itself in the
+# release. Only the newest waiting run is kept.
+concurrency:
+  group: catalogue
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ !inputs.restore }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: write # replace the catalogue release's assets
+      issues: write # say which platforms are held
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Without one, its source's games or fields are missing from everything built (ADR-0117).
+      - name: Check the keys
+        env:
+          IGDB_CLIENT_ID: ${{ secrets.IGDB_CLIENT_ID }}
+          IGDB_CLIENT_SECRET: ${{ secrets.IGDB_CLIENT_SECRET }}
+          RA_API_KEY: ${{ secrets.RA_API_KEY }}
+          IA_ACCESS: ${{ secrets.IA_ACCESS }}
+          IA_SECRET: ${{ secrets.IA_SECRET }}
+        run: |
+          missing=()
+          for key in IGDB_CLIENT_ID IGDB_CLIENT_SECRET RA_API_KEY IA_ACCESS IA_SECRET; do [ -n "${!key}" ] || missing+=("$key"); done
+          if [ ${#missing[@]} -gt 0 ]; then echo "::error::Repository secrets missing, so nothing is built: ${missing[*]}"; exit 1; fi
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: hosted/package-lock.json
+
+      - name: Install
+        working-directory: hosted
+        run: npm ci
+
+      # The Software Library's items (ADR-0077), read a little more each build and kept in a release of
+      # their own, which no import format owns: C64's first read is about three hours.
+      - name: Read the Software Library
+        working-directory: hosted
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          mkdir -p ../library-scan
+          gh release download software-library --dir ../library-scan --pattern '*.scan.json.gz' 2>/dev/null || true
+          # A run that rebuilds named platforms reads no further: it uses the scans as kept.
+          if [ -z "$PLATFORMS" ]; then node scripts/software-library-scan.ts ../library-scan 35; fi
+
+      - name: Keep what was read
+        if: ${{ !cancelled() && inputs.platforms == '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view software-library >/dev/null 2>&1; then
+            gh release create software-library --title "Software Library scan" --latest=false \
+              --notes "What the catalogue build has read of the Internet Archive's Software Library (ADR-0077). Read by the build, not the plugin."
+          fi
+          if ls library-scan/*.scan.json.gz >/dev/null 2>&1; then gh release upload software-library library-scan/*.scan.json.gz --clobber; fi
+
+      # RetroAchievements' hacks and translations (ADR-0101): RetroAchievements' hashes and the RAPatches
+      # ZIPs they name, read a little more each build and kept in a release of their own. The first read
+      # is about 1,800 games at one a second and 4 GB of ZIPs.
+      - name: Read RetroAchievements' patches
+        working-directory: hosted
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RA_API_KEY: ${{ secrets.RA_API_KEY }}
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          mkdir -p ../rapatches-scan
+          gh release download rapatches-scan --dir ../rapatches-scan --pattern '*.scan.json.gz' 2>/dev/null || true
+          if [ -z "$PLATFORMS" ]; then node scripts/rapatches-scan.ts ../rapatches-scan 25; fi
+
+      - name: Keep what was read of RAPatches
+        if: ${{ !cancelled() && inputs.platforms == '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view rapatches-scan >/dev/null 2>&1; then
+            gh release create rapatches-scan --title "RAPatches scan" --latest=false \
+              --notes "What the catalogue build has read of RetroAchievements' patches (ADR-0101). Read by the build, not the plugin."
+          fi
+          if ls rapatches-scan/*.scan.json.gz >/dev/null 2>&1; then gh release upload rapatches-scan rapatches-scan/*.scan.json.gz --clobber; fi
+
+      # The SHA-1s Minerva's file pages give, read a little more each build and kept likewise: without them
+      # arcade's and others' copies on Minerva are not known by checksum.
+      - name: Read Minerva's file pages
+        working-directory: hosted
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          mkdir -p ../minerva-pages
+          gh release download minerva-pages --dir ../minerva-pages --pattern 'minerva-pages.json.gz' 2>/dev/null || true
+          if [ -z "$PLATFORMS" ]; then node scripts/minerva-page-scan.ts ../minerva-pages 25; fi
+
+      - name: Keep what was read of Minerva
+        if: ${{ !cancelled() && inputs.platforms == '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view minerva-pages >/dev/null 2>&1; then
+            gh release create minerva-pages --title "Minerva page scan" --latest=false \
+              --notes "The SHA-1s the catalogue build has read from Minerva's file pages (minerva-digests.ts). Read by the build, not the plugin."
+          fi
+          if [ -e minerva-pages/minerva-pages.json.gz ]; then gh release upload minerva-pages minerva-pages/minerva-pages.json.gz --clobber; fi
+
+      # Romhacking.net's hacks and translations (ADR-0105): the scan that made and hashed each one is
+      # its own release, read as it is; the build never runs it.
+      - name: Read Romhacking.net's scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p romhacking-scan
+          gh release download romhacking-scan --dir romhacking-scan --pattern '*.scan.json.gz' 2>/dev/null || true
+
+      - name: Build every platform
+        working-directory: hosted
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The box-art listings: one GitHub API call a platform, past the unauthenticated 60 an hour.
+          GITHUB_TOKEN: ${{ github.token }}
+          # IGDB's game fields, with the project's Twitch app (ADR-0081). Given to this step only.
+          IGDB_CLIENT_ID: ${{ secrets.IGDB_CLIENT_ID }}
+          IGDB_CLIENT_SECRET: ${{ secrets.IGDB_CLIENT_SECRET }}
+          # RetroAchievements' achievement counts, with a web API key.
+          RA_API_KEY: ${{ secrets.RA_API_KEY }}
+          # En-ROMs' fan translations, which archive.org lets only a signed-in account read (ADR-0091).
+          IA_ACCESS: ${{ secrets.IA_ACCESS }}
+          IA_SECRET: ${{ secrets.IA_SECRET }}
+          LIBRARY_SCANS: ../library-scan
+          MINERVA_PAGES: ../minerva-pages
+          RA_PATCHES: ../rapatches-scan
+          ROMHACKING: ../romhacking-scan
+          PREVIOUS: ../previous
+          # Named on a manual run: only these are built, the rest kept from the release just downloaded.
+          PLATFORMS: ${{ inputs.platforms }}
+          ACCEPT: ${{ inputs.accept_drop }}
+        run: |
+          echo "TAG=$(node scripts/build-catalogue.ts --tag)" >> "$GITHUB_ENV"
+          # The last published build, kept for a platform whose source fails today.
+          mkdir -p ../previous
+          ../scripts/catalogue-release.sh fetch "$(node scripts/build-catalogue.ts --tag)" ../previous 2>/dev/null || true
+          # Unquoted on purpose: each slug is its own argument; the script refuses one it does not build.
+          # shellcheck disable=SC2086
+          node --max-old-space-size=6144 scripts/build-catalogue.ts ../catalogue $PLATFORMS
+          # The build to compare with: the newest older format's when this one has none.
+          if [ ! -e ../previous/catalogue.json ]; then
+            older="$(gh release list --limit 200 --json tagName -q '.[].tagName' | sed -n 's/^catalogue-\([0-9][0-9]*\)$/\1/p' |
+              awk -v now="$(node scripts/build-catalogue.ts --tag | sed 's/^catalogue-//')" '$1 < now' | sort -n | tail -1)"
+            if [ -n "$older" ]; then ../scripts/catalogue-release.sh fetch "catalogue-$older" ../previous; fi
+          fi
+          # What moved, for catalogue-review.yml, before the guard puts anything back.
+          node --max-old-space-size=6144 scripts/catalogue-review.ts ../previous ../catalogue ../review
+          # A platform whose games, files or names fall too far keeps its last build (ADR-0116).
+          accepted=()
+          IFS=, read -ra drops <<<"$ACCEPT"
+          for drop in "${drops[@]}"; do accepted+=(--accept-drop "$(xargs <<<"$drop")"); done
+          node --max-old-space-size=6144 scripts/catalogue-guard.ts ../previous ../catalogue --hold --notes ../guard.md "${accepted[@]}"
+          # Then the ids games had in it (ADR-0112).
+          node --max-old-space-size=6144 scripts/catalogue-former-ids.ts ../previous ../catalogue
+
+      # Claude Code looks at it in catalogue-review.yml (ADR-0117), which this run's end starts.
+      - name: Keep what moved
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: catalogue-review
+          path: review/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Publish the release of this import format
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "The built catalogue for import format ${TAG#catalogue-} (ADR-0076). Replaced by each build; read by the plugin, not installed."
+            echo
+            head -c 100000 guard.md
+          } > notes.md
+          scripts/catalogue-release.sh publish catalogue "$TAG" notes.md
+
+      # One open issue while any platform is held (ADR-0116): it is stale until someone looks.
+      - name: Report held platforms
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if grep -m1 '^\*\*Held at their last build' guard.md > held.md; then
+            { echo; echo "How to look into one: CONTRIBUTING.md, \"A held platform\"."; echo; grep -E '\*\*(drop|rise|gone)\*\*' guard.md; } >> held.md
+            scripts/issue-state.sh open "Catalogue: platforms held at their last build" held.md
+          else
+            scripts/issue-state.sh close "Catalogue: platforms held at their last build" "The last build held none."
+          fi
+          scripts/issue-state.sh close "Catalogue: the build failed" "A later build succeeded."
+
+      # Nobody watches a scheduled run, and installs go on reading the last build.
+      - name: Report a failed build
+        if: ${{ failure() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          echo "The catalogue was not updated: $RUN" > failed.md
+          scripts/issue-state.sh open "Catalogue: the build failed" failed.md
+
+  restore:
+    if: ${{ inputs.restore }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # replace the catalogue release's assets
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Put the earlier build back
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.restore }}
+        run: scripts/catalogue-release.sh restore "$BUILD"

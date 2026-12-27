@@ -1,0 +1,467 @@
+{
+  "id": "community.fizzwhirl.retro-games",
+  "name": "Retro Games",
+  "version": "1.0.0",
+  "minEther": "0.4.2",
+  "description": "A catalogue of verified retro games for your handheld, with downloads from your chosen sources. Saves sync between your devices. Works with the Argosy and Grout apps.",
+  "ether": {
+    "protocol": 1,
+    "kind": "content",
+    "capabilities": [
+      "catalog_provider",
+      "kind_resolver",
+      "frontend_adapter"
+    ],
+    "summary": "Retro games for Grout and Argosy",
+    "icon": "icon.svg",
+    "author": {
+      "name": "FizzWhirl",
+      "url": "https://github.com/FizzWhirl/ether-retro-games-plugin"
+    },
+    "license": "MIT",
+    "repo": "https://github.com/FizzWhirl/ether-retro-games-plugin",
+    "runtime": {
+      "kind": "hosted",
+      "entry": "hosted/dist/plugin.js",
+      "limits": {
+        "memoryBytes": 402653184,
+        "unitBudget": 4000000000,
+        "archiveMembers": 1000000,
+        "poolSize": 4
+      }
+    },
+    "schedule": [
+      {
+        "call": "/ether/schedule/maintain",
+        "every": "15m"
+      }
+    ],
+    "permissions": {
+      "network": [
+        "archive.org",
+        "*.archive.org",
+        "raw.githubusercontent.com",
+        "hasheous.org",
+        "nopaystation.com",
+        "tic80.com",
+        "*.dl.playstation.net",
+        "minerva-archive.org",
+        "github.com",
+        "release-assets.githubusercontent.com",
+        "id.twitch.tv",
+        "api.igdb.com",
+        "retroachievements.org"
+      ],
+      "catalog": "read",
+      "secrets": [
+        "archiveOrgPassword",
+        "igdbClientSecret",
+        "raApiKey"
+      ],
+      "sources": "search+check",
+      "ai": "complete+search",
+      "storage": "durable"
+    },
+    "settings": {
+      "$ref": "settings.schema.json"
+    },
+    "contributes": {
+      "mediaKinds": [
+        {
+          "key": "platform",
+          "label": "Retro games",
+          "library": {
+            "name": "Retro games"
+          },
+          "levels": [
+            {
+              "key": "game",
+              "label": "Game",
+              "playable": true
+            }
+          ],
+          "fields": [
+            {
+              "key": "platform",
+              "type": "string",
+              "label": "Platform",
+              "indexed": true
+            },
+            {
+              "key": "platformSlug",
+              "type": "string",
+              "label": "Platform code",
+              "indexed": true
+            },
+            {
+              "key": "region",
+              "type": "string",
+              "label": "Region",
+              "indexed": true
+            },
+            {
+              "key": "format",
+              "type": "string",
+              "label": "Format",
+              "indexed": true
+            },
+            {
+              "key": "language",
+              "type": "strings",
+              "label": "Language",
+              "indexed": true
+            },
+            {
+              "key": "genre",
+              "type": "strings",
+              "label": "Genre",
+              "indexed": true
+            },
+            {
+              "key": "size",
+              "type": "int",
+              "label": "Size"
+            },
+            {
+              "key": "developer",
+              "type": "string",
+              "label": "Developer",
+              "indexed": true
+            },
+            {
+              "key": "publisher",
+              "type": "string",
+              "label": "Publisher",
+              "indexed": true
+            },
+            {
+              "key": "players",
+              "type": "int",
+              "label": "Players",
+              "indexed": true
+            },
+            {
+              "key": "achievements",
+              "type": "int",
+              "label": "Achievements",
+              "indexed": true
+            },
+            {
+              "key": "series",
+              "type": "strings",
+              "label": "Series",
+              "indexed": true
+            },
+            {
+              "key": "modes",
+              "type": "strings",
+              "label": "Game modes",
+              "indexed": true
+            },
+            {
+              "key": "themes",
+              "type": "strings",
+              "label": "Themes",
+              "indexed": true
+            },
+            {
+              "key": "perspectives",
+              "type": "strings",
+              "label": "Perspective",
+              "indexed": true
+            },
+            {
+              "key": "contentRating",
+              "type": "string",
+              "label": "Age rating",
+              "indexed": true
+            }
+          ],
+          "present": {
+            "adapterOnly": true
+          },
+          "browse": {
+            "sorts": [
+              "title",
+              "index",
+              "year",
+              "rating"
+            ],
+            "facets": [
+              "platform",
+              "region",
+              "language",
+              "genre",
+              "year",
+              "rating"
+            ],
+            "search": true,
+            "liveSearch": true
+          },
+          "sync": {
+            "mode": "push",
+            "undo": "ids"
+          },
+          "match": {
+            "thresholdDefault": 0.8
+          }
+        }
+      ],
+      "integrations": [
+        {
+          "key": "launchbox",
+          "role": "enrichment",
+          "label": "LaunchBox",
+          "description": "Screenshots, logos, box art and fanart. Turning this off keeps descriptions and ratings.",
+          "mediaKinds": [
+            "platform"
+          ],
+          "defaultEnabled": true,
+          "logo": "logos/launchbox.svg"
+        },
+        {
+          "key": "libretro-art",
+          "role": "enrichment",
+          "label": "Libretro",
+          "description": "Box art for each game.",
+          "mediaKinds": [
+            "platform"
+          ],
+          "defaultEnabled": true,
+          "logo": "logos/libretro.svg"
+        },
+        {
+          "key": "igdb",
+          "role": "enrichment",
+          "label": "IGDB",
+          "description": "Screenshots, artwork and trailers when a game is opened. Needs free keys from Twitch.",
+          "mediaKinds": [
+            "platform"
+          ],
+          "requiredFields": [
+            "igdbClientId",
+            "igdbClientSecret"
+          ],
+          "testRoute": "/ether/v1/setup/igdb-test",
+          "logo": "logos/igdb.svg"
+        },
+        {
+          "key": "retroachievements",
+          "role": "enrichment",
+          "label": "RetroAchievements",
+          "description": "Achievements in Argosy, and which you have earned. Needs your free web API key.",
+          "mediaKinds": [
+            "platform"
+          ],
+          "requiredFields": [
+            "raApiKey"
+          ],
+          "settings": [
+            "raUsername"
+          ],
+          "testRoute": "/ether/v1/setup/retroachievements-test",
+          "logo": "logos/retroachievements.svg"
+        }
+      ],
+      "frontendAdapters": [
+        {
+          "key": "romm",
+          "label": "RomM",
+          "protocolHint": "custom",
+          "pathPrefix": "/romm",
+          "auth": "ether_token",
+          "pairingPaths": [
+            "/api/auth/device/init",
+            "/api/auth/device/token",
+            "/api/client-tokens/exchange"
+          ],
+          "pairingCodeLength": 8,
+          "publicPaths": [
+            "/api/heartbeat"
+          ],
+          "clients": [
+            "Grout",
+            "Argosy"
+          ],
+          "libraries": [
+            "platform"
+          ],
+          "searchPaths": [
+            "/api/roms"
+          ],
+          "uploadPaths": [
+            {
+              "path": "/api/saves",
+              "maxBytes": 536870912
+            },
+            {
+              "path": "/api/saves/*",
+              "maxBytes": 536870912
+            },
+            {
+              "path": "/api/states",
+              "maxBytes": 536870912
+            },
+            {
+              "path": "/api/states/*",
+              "maxBytes": 536870912
+            },
+            {
+              "path": "/api/screenshots",
+              "maxBytes": 34603008
+            }
+          ]
+        }
+      ],
+      "setup": {
+        "intro": "Get retro games onto Grout or Argosy. Build the catalogue, pair your device and download a game; everything marked optional can wait. The first build takes one to two hours in the background, and games appear as it goes.",
+        "closing": "You're set up. The catalogue keeps itself up to date, and its Game catalogue page shows progress and anything that needs attention.",
+        "steps": [
+          {
+            "key": "catalogue",
+            "title": "Build your game catalogue",
+            "body": "This lists the games you can download; it does not download them. The choices below suit most people and can be changed later. Press Build the catalogue to start.",
+            "fields": [
+              "platformsLeftOut",
+              "listedKinds",
+              "oneGameOneRomEnabled",
+              "oneGameOneRomRegionOrder",
+              "oneGameOneRomLanguages"
+            ],
+            "action": "/ether/action/setup-catalogue",
+            "actionLabel": "Build the catalogue",
+            "test": "/ether/v1/setup/catalogue/test",
+            "waitFor": true,
+            "required": false,
+            "testLabel": "Save my choices"
+          },
+          {
+            "key": "sources",
+            "title": "Add more places to download from",
+            "body": "The Internet Archive works with no setup. Indexers and a debrid service in Ether find more games and are often faster.",
+            "fields": [],
+            "link": "/sources",
+            "linkLabel": "Open Sources",
+            "test": "/ether/v1/setup/sources/test",
+            "waitFor": true,
+            "required": false,
+            "optional": true
+          },
+          {
+            "key": "account",
+            "title": "Sign in to the Internet Archive",
+            "body": "Some games can only be downloaded by Internet Archive members. A free [archive.org](https://archive.org/account/signup) account is enough.",
+            "fields": [
+              "archiveOrgUsername",
+              "archiveOrgPassword"
+            ],
+            "fieldHelp": {
+              "archiveOrgUsername": "The email you sign in to archive.org with.",
+              "archiveOrgPassword": "Kept as an Ether secret and sent only to archive.org."
+            },
+            "test": "/ether/v1/setup/account/test",
+            "testLabel": "Check the account",
+            "required": false,
+            "optional": true
+          },
+          {
+            "key": "device",
+            "title": "Connect a device",
+            "body": "Turn on RomM in [Apps](/ether/apps/plugin:community.fizzwhirl.retro-games:romm). On the device, add a server: in Argosy http://192.168.1.10:8080/romm, in Grout Hostname 192.168.1.10:8080/romm with Port left empty, using your Ether address. Then choose who it is for and approve its code below.",
+            "fields": [],
+            "pairing": {
+              "adapter": "romm"
+            },
+            "required": false
+          },
+          {
+            "key": "game",
+            "title": "Download a game",
+            "body": "On the device, open a game and download it. The first one can take a few minutes while a copy is found and checked.",
+            "fields": [],
+            "test": "/ether/v1/setup/game/test",
+            "waitFor": true,
+            "required": false
+          },
+          {
+            "key": "extras",
+            "title": "Add screenshots and achievements",
+            "body": "IGDB adds screenshots, artwork and trailers, with keys from [Twitch](https://dev.twitch.tv/console/apps). RetroAchievements adds achievements, with a key from [your settings there](https://retroachievements.org/settings). Use either, both or neither.",
+            "fields": [
+              "igdbClientId",
+              "igdbClientSecret",
+              "raApiKey",
+              "raUsername"
+            ],
+            "fieldHelp": {
+              "igdbClientId": "The Client ID on your Twitch application's page.",
+              "igdbClientSecret": "Press New Secret on the same page and paste it here. Kept as an Ether secret.",
+              "raApiKey": "Under Authentication on your RetroAchievements settings page. Kept as an Ether secret.",
+              "raUsername": "Marks the achievements you have earned. Several people? Leave it empty and add each under Achievements in the settings."
+            },
+            "test": "/ether/v1/setup/extras/test",
+            "testLabel": "Check the keys",
+            "required": false,
+            "optional": true
+          },
+          {
+            "key": "collections",
+            "title": "Add themed collections",
+            "body": "If Ether has a language model, it can pick shelves such as Great RPGs from your games. They show in Argosy.",
+            "fields": [
+              "aiCollections",
+              "aiCollectionsEssentials",
+              "aiCollectionsEssentialPlatforms",
+              "aiCallsPerDay"
+            ],
+            "required": false,
+            "optional": true
+          }
+        ]
+      },
+      "pages": [
+        {
+          "key": "catalogue",
+          "label": "Game catalogue",
+          "route": "/ether/view/catalogue"
+        }
+      ]
+    },
+    "cluster": "every_node",
+    "strings": {
+      "en": {
+        "tab_overview": "Overview",
+        "tab_platforms": "Platforms",
+        "tab_problems": "Recent problems",
+        "build": "Build the catalogue",
+        "update": "Check for updates",
+        "games": "Games",
+        "copies": "Ready to download",
+        "platforms": "Platforms",
+        "advice": "Finish setting up",
+        "advice_what": "What",
+        "advice_why": "Why",
+        "sources": "Where games come from",
+        "source": "Source",
+        "source_state": "Status",
+        "source_games": "Games",
+        "sources_empty": "The sources could not be read",
+        "platform_search": "Search platforms",
+        "platform": "Platform",
+        "platform_games": "Games",
+        "platform_copies": "Ready to download",
+        "platform_needs": "Needs an account or debrid",
+        "platform_missing": "Not found",
+        "platforms_no_match": "No platform matches",
+        "platforms_empty": "No platforms yet",
+        "platforms_empty_hint": "They appear here as the catalogue is built.",
+        "problem_game": "Game",
+        "problem_what": "What happened",
+        "problem_last": "When",
+        "problem_next": "What to do",
+        "problems_empty": "No problems in the last two weeks",
+        "problems_empty_hint": "Downloads that fail are listed here."
+      }
+    }
+  }
+}

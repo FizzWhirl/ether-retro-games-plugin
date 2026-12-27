@@ -1,0 +1,45 @@
+name: Bug report
+description: Something does not work as it should
+labels: [needs-triage]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin version
+      description: Shown on Ether's Plugins page.
+    validations:
+      required: true
+  - type: input
+    id: ether
+    attributes:
+      label: Ether version
+    validations:
+      required: true
+  - type: dropdown
+    id: client
+    attributes:
+      label: Client
+      options: [Grout, Argosy, Other / not client-related]
+    validations:
+      required: true
+  - type: input
+    id: client-version
+    attributes:
+      label: Client version and device
+  - type: input
+    id: game
+    attributes:
+      label: Platform and game, if it is about one
+  - type: textarea
+    id: logs
+    attributes:
+      label: Plugin log or job progress
+      description: From the plugin's drawer in Ether. Remove anything private (addresses, account names).
+      render: text

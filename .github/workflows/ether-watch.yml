@@ -1,0 +1,317 @@
+name: ether-watch
+
+# Once a day: has Ether published a finished release this plugin has not been checked against? If so, run
+# that release's conformance kit and manifest schema against the plugin and open one issue for it
+# (label `ether-release`), so adopting it is tracked. A release whose kit or schema rejects the
+# plugin also fails this run, so it shows up red. Run it by hand to re-check a given tag.
+#
+# Each new release also gets a draft pull request on `ether/<tag>`, closing that issue, where
+# Claude Code works through the issue's checklist (ADR-0086). Without the CLAUDE_CODE_OAUTH_TOKEN
+# secret the pull request waits for a person.
+
+on:
+  schedule:
+    - cron: "17 5 * * *" # daily, 05:17 UTC
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Ether tag to check (default: the latest release)"
+        required: false
+      force:
+        description: "Open an issue even if one exists for this tag"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ether-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    outputs:
+      new: ${{ steps.which.outputs.new }}
+      tag: ${{ steps.which.outputs.tag }}
+      pin: ${{ steps.check.outputs.pin }}
+      kit: ${{ steps.check.outputs.kit }}
+      schema: ${{ steps.check.outputs.schema }}
+      issue: ${{ steps.issue.outputs.issue }}
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ETHER_REPO: braedonsaunders/ether
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Which release
+        id: which
+        env:
+          WANTED: ${{ inputs.tag }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          tag="$WANTED"
+          # The newest finished release: betas are only tried on the test instance (ADR-0087). A beta
+          # can still be checked by naming its tag.
+          [ -n "$tag" ] || tag="$(gh release list -R "$ETHER_REPO" -L 1 --exclude-drafts --exclude-pre-releases --json tagName -q '.[0].tagName')"
+          # A tag name comes from another project and reaches commands and issue text.
+          [[ "$tag" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || { echo "refusing the release tag name '$tag'" >&2; exit 1; }
+          title="Ether ${tag} released"
+          gh label create ether-release --color 5319e7 --description "A new Ether release to check and adopt" --force
+          seen="$(gh issue list --state all --label ether-release --search "\"${title}\" in:title" --json title -q "map(select(.title | startswith(\"${title}\"))) | length")"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "title=$title" >> "$GITHUB_OUTPUT"
+          if [ "$seen" != "0" ] && [ "$FORCE" != "true" ]; then
+            echo "already tracked: $title"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.which.outputs.new == 'true'
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.which.outputs.new == 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Check the plugin against it
+        id: check
+        if: steps.which.outputs.new == 'true'
+        env:
+          TAG: ${{ steps.which.outputs.tag }}
+        run: |
+          tag="$TAG"
+          mkdir -p .tmp
+          pkg="$(scripts/pack.sh)"
+
+          kit=pass
+          scripts/ether-check.sh "$tag" "$pkg" .tmp/kit.json > .tmp/kit.txt 2>&1 || kit=fail
+
+          gh api "repos/$ETHER_REPO/contents/schemas/plugin-manifest.v1.json?ref=$tag" \
+            -H "Accept: application/vnd.github.raw" > .tmp/schema.json
+          if cmp -s .tmp/schema.json schemas/plugin-manifest.v1.json; then schema_changed=no; else schema_changed=yes; fi
+          python3 -m pip install --quiet jsonschema
+          schema=pass
+          ETHER_MANIFEST_SCHEMA=.tmp/schema.json python3 scripts/check_manifest.py manifest.json > .tmp/schema.txt 2>&1 || schema=fail
+
+          # The first commit hash on contract.md's "Pinned to **Ether <version>** (`<hash>`, …" line.
+          pin="$(grep -m1 'Pinned to' docs/upstream/contract.md | grep -oE '`[0-9a-f]{7,40}`' | head -1 | tr -d '`')"
+          [[ "$pin" =~ ^[0-9a-f]{7,40}$ ]] || { echo "::error::no pinned commit found in docs/upstream/contract.md"; exit 1; }
+          supported="$(cat .github/ether-release)"
+          ahead="$(gh api "repos/$ETHER_REPO/compare/${pin}...${tag}" -q .ahead_by || echo '?')"
+          behind="$(gh api "repos/$ETHER_REPO/compare/${pin}...${tag}" -q .behind_by || echo '?')"
+
+          {
+            echo "Ether [${tag}](https://github.com/${ETHER_REPO}/releases/tag/${tag}) was published."
+            echo
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            echo "| \`ether plugin check\` on this plugin's package (${tag}) | **${kit}** |"
+            echo "| Manifest against ${tag}'s schema (+ cross-field rules) | **${schema}** |"
+            echo "| \`schemas/plugin-manifest.v1.json\` changed since the vendored copy | ${schema_changed} |"
+            echo "| Commits since the pin \`${pin}\` | ${ahead} ahead, ${behind} behind |"
+            echo "| Supported floor (\`.github/ether-release\`) | ${supported} |"
+            echo
+            echo "<details><summary>Conformance kit output</summary>"
+            echo
+            echo '```'
+            grep -v ' INFO ' .tmp/kit.txt | tail -60
+            echo '```'
+            echo "</details>"
+            echo
+            echo "<details><summary>Schema check output</summary>"
+            echo
+            echo '```'
+            tail -40 .tmp/schema.txt
+            echo '```'
+            echo "</details>"
+            echo
+            echo "### To adopt it"
+            echo
+            echo "- [ ] Read the [changes since the pin](https://github.com/${ETHER_REPO}/compare/${pin}...${tag}) against \`docs/upstream/contract.md\`; note anything that changes a host behaviour the plugin relies on"
+            echo "- [ ] Check \`docs/upstream/README.md\`: did any upstream issue the plugin waits on land?"
+            echo "- [ ] Record the move in an ADR and update the pin in \`docs/upstream/contract.md\` and \`docs/status.md\`"
+            echo "- [ ] Re-vendor \`schemas/plugin-manifest.v1.json\` from ${tag}"
+            echo "- [ ] Delete code that existed only for the old pin (AGENTS.md, \"What an upgrade keeps\")"
+            echo "- [ ] Run the test instance on ${tag} and install with \`hosted/scripts/install-test.sh --bump\`"
+            echo "- [ ] Raise \`.github/ether-release\` once the plugin needs ${tag}"
+          } > .tmp/issue.md
+
+          echo "kit=$kit" >> "$GITHUB_OUTPUT"
+          echo "schema=$schema" >> "$GITHUB_OUTPUT"
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
+          cat .tmp/issue.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open the tracking issue
+        id: issue
+        if: steps.which.outputs.new == 'true'
+        env:
+          TITLE: ${{ steps.which.outputs.title }}
+          KIT: ${{ steps.check.outputs.kit }}
+          SCHEMA: ${{ steps.check.outputs.schema }}
+        run: |
+          labels="ether-release,needs-triage"
+          title="$TITLE"
+          if [ "$KIT" = fail ] || [ "$SCHEMA" = fail ]; then
+            gh label create ether-breaks --color b60205 --description "A new Ether release rejects the plugin" --force
+            labels="$labels,ether-breaks"
+            title="$title — plugin fails its checks"
+          fi
+          url="$(gh issue create --title "$title" --label "$labels" --body-file .tmp/issue.md)"
+          echo "issue=${url##*/}" >> "$GITHUB_OUTPUT"
+
+      - name: Fail when the release rejects the plugin
+        if: steps.which.outputs.new == 'true' && (steps.check.outputs.kit == 'fail' || steps.check.outputs.schema == 'fail')
+        env:
+          TAG: ${{ steps.which.outputs.tag }}
+          KIT: ${{ steps.check.outputs.kit }}
+          SCHEMA: ${{ steps.check.outputs.schema }}
+        run: |
+          echo "::error::Ether $TAG rejects the plugin: kit=$KIT schema=$SCHEMA"
+          exit 1
+
+  adopt:
+    # A draft pull request for the new release, on its own branch, for Claude Code to work on.
+    needs: watch
+    if: always() && needs.watch.outputs.new == 'true' && needs.watch.outputs.issue != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+    outputs:
+      branch: ${{ steps.adopt.outputs.branch }}
+      pr: ${{ steps.adopt.outputs.pr }}
+      title: ${{ steps.adopt.outputs.title }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.watch.outputs.tag }}
+      ISSUE: ${{ needs.watch.outputs.issue }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Open a draft pull request adopting it
+        id: adopt
+        run: |
+          branch="ether/$TAG"
+          title="Adopt Ether $TAG"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null || [ "$(gh pr list --state all --head "$branch" --json number -q length)" != 0 ]; then
+            echo "already proposed: $branch" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The work is Claude's or a person's; this commit only gives the pull request a head.
+          git commit -q --allow-empty -m "$title" -m "Opened by ether-watch for #$ISSUE."
+          git push -q origin "$branch"
+
+          {
+            echo "Adopts Ether $TAG: the checklist and the conformance results are in #$ISSUE."
+            echo
+            echo "Claude Code works on this branch when the repository has the \`CLAUDE_CODE_OAUTH_TOKEN\` secret; \`@claude\` in a comment starts it again. A draft until the checklist is done."
+            echo
+            echo "Closes #$ISSUE."
+          } > "$RUNNER_TEMP/pr.md"
+          gh label create ether-release --color 5319e7 --description "A new Ether release to check and adopt" --force
+          url="$(gh pr create --draft --base main --head "$branch" --title "$title" --label ether-release --body-file "$RUNNER_TEMP/pr.md")"
+          pr="${url##*/}"
+          echo "[$title]($url)" >> "$GITHUB_STEP_SUMMARY"
+
+          # Older Ether adoptions still open are superseded by this one; their issues stay open.
+          for old in $(gh pr list --state open --label ether-release --json number,headRefName -q ".[] | select(.headRefName != \"$branch\") | .number"); do
+            gh pr close "$old" --delete-branch --comment "Superseded by #$pr."
+          done
+          gh workflow run ci.yml --ref "$branch"
+
+          {
+            echo "branch=$branch"
+            echo "pr=$pr"
+            echo "title=$title"
+          } >> "$GITHUB_OUTPUT"
+
+  claude:
+    needs: [watch, adopt]
+    if: always() && needs.adopt.outputs.branch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    env:
+      HAS_CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - if: env.HAS_CLAUDE != 'true'
+        env:
+          PR: ${{ needs.adopt.outputs.pr }}
+        run: echo "No CLAUDE_CODE_OAUTH_TOKEN secret, so #$PR waits for a person." | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: env.HAS_CLAUDE == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.adopt.outputs.branch }}
+      # Ether's source at the new release, and its changes since the pin, for Claude to read. No
+      # history is left behind, so git there cannot reach another repository.
+      - if: env.HAS_CLAUDE == 'true'
+        name: Ether's source and changes
+        env:
+          TAG: ${{ needs.watch.outputs.tag }}
+          PIN: ${{ needs.watch.outputs.pin }}
+          ISSUE: ${{ needs.watch.outputs.issue }}
+        run: |
+          mkdir -p .tmp/upstream .upstream
+          git clone -q --filter=blob:none --no-checkout https://github.com/braedonsaunders/ether.git .upstream/ether
+          git -C .upstream/ether checkout -q "$TAG"
+          git -C .upstream/ether log --oneline "$PIN..$TAG" > .tmp/upstream/ether.log || true
+          git -C .upstream/ether diff --stat "$PIN" "$TAG" > .tmp/upstream/ether.stat || true
+          git -C .upstream/ether diff "$PIN" "$TAG" -- internal/plugins internal/app internal/identity schemas docs \
+            | head -c 3000000 > .tmp/upstream/ether.diff || true
+          rm -rf .upstream/ether/.git
+          gh issue view "$ISSUE" --json body -q .body > .tmp/issue.md
+      - if: env.HAS_CLAUDE == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: hosted/package-lock.json
+      - if: env.HAS_CLAUDE == 'true'
+        working-directory: hosted
+        run: npm ci
+      - if: env.HAS_CLAUDE == 'true'
+        uses: ./.github/actions/adopt-with-claude
+        with:
+          token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          branch: ${{ needs.adopt.outputs.branch }}
+          pr: ${{ needs.adopt.outputs.pr }}
+          title: ${{ needs.adopt.outputs.title }}
+          task: |
+            Ether ${{ needs.watch.outputs.tag }} was released; the plugin is pinned to Ether
+            `${{ needs.watch.outputs.pin }}`. Ether's conformance kit on the plugin's package:
+            ${{ needs.watch.outputs.kit }}; the manifest against its schema: ${{ needs.watch.outputs.schema }}.
+
+            - .tmp/issue.md is the tracking issue #${{ needs.watch.outputs.issue }}: its results and the
+              checklist for adopting a release. Work through that checklist.
+            - .upstream/ether/ is Ether's source at the new release; .tmp/upstream/ether.log, .stat and
+              .diff are its commits and changes since the pin (the diff limited to internal/plugins,
+              internal/app, internal/identity, schemas and docs, cut at 3 MB).
+
+            Every claim about Ether is checked against that source and recorded in
+            docs/upstream/contract.md with the file and line, as AGENTS.md ("Upstream assumptions")
+            says. Check docs/upstream/README.md for upstream issues the plugin waits on that this
+            release fixes, and adopt them. Record the move in an ADR as the earlier adoptions
+            (docs/adr/0082, 0084) did, and move the pin everywhere it is named (contract.md,
+            docs/status.md, the manifest's minEther, .github/ether-release when the plugin
+            needs the new release). Re-vendor schemas/plugin-manifest.v1.json from .upstream/ether.
+            If the release changes nothing the plugin relies on, still move the pin, and say so.
+            Leave the "Run the test instance" item for a person.

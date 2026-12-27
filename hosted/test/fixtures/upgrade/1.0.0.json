@@ -1,0 +1,689 @@
+{
+  "version": "1.0.0",
+  "settings": {
+    "platformsLeftOut": [
+      "tic-80",
+      "psx"
+    ],
+    "listedKinds": [
+      "translation",
+      "hack"
+    ],
+    "oneGameOneRomEnabled": true,
+    "oneGameOneRomRegionOrder": [
+      "Japan",
+      "Europe",
+      "USA"
+    ],
+    "oneGameOneRomLanguages": [
+      "Ja",
+      "Fr"
+    ],
+    "oneGameOneRomReadableOnly": true,
+    "oneGameOneRomPreferOfficial": false,
+    "sourceArchiveOrg": true,
+    "sourceRRoms": true,
+    "sourceNoPayStation": false,
+    "sourceTic80": true,
+    "sourceMinerva": false,
+    "indexerSkip": [
+      "Example indexer"
+    ],
+    "downloadWaitMinutes": 12,
+    "archiveOrgUsername": "someone@example.test",
+    "archiveOrgPassword": "invented",
+    "igdbClientId": "invented",
+    "igdbClientSecret": "invented",
+    "raApiKey": "00000000000000000000000000000000",
+    "raUsername": "ExampleOwner",
+    "raPlayers": [
+      {
+        "viewer": "7",
+        "player": "ExampleAlice"
+      }
+    ],
+    "aiCallsPerDay": 7,
+    "aiCollections": [
+      {
+        "name": "Rainy days",
+        "ask": "slow, cosy games"
+      }
+    ],
+    "aiCollectionsEssentials": "custom",
+    "aiCollectionsEssentialPlatforms": [
+      "snes"
+    ]
+  },
+  "kv": {
+    "build:v1:started": "1767324245000",
+    "collection:v2:record:7:1370608751": "{\"id\":1370608751,\"name\":\"Favourites\",\"description\":\"\",\"romIds\":[1],\"isFavorite\":true,\"isPublic\":false,\"createdAt\":\"2026-01-02T03:13:05.000Z\",\"updatedAt\":\"2026-01-02T03:13:05.001Z\"}",
+    "collection:v2:record:7:382050059": "{\"id\":382050059,\"name\":\"alice's picks\",\"description\":\"Invented\",\"romIds\":[1,2],\"isFavorite\":false,\"isPublic\":false,\"createdAt\":\"2026-01-02T03:14:05.000Z\",\"updatedAt\":\"2026-01-02T03:14:05.001Z\"}",
+    "collection:v2:record:9:1052215061": "{\"id\":1052215061,\"name\":\"bob's picks\",\"description\":\"Invented\",\"romIds\":[1,2],\"isFavorite\":false,\"isPublic\":false,\"createdAt\":\"2026-01-02T03:24:05.000Z\",\"updatedAt\":\"2026-01-02T03:24:05.001Z\"}",
+    "collection:v2:record:9:1076896317": "{\"id\":1076896317,\"name\":\"Favourites\",\"description\":\"\",\"romIds\":[1],\"isFavorite\":true,\"isPublic\":false,\"createdAt\":\"2026-01-02T03:23:05.000Z\",\"updatedAt\":\"2026-01-02T03:23:05.001Z\"}",
+    "device:v3:7:dev-e418dcc2d5ecdd158dffd1dd49299787": "{\"id\":\"dev-e418dcc2d5ecdd158dffd1dd49299787\",\"name\":\"alice's handheld\",\"platform\":\"android\",\"client\":\"argosy\",\"clientVersion\":\"\",\"ipAddress\":\"\",\"macAddress\":\"\",\"hostname\":\"\",\"syncMode\":\"two_way\",\"syncEnabled\":true,\"createdAt\":\"2026-01-02T03:05:05.000Z\",\"updatedAt\":\"2026-01-02T03:05:05.000Z\",\"lastSeen\":\"2026-01-02T03:06:05.000Z\",\"viewer\":\"7\"}",
+    "device:v3:9:dev-f3089b6b4e31d4466e95d31ffa828dd9": "{\"id\":\"dev-f3089b6b4e31d4466e95d31ffa828dd9\",\"name\":\"bob's handheld\",\"platform\":\"android\",\"client\":\"argosy\",\"clientVersion\":\"\",\"ipAddress\":\"\",\"macAddress\":\"\",\"hostname\":\"\",\"syncMode\":\"two_way\",\"syncEnabled\":true,\"createdAt\":\"2026-01-02T03:15:05.000Z\",\"updatedAt\":\"2026-01-02T03:15:05.000Z\",\"lastSeen\":\"2026-01-02T03:16:05.000Z\",\"viewer\":\"9\"}",
+    "play:v2:7:dev-e418dcc2d5ecdd158dffd1dd49299787": "[[1272767516,1,null,1767254400000,1767256200000,1800000,1767323525000]]",
+    "play:v2:9:dev-f3089b6b4e31d4466e95d31ffa828dd9": "[[50520299,1,null,1767254400000,1767256200000,1800000,1767324125000]]",
+    "romuser:v3:7:1": "[1767323345000,1767323465000,1767323345000,false,false,false,false,8,0,0,\"finished\",null]",
+    "romuser:v3:9:1": "[1767323945000,1767324065000,1767323945000,false,false,false,false,3,0,0,\"finished\",null]",
+    "save:v3:mark:7:1453980304:5967238c36c44aab7f173b2a1620535f7d229efe": "{\"deviceId\":\"dev-e418dcc2d5ecdd158dffd1dd49299787\",\"lastSynced\":\"2026-01-02T03:06:05.000Z\",\"lastSyncHash\":\"ce694ca92e730dd72a6aacb17727ffc9\",\"lastSyncServerHash\":\"ce694ca92e730dd72a6aacb17727ffc9\"}",
+    "save:v3:mark:7:1599897463:5967238c36c44aab7f173b2a1620535f7d229efe": "{\"deviceId\":\"dev-e418dcc2d5ecdd158dffd1dd49299787\",\"lastSynced\":\"2026-01-02T03:07:05.000Z\",\"lastSyncHash\":\"b328491d6828597c3fac48ffd98e2569\",\"lastSyncServerHash\":\"b328491d6828597c3fac48ffd98e2569\"}",
+    "save:v3:mark:7:615854271:5967238c36c44aab7f173b2a1620535f7d229efe": "{\"deviceId\":\"dev-e418dcc2d5ecdd158dffd1dd49299787\",\"lastSynced\":\"2026-01-02T03:08:05.000Z\",\"lastSyncHash\":\"2081c4f68da83835f03a9e8e3f7572c2\",\"lastSyncServerHash\":\"2081c4f68da83835f03a9e8e3f7572c2\"}",
+    "save:v3:mark:9:1324948664:af61ef22b9f09105af4cb0fa46f4b92b865de522": "{\"deviceId\":\"dev-f3089b6b4e31d4466e95d31ffa828dd9\",\"lastSynced\":\"2026-01-02T03:18:05.000Z\",\"lastSyncHash\":\"2be283e937235f1eee22b479b6990a43\",\"lastSyncServerHash\":\"2be283e937235f1eee22b479b6990a43\"}",
+    "save:v3:mark:9:1910276949:af61ef22b9f09105af4cb0fa46f4b92b865de522": "{\"deviceId\":\"dev-f3089b6b4e31d4466e95d31ffa828dd9\",\"lastSynced\":\"2026-01-02T03:17:05.000Z\",\"lastSyncHash\":\"4f20f652b6b75609e60cb025f5bbc830\",\"lastSyncServerHash\":\"4f20f652b6b75609e60cb025f5bbc830\"}",
+    "save:v3:mark:9:2012826348:af61ef22b9f09105af4cb0fa46f4b92b865de522": "{\"deviceId\":\"dev-f3089b6b4e31d4466e95d31ffa828dd9\",\"lastSynced\":\"2026-01-02T03:16:05.000Z\",\"lastSyncHash\":\"57e2cd5a79f7444825619b6166e4d516\",\"lastSyncServerHash\":\"57e2cd5a79f7444825619b6166e4d516\"}",
+    "save:v3:record:7:1453980304": "{\"id\":1453980304,\"viewer\":\"7\",\"romId\":1,\"fileName\":\"game.srm\",\"emulator\":\"example\",\"slot\":\"1\",\"size\":20,\"contentHash\":\"ce694ca92e730dd72a6aacb17727ffc9\",\"createdAt\":\"2026-01-02T03:06:05.000Z\",\"updatedAt\":\"2026-01-02T03:06:05.000Z\",\"blob\":\"durable:90fa7c7413a74acd748abd25138b9c19142ebd2b639eec26d548614c91c7f4f4\",\"originDeviceId\":\"dev-e418dcc2d5ecdd158dffd1dd49299787\",\"writtenBy\":\"dev-e418dcc2d5ecdd158dffd1dd49299787\"}",
+    "save:v3:record:7:1599897463": "{\"id\":1599897463,\"viewer\":\"7\",\"romId\":1,\"fileName\":\"game [2026-01-02_03-07-05-000].srm\",\"emulator\":\"example\",\"slot\":\"autosave\",\"size\":19,\"contentHash\":\"b328491d6828597c3fac48ffd98e2569\",\"createdAt\":\"2026-01-02T03:07:05.000Z\",\"updatedAt\":\"2026-01-02T03:07:05.000Z\",\"blob\":\"durable:22d1bf2c92a3d1c1916b92cf69675074a2cb2f1dec8f85035807a6f19bf880c4\",\"originDeviceId\":\"dev-e418dcc2d5ecdd158dffd1dd49299787\",\"writtenBy\":\"dev-e418dcc2d5ecdd158dffd1dd49299787\"}",
+    "save:v3:record:7:615854271": "{\"id\":615854271,\"viewer\":\"7\",\"romId\":1,\"fileName\":\"game [2026-01-02_03-08-05-000].srm\",\"emulator\":\"example\",\"slot\":\"autosave\",\"size\":20,\"contentHash\":\"2081c4f68da83835f03a9e8e3f7572c2\",\"createdAt\":\"2026-01-02T03:08:05.000Z\",\"updatedAt\":\"2026-01-02T03:08:05.000Z\",\"blob\":\"durable:8e24d5354d85060cb771650c198e05734adeb18b9e2f6015eaf2af31fc618bcd\",\"originDeviceId\":\"dev-e418dcc2d5ecdd158dffd1dd49299787\",\"writtenBy\":\"dev-e418dcc2d5ecdd158dffd1dd49299787\"}",
+    "save:v3:record:9:1324948664": "{\"id\":1324948664,\"viewer\":\"9\",\"romId\":1,\"fileName\":\"game [2026-01-02_03-18-05-000].srm\",\"emulator\":\"example\",\"slot\":\"autosave\",\"size\":18,\"contentHash\":\"2be283e937235f1eee22b479b6990a43\",\"createdAt\":\"2026-01-02T03:18:05.000Z\",\"updatedAt\":\"2026-01-02T03:18:05.000Z\",\"blob\":\"durable:9abb09527246c88f26b72c8e7c725fe6b427765f8f83b8369884409da73956ca\",\"originDeviceId\":\"dev-f3089b6b4e31d4466e95d31ffa828dd9\",\"writtenBy\":\"dev-f3089b6b4e31d4466e95d31ffa828dd9\"}",
+    "save:v3:record:9:1910276949": "{\"id\":1910276949,\"viewer\":\"9\",\"romId\":1,\"fileName\":\"game [2026-01-02_03-17-05-000].srm\",\"emulator\":\"example\",\"slot\":\"autosave\",\"size\":17,\"contentHash\":\"4f20f652b6b75609e60cb025f5bbc830\",\"createdAt\":\"2026-01-02T03:17:05.000Z\",\"updatedAt\":\"2026-01-02T03:17:05.000Z\",\"blob\":\"durable:16a65e32aba41da843a38fe13a7c3f84f6fa743ec9ee09497f55d0f2904d24fc\",\"originDeviceId\":\"dev-f3089b6b4e31d4466e95d31ffa828dd9\",\"writtenBy\":\"dev-f3089b6b4e31d4466e95d31ffa828dd9\"}",
+    "save:v3:record:9:2012826348": "{\"id\":2012826348,\"viewer\":\"9\",\"romId\":1,\"fileName\":\"game.srm\",\"emulator\":\"example\",\"slot\":\"1\",\"size\":18,\"contentHash\":\"57e2cd5a79f7444825619b6166e4d516\",\"createdAt\":\"2026-01-02T03:16:05.000Z\",\"updatedAt\":\"2026-01-02T03:16:05.000Z\",\"blob\":\"durable:f40a8cea5f7673ab6d5086f424371d72720b518edf36b27528235d965cfeec2a\",\"originDeviceId\":\"dev-f3089b6b4e31d4466e95d31ffa828dd9\",\"writtenBy\":\"dev-f3089b6b4e31d4466e95d31ffa828dd9\"}",
+    "setup:v2:progress": "{\"deviceAt\":1767324245000,\"client\":\"argosy\",\"gameAt\":1767324245000,\"ready\":{\"item\":\"game.gb.1\",\"file\":\"Example.gb\",\"client\":\"argosy\"}}",
+    "shot:v4:7:1:1076932153": "{\"platformSlug\":\"gb\",\"fileName\":\"shot.png\",\"size\":15,\"isPublic\":false,\"createdAt\":\"2026-01-02T03:10:05.000Z\",\"updatedAt\":\"2026-01-02T03:10:05.000Z\",\"blob\":\"durable:8a7c91b34fa2c4504ae0fb60acfdf13cc290edb5502bad1df91ac13090676c06\"}",
+    "shot:v4:9:1:988254829": "{\"platformSlug\":\"gb\",\"fileName\":\"shot.png\",\"size\":13,\"isPublic\":false,\"createdAt\":\"2026-01-02T03:20:05.000Z\",\"updatedAt\":\"2026-01-02T03:20:05.000Z\",\"blob\":\"durable:7a887e7af41508d2ed58da8671549830c6d7757add78af57a48ce181a279d243\"}",
+    "state:v4:7:1:1673686030": "{\"platformSlug\":\"gb\",\"fileName\":\"game.state1\",\"emulator\":\"example\",\"core\":null,\"size\":13,\"contentHash\":\"9d606a071fe36b725a738761fab7e1a3\",\"originDeviceId\":null,\"createdAt\":\"2026-01-02T03:09:05.000Z\",\"updatedAt\":\"2026-01-02T03:09:05.000Z\",\"shot\":null,\"blob\":\"durable:b89c62c5a14e7a438cfbadfe1ca248a370315078b7965df292ea7731d5ef17a1\"}",
+    "state:v4:9:1:1487868690": "{\"platformSlug\":\"gb\",\"fileName\":\"game.state1\",\"emulator\":\"example\",\"core\":null,\"size\":11,\"contentHash\":\"19fa6c8f008413ed865a9e13ebe05a93\",\"originDeviceId\":null,\"createdAt\":\"2026-01-02T03:19:05.000Z\",\"updatedAt\":\"2026-01-02T03:19:05.000Z\",\"shot\":null,\"blob\":\"durable:0ebbb85f0d73843ce0b6dc635b477c1399a9b65d3076943c72cdf2bc78a7be85\"}"
+  },
+  "durable": {
+    "90fa7c7413a74acd748abd25138b9c19142ebd2b639eec26d548614c91c7f4f4": "YWxpY2UncyBiYXR0ZXJ5IHNhdmU=",
+    "22d1bf2c92a3d1c1916b92cf69675074a2cb2f1dec8f85035807a6f19bf880c4": "YWxpY2UncyBzbG90LCBmaXJzdA==",
+    "8e24d5354d85060cb771650c198e05734adeb18b9e2f6015eaf2af31fc618bcd": "YWxpY2UncyBzbG90LCBzZWNvbmQ=",
+    "b89c62c5a14e7a438cfbadfe1ca248a370315078b7965df292ea7731d5ef17a1": "YWxpY2UncyBzdGF0ZQ==",
+    "8a7c91b34fa2c4504ae0fb60acfdf13cc290edb5502bad1df91ac13090676c06": "YWxpY2UncyBwaWN0dXJl",
+    "f40a8cea5f7673ab6d5086f424371d72720b518edf36b27528235d965cfeec2a": "Ym9iJ3MgYmF0dGVyeSBzYXZl",
+    "16a65e32aba41da843a38fe13a7c3f84f6fa743ec9ee09497f55d0f2904d24fc": "Ym9iJ3Mgc2xvdCwgZmlyc3Q=",
+    "9abb09527246c88f26b72c8e7c725fe6b427765f8f83b8369884409da73956ca": "Ym9iJ3Mgc2xvdCwgc2Vjb25k",
+    "0ebbb85f0d73843ce0b6dc635b477c1399a9b65d3076943c72cdf2bc78a7be85": "Ym9iJ3Mgc3RhdGU=",
+    "7a887e7af41508d2ed58da8671549830c6d7757add78af57a48ce181a279d243": "Ym9iJ3MgcGljdHVyZQ=="
+  },
+  "seen": {
+    "settings: problems": {},
+    "settings: platforms left out": [
+      "tic-80",
+      "psx"
+    ],
+    "settings: extra versions": [
+      "hack",
+      "translation"
+    ],
+    "settings: 1G1R": {
+      "enabled": true,
+      "listed": [
+        "hack",
+        "translation"
+      ],
+      "readableOnly": true,
+      "preferOfficial": false,
+      "regions": [
+        "Japan",
+        "Europe",
+        "USA"
+      ],
+      "languages": [
+        "Ja",
+        "Fr"
+      ]
+    },
+    "settings: sources": [
+      "archive_org",
+      "rroms"
+    ],
+    "settings: indexers skipped": [
+      "Example indexer"
+    ],
+    "settings: download wait": 720,
+    "settings: archive.org account": "someone@example.test",
+    "settings: collections": {
+      "collections": [
+        {
+          "name": "Rainy days",
+          "ask": "slow, cosy games"
+        }
+      ],
+      "essentials": "custom",
+      "essentialPlatforms": [
+        "snes"
+      ]
+    },
+    "settings: model calls a day": 7,
+    "settings: RetroAchievements": [
+      "ExampleAlice",
+      null
+    ],
+    "build started": true,
+    "setup progress": {
+      "deviceAt": 1767324245000,
+      "client": "argosy",
+      "gameAt": 1767324245000,
+      "ready": {
+        "item": "game.gb.1",
+        "file": "Example.gb",
+        "client": "argosy"
+      }
+    },
+    "alice: /api/saves": [
+      {
+        "id": 615854271,
+        "rom_id": 1,
+        "user_id": 7,
+        "file_name": "game [2026-01-02_03-08-05-000].srm",
+        "file_name_no_tags": "game.srm",
+        "file_name_no_ext": "game [2026-01-02_03-08-05-000]",
+        "file_extension": "srm",
+        "file_size_bytes": 20,
+        "download_path": "/api/saves/615854271/content",
+        "emulator": "example",
+        "slot": "autosave",
+        "content_hash": "2081c4f68da83835f03a9e8e3f7572c2",
+        "created_at": "2026-01-02T03:08:05.000Z",
+        "updated_at": "2026-01-02T03:08:05.000Z",
+        "origin_device_id": "dev-e418dcc2d5ecdd158dffd1dd49299787",
+        "device_syncs": [
+          {
+            "device_id": "dev-e418dcc2d5ecdd158dffd1dd49299787",
+            "device_name": "alice's handheld",
+            "last_synced_at": "2026-01-02T03:08:05.000Z",
+            "is_untracked": false,
+            "is_current": true
+          }
+        ]
+      },
+      {
+        "id": 1599897463,
+        "rom_id": 1,
+        "user_id": 7,
+        "file_name": "game [2026-01-02_03-07-05-000].srm",
+        "file_name_no_tags": "game.srm",
+        "file_name_no_ext": "game [2026-01-02_03-07-05-000]",
+        "file_extension": "srm",
+        "file_size_bytes": 19,
+        "download_path": "/api/saves/1599897463/content",
+        "emulator": "example",
+        "slot": "autosave",
+        "content_hash": "b328491d6828597c3fac48ffd98e2569",
+        "created_at": "2026-01-02T03:07:05.000Z",
+        "updated_at": "2026-01-02T03:07:05.000Z",
+        "origin_device_id": "dev-e418dcc2d5ecdd158dffd1dd49299787",
+        "device_syncs": [
+          {
+            "device_id": "dev-e418dcc2d5ecdd158dffd1dd49299787",
+            "device_name": "alice's handheld",
+            "last_synced_at": "2026-01-02T03:07:05.000Z",
+            "is_untracked": false,
+            "is_current": true
+          }
+        ]
+      },
+      {
+        "id": 1453980304,
+        "rom_id": 1,
+        "user_id": 7,
+        "file_name": "game.srm",
+        "file_name_no_tags": "game.srm",
+        "file_name_no_ext": "game",
+        "file_extension": "srm",
+        "file_size_bytes": 20,
+        "download_path": "/api/saves/1453980304/content",
+        "emulator": "example",
+        "slot": "1",
+        "content_hash": "ce694ca92e730dd72a6aacb17727ffc9",
+        "created_at": "2026-01-02T03:06:05.000Z",
+        "updated_at": "2026-01-02T03:06:05.000Z",
+        "origin_device_id": "dev-e418dcc2d5ecdd158dffd1dd49299787",
+        "device_syncs": [
+          {
+            "device_id": "dev-e418dcc2d5ecdd158dffd1dd49299787",
+            "device_name": "alice's handheld",
+            "last_synced_at": "2026-01-02T03:06:05.000Z",
+            "is_untracked": false,
+            "is_current": true
+          }
+        ]
+      }
+    ],
+    "alice: /api/saves/615854271/content": {
+      "sha256": "8e24d5354d85060cb771650c198e05734adeb18b9e2f6015eaf2af31fc618bcd"
+    },
+    "alice: /api/saves/1599897463/content": {
+      "sha256": "22d1bf2c92a3d1c1916b92cf69675074a2cb2f1dec8f85035807a6f19bf880c4"
+    },
+    "alice: /api/saves/1453980304/content": {
+      "sha256": "90fa7c7413a74acd748abd25138b9c19142ebd2b639eec26d548614c91c7f4f4"
+    },
+    "alice: /api/states": [
+      {
+        "id": 1673686030,
+        "rom_id": 1,
+        "user_id": 7,
+        "file_name": "game.state1",
+        "file_name_no_tags": "game",
+        "file_name_no_ext": "game",
+        "file_extension": "state1",
+        "file_path": "users/ether/states/gb/1/example",
+        "file_size_bytes": 13,
+        "full_path": "users/ether/states/gb/1/example/game.state1",
+        "download_path": "/api/states/1673686030/content?timestamp=2026-01-02T03%3A09%3A05.000Z&name=game.state1",
+        "missing_from_fs": false,
+        "created_at": "2026-01-02T03:09:05.000Z",
+        "updated_at": "2026-01-02T03:09:05.000Z",
+        "is_favorite": false,
+        "labels": [],
+        "channel_id": null,
+        "content_hash": "9d606a071fe36b725a738761fab7e1a3",
+        "emulator": "example",
+        "core": null,
+        "is_public": false,
+        "screenshot": null,
+        "origin_device_id": null
+      }
+    ],
+    "alice: /api/states/1673686030/content": {
+      "sha256": "b89c62c5a14e7a438cfbadfe1ca248a370315078b7965df292ea7731d5ef17a1"
+    },
+    "alice: /api/devices": [
+      {
+        "id": "dev-e418dcc2d5ecdd158dffd1dd49299787",
+        "name": "alice's handheld",
+        "platform": "android",
+        "client": "argosy",
+        "client_version": "",
+        "ip_address": "",
+        "mac_address": "",
+        "hostname": "",
+        "sync_mode": "two_way",
+        "sync_enabled": true,
+        "created_at": "2026-01-02T03:05:05.000Z",
+        "updated_at": "2026-01-02T03:05:05.000Z",
+        "last_seen": "2026-01-02T03:06:05.000Z"
+      }
+    ],
+    "alice: /api/play-sessions": [
+      {
+        "id": 1272767516,
+        "user_id": 7,
+        "device_id": "dev-e418dcc2d5ecdd158dffd1dd49299787",
+        "rom_id": 1,
+        "save_slot": null,
+        "start_time": "2026-01-01T08:00:00.000Z",
+        "end_time": "2026-01-01T08:30:00.000Z",
+        "duration_ms": 1800000,
+        "created_at": "2026-01-02T03:12:05.000Z",
+        "updated_at": "2026-01-02T03:12:05.000Z"
+      }
+    ],
+    "alice: /api/collections": [
+      {
+        "id": 1370608751,
+        "name": "Favourites",
+        "description": "",
+        "rom_ids": [
+          1
+        ],
+        "rom_count": 1,
+        "path_cover_small": null,
+        "path_cover_large": null,
+        "path_covers_small": [],
+        "path_covers_large": [],
+        "url_cover": "",
+        "is_public": false,
+        "is_favorite": true,
+        "is_virtual": false,
+        "is_smart": false,
+        "user_id": 7,
+        "owner_username": "ether",
+        "created_at": "2026-01-02T03:13:05.000Z",
+        "updated_at": "2026-01-02T03:13:05.001Z"
+      },
+      {
+        "id": 382050059,
+        "name": "alice's picks",
+        "description": "Invented",
+        "rom_ids": [
+          1,
+          2
+        ],
+        "rom_count": 2,
+        "path_cover_small": null,
+        "path_cover_large": null,
+        "path_covers_small": [],
+        "path_covers_large": [],
+        "url_cover": "",
+        "is_public": false,
+        "is_favorite": false,
+        "is_virtual": false,
+        "is_smart": false,
+        "user_id": 7,
+        "owner_username": "ether",
+        "created_at": "2026-01-02T03:14:05.000Z",
+        "updated_at": "2026-01-02T03:14:05.001Z"
+      }
+    ],
+    "alice: /api/roms/1": {
+      "rom_user": {
+        "id": 1,
+        "user_id": 7,
+        "rom_id": 1,
+        "created_at": "2026-01-02T03:09:05.000Z",
+        "updated_at": "2026-01-02T03:11:05.000Z",
+        "last_played": "2026-01-02T03:09:05.000Z",
+        "is_main_sibling": false,
+        "backlogged": false,
+        "now_playing": false,
+        "hidden": false,
+        "rating": 8,
+        "difficulty": 0,
+        "completion": 0,
+        "status": "finished",
+        "pinned_media": null
+      },
+      "user_screenshots": [
+        {
+          "id": 1076932153,
+          "rom_id": 1,
+          "user_id": 7,
+          "file_name": "shot.png",
+          "file_name_no_tags": "shot",
+          "file_name_no_ext": "shot",
+          "file_extension": "png",
+          "file_path": "users/ether/screenshots/gb/1",
+          "file_size_bytes": 15,
+          "full_path": "users/ether/screenshots/gb/1/shot.png",
+          "download_path": "/api/screenshots/1076932153/content?timestamp=2026-01-02T03%3A10%3A05.000Z&name=shot.png",
+          "missing_from_fs": false,
+          "created_at": "2026-01-02T03:10:05.000Z",
+          "updated_at": "2026-01-02T03:10:05.000Z",
+          "is_gallery": true,
+          "is_public": false
+        }
+      ],
+      "all_user_screenshots": [
+        {
+          "id": 1076932153,
+          "rom_id": 1,
+          "user_id": 7,
+          "file_name": "shot.png",
+          "file_name_no_tags": "shot",
+          "file_name_no_ext": "shot",
+          "file_extension": "png",
+          "file_path": "users/ether/screenshots/gb/1",
+          "file_size_bytes": 15,
+          "full_path": "users/ether/screenshots/gb/1/shot.png",
+          "download_path": "/api/screenshots/1076932153/content?timestamp=2026-01-02T03%3A10%3A05.000Z&name=shot.png",
+          "missing_from_fs": false,
+          "created_at": "2026-01-02T03:10:05.000Z",
+          "updated_at": "2026-01-02T03:10:05.000Z",
+          "is_gallery": true,
+          "is_public": false,
+          "username": "ether",
+          "user_avatar_path": "",
+          "user_updated_at": null
+        }
+      ]
+    },
+    "alice: /api/screenshots/1076932153/content": {
+      "sha256": "8a7c91b34fa2c4504ae0fb60acfdf13cc290edb5502bad1df91ac13090676c06"
+    },
+    "bob: /api/saves": [
+      {
+        "id": 1324948664,
+        "rom_id": 1,
+        "user_id": 9,
+        "file_name": "game [2026-01-02_03-18-05-000].srm",
+        "file_name_no_tags": "game.srm",
+        "file_name_no_ext": "game [2026-01-02_03-18-05-000]",
+        "file_extension": "srm",
+        "file_size_bytes": 18,
+        "download_path": "/api/saves/1324948664/content",
+        "emulator": "example",
+        "slot": "autosave",
+        "content_hash": "2be283e937235f1eee22b479b6990a43",
+        "created_at": "2026-01-02T03:18:05.000Z",
+        "updated_at": "2026-01-02T03:18:05.000Z",
+        "origin_device_id": "dev-f3089b6b4e31d4466e95d31ffa828dd9",
+        "device_syncs": [
+          {
+            "device_id": "dev-f3089b6b4e31d4466e95d31ffa828dd9",
+            "device_name": "bob's handheld",
+            "last_synced_at": "2026-01-02T03:18:05.000Z",
+            "is_untracked": false,
+            "is_current": true
+          }
+        ]
+      },
+      {
+        "id": 1910276949,
+        "rom_id": 1,
+        "user_id": 9,
+        "file_name": "game [2026-01-02_03-17-05-000].srm",
+        "file_name_no_tags": "game.srm",
+        "file_name_no_ext": "game [2026-01-02_03-17-05-000]",
+        "file_extension": "srm",
+        "file_size_bytes": 17,
+        "download_path": "/api/saves/1910276949/content",
+        "emulator": "example",
+        "slot": "autosave",
+        "content_hash": "4f20f652b6b75609e60cb025f5bbc830",
+        "created_at": "2026-01-02T03:17:05.000Z",
+        "updated_at": "2026-01-02T03:17:05.000Z",
+        "origin_device_id": "dev-f3089b6b4e31d4466e95d31ffa828dd9",
+        "device_syncs": [
+          {
+            "device_id": "dev-f3089b6b4e31d4466e95d31ffa828dd9",
+            "device_name": "bob's handheld",
+            "last_synced_at": "2026-01-02T03:17:05.000Z",
+            "is_untracked": false,
+            "is_current": true
+          }
+        ]
+      },
+      {
+        "id": 2012826348,
+        "rom_id": 1,
+        "user_id": 9,
+        "file_name": "game.srm",
+        "file_name_no_tags": "game.srm",
+        "file_name_no_ext": "game",
+        "file_extension": "srm",
+        "file_size_bytes": 18,
+        "download_path": "/api/saves/2012826348/content",
+        "emulator": "example",
+        "slot": "1",
+        "content_hash": "57e2cd5a79f7444825619b6166e4d516",
+        "created_at": "2026-01-02T03:16:05.000Z",
+        "updated_at": "2026-01-02T03:16:05.000Z",
+        "origin_device_id": "dev-f3089b6b4e31d4466e95d31ffa828dd9",
+        "device_syncs": [
+          {
+            "device_id": "dev-f3089b6b4e31d4466e95d31ffa828dd9",
+            "device_name": "bob's handheld",
+            "last_synced_at": "2026-01-02T03:16:05.000Z",
+            "is_untracked": false,
+            "is_current": true
+          }
+        ]
+      }
+    ],
+    "bob: /api/saves/1324948664/content": {
+      "sha256": "9abb09527246c88f26b72c8e7c725fe6b427765f8f83b8369884409da73956ca"
+    },
+    "bob: /api/saves/1910276949/content": {
+      "sha256": "16a65e32aba41da843a38fe13a7c3f84f6fa743ec9ee09497f55d0f2904d24fc"
+    },
+    "bob: /api/saves/2012826348/content": {
+      "sha256": "f40a8cea5f7673ab6d5086f424371d72720b518edf36b27528235d965cfeec2a"
+    },
+    "bob: /api/states": [
+      {
+        "id": 1487868690,
+        "rom_id": 1,
+        "user_id": 9,
+        "file_name": "game.state1",
+        "file_name_no_tags": "game",
+        "file_name_no_ext": "game",
+        "file_extension": "state1",
+        "file_path": "users/ether/states/gb/1/example",
+        "file_size_bytes": 11,
+        "full_path": "users/ether/states/gb/1/example/game.state1",
+        "download_path": "/api/states/1487868690/content?timestamp=2026-01-02T03%3A19%3A05.000Z&name=game.state1",
+        "missing_from_fs": false,
+        "created_at": "2026-01-02T03:19:05.000Z",
+        "updated_at": "2026-01-02T03:19:05.000Z",
+        "is_favorite": false,
+        "labels": [],
+        "channel_id": null,
+        "content_hash": "19fa6c8f008413ed865a9e13ebe05a93",
+        "emulator": "example",
+        "core": null,
+        "is_public": false,
+        "screenshot": null,
+        "origin_device_id": null
+      }
+    ],
+    "bob: /api/states/1487868690/content": {
+      "sha256": "0ebbb85f0d73843ce0b6dc635b477c1399a9b65d3076943c72cdf2bc78a7be85"
+    },
+    "bob: /api/devices": [
+      {
+        "id": "dev-f3089b6b4e31d4466e95d31ffa828dd9",
+        "name": "bob's handheld",
+        "platform": "android",
+        "client": "argosy",
+        "client_version": "",
+        "ip_address": "",
+        "mac_address": "",
+        "hostname": "",
+        "sync_mode": "two_way",
+        "sync_enabled": true,
+        "created_at": "2026-01-02T03:15:05.000Z",
+        "updated_at": "2026-01-02T03:15:05.000Z",
+        "last_seen": "2026-01-02T03:16:05.000Z"
+      }
+    ],
+    "bob: /api/play-sessions": [
+      {
+        "id": 50520299,
+        "user_id": 9,
+        "device_id": "dev-f3089b6b4e31d4466e95d31ffa828dd9",
+        "rom_id": 1,
+        "save_slot": null,
+        "start_time": "2026-01-01T08:00:00.000Z",
+        "end_time": "2026-01-01T08:30:00.000Z",
+        "duration_ms": 1800000,
+        "created_at": "2026-01-02T03:22:05.000Z",
+        "updated_at": "2026-01-02T03:22:05.000Z"
+      }
+    ],
+    "bob: /api/collections": [
+      {
+        "id": 1076896317,
+        "name": "Favourites",
+        "description": "",
+        "rom_ids": [
+          1
+        ],
+        "rom_count": 1,
+        "path_cover_small": null,
+        "path_cover_large": null,
+        "path_covers_small": [],
+        "path_covers_large": [],
+        "url_cover": "",
+        "is_public": false,
+        "is_favorite": true,
+        "is_virtual": false,
+        "is_smart": false,
+        "user_id": 9,
+        "owner_username": "ether",
+        "created_at": "2026-01-02T03:23:05.000Z",
+        "updated_at": "2026-01-02T03:23:05.001Z"
+      },
+      {
+        "id": 1052215061,
+        "name": "bob's picks",
+        "description": "Invented",
+        "rom_ids": [
+          1,
+          2
+        ],
+        "rom_count": 2,
+        "path_cover_small": null,
+        "path_cover_large": null,
+        "path_covers_small": [],
+        "path_covers_large": [],
+        "url_cover": "",
+        "is_public": false,
+        "is_favorite": false,
+        "is_virtual": false,
+        "is_smart": false,
+        "user_id": 9,
+        "owner_username": "ether",
+        "created_at": "2026-01-02T03:24:05.000Z",
+        "updated_at": "2026-01-02T03:24:05.001Z"
+      }
+    ],
+    "bob: /api/roms/1": {
+      "rom_user": {
+        "id": 1,
+        "user_id": 9,
+        "rom_id": 1,
+        "created_at": "2026-01-02T03:19:05.000Z",
+        "updated_at": "2026-01-02T03:21:05.000Z",
+        "last_played": "2026-01-02T03:19:05.000Z",
+        "is_main_sibling": false,
+        "backlogged": false,
+        "now_playing": false,
+        "hidden": false,
+        "rating": 3,
+        "difficulty": 0,
+        "completion": 0,
+        "status": "finished",
+        "pinned_media": null
+      },
+      "user_screenshots": [
+        {
+          "id": 988254829,
+          "rom_id": 1,
+          "user_id": 9,
+          "file_name": "shot.png",
+          "file_name_no_tags": "shot",
+          "file_name_no_ext": "shot",
+          "file_extension": "png",
+          "file_path": "users/ether/screenshots/gb/1",
+          "file_size_bytes": 13,
+          "full_path": "users/ether/screenshots/gb/1/shot.png",
+          "download_path": "/api/screenshots/988254829/content?timestamp=2026-01-02T03%3A20%3A05.000Z&name=shot.png",
+          "missing_from_fs": false,
+          "created_at": "2026-01-02T03:20:05.000Z",
+          "updated_at": "2026-01-02T03:20:05.000Z",
+          "is_gallery": true,
+          "is_public": false
+        }
+      ],
+      "all_user_screenshots": [
+        {
+          "id": 988254829,
+          "rom_id": 1,
+          "user_id": 9,
+          "file_name": "shot.png",
+          "file_name_no_tags": "shot",
+          "file_name_no_ext": "shot",
+          "file_extension": "png",
+          "file_path": "users/ether/screenshots/gb/1",
+          "file_size_bytes": 13,
+          "full_path": "users/ether/screenshots/gb/1/shot.png",
+          "download_path": "/api/screenshots/988254829/content?timestamp=2026-01-02T03%3A20%3A05.000Z&name=shot.png",
+          "missing_from_fs": false,
+          "created_at": "2026-01-02T03:20:05.000Z",
+          "updated_at": "2026-01-02T03:20:05.000Z",
+          "is_gallery": true,
+          "is_public": false,
+          "username": "ether",
+          "user_avatar_path": "",
+          "user_updated_at": null
+        }
+      ]
+    },
+    "bob: /api/screenshots/988254829/content": {
+      "sha256": "7a887e7af41508d2ed58da8671549830c6d7757add78af57a48ce181a279d243"
+    }
+  }
+}

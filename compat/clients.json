@@ -1,0 +1,5 @@
+{
+  "grout": { "repo": "rommapp/grout", "tag": "v5.4.1.0", "commit": "1484116313cee19d12b92590c2057fa02bc3cba2", "prereleases": false },
+  "argosy": { "repo": "rommapp/argosy-launcher", "tag": "v3.12.0", "commit": "e0aa7771a7bf77c31ed5efcb4ec63a88c5cc5f88", "prereleases": true },
+  "romm": { "repo": "rommapp/romm", "note": "the version the plugin answers as is ROMM_VERSION in hosted/src/romm/routes.ts" }
+}

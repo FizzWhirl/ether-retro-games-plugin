@@ -1,0 +1,2 @@
+# KV key prefixes with no row in docs/architecture.md when the check was added (2026-11-29).
+# Shrink only: document a prefix, then remove its line. scripts/check-kv-doc.mjs enforces both ways.

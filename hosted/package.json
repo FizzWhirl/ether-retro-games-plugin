@@ -1,0 +1,25 @@
+{
+  "name": "ether-romm-hosted",
+  "private": true,
+  "description": "Hosted build of the RomM adapter for Ether. This is the product; see docs/adr/0009-hosted-only.md.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "bundle:check": "node scripts/build.mjs --check",
+    "test": "node --test 'test/**/*.test.ts'",
+    "check": "npm run typecheck && npm run layers:check && npm run docs:check && npm run bundle:check && npm test",
+    "typecheck": "tsc --noEmit",
+    "dev": "node src/dev-server.ts",
+    "layers:check": "node scripts/check-layers.mjs",
+    "docs:check": "node scripts/check-kv-doc.mjs && node scripts/check-kept.ts && node scripts/check-doc-refs.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,682 @@
+{
+  "groups": [
+    {
+      "id": "catalogue",
+      "title": "Catalogue",
+      "description": "Which games the catalogue holds. Changes start reaching the library within 15 minutes.",
+      "fields": [
+        {
+          "key": "platformsLeftOut",
+          "label": "Platforms to leave out",
+          "kind": "multiSelect",
+          "description": "Everything else is included, and so are platforms added in later versions. To hide a platform from some people only, use a Rule in Ether.",
+          "placeholder": "None",
+          "default": []
+        },
+        {
+          "key": "listedKinds",
+          "label": "Extra versions to list",
+          "kind": "multiSelect",
+          "description": "Versions besides the official releases, listed next to them.",
+          "options": [
+            {
+              "value": "translation",
+              "label": "Fan translations",
+              "hint": "Games translated by fans, such as a Japan-only game in English ([T+Eng], [tr])."
+            },
+            {
+              "value": "fix",
+              "label": "Fixes",
+              "hint": "Copies fixed to run on more systems or in another video standard ([f])."
+            },
+            {
+              "value": "hack",
+              "label": "Hacks",
+              "hint": "Games someone changed: new levels, graphics or text ([h], (Hack))."
+            },
+            {
+              "value": "demo",
+              "label": "Demos",
+              "hint": "Demo discs, kiosk builds, samples, trials and scene demos."
+            },
+            {
+              "value": "trainer",
+              "label": "Trainers",
+              "hint": "Copies with cheats added ([t])."
+            },
+            {
+              "value": "crack",
+              "label": "Cracks",
+              "hint": "Copies with the copy protection removed, mostly on home computers ([cr])."
+            },
+            {
+              "value": "pirate",
+              "label": "Pirate copies",
+              "hint": "Unlicensed copies of other games, multicarts and bootlegs ([p], (Pirate))."
+            },
+            {
+              "value": "modified",
+              "label": "Modified copies",
+              "hint": "Copies changed in other ways, or carrying a virus ([m], [v])."
+            },
+            {
+              "value": "overdump",
+              "label": "Overdumps",
+              "hint": "Copies with extra data at the end ([o])."
+            },
+            {
+              "value": "bad",
+              "label": "Bad dumps",
+              "hint": "Copies known to be damaged or incomplete ([b], [u])."
+            }
+          ],
+          "default": [
+            "fix",
+            "translation"
+          ]
+        },
+        {
+          "key": "oneGameOneRomEnabled",
+          "kind": "bool",
+          "label": "One version per game (1G1R)",
+          "description": "Lists the best version of each game for your regions and languages. Off lists every version.",
+          "default": false
+        },
+        {
+          "key": "oneGameOneRomRegionOrder",
+          "kind": "orderedList",
+          "label": "Region order",
+          "options": [
+            {
+              "value": "USA",
+              "label": "USA"
+            },
+            {
+              "value": "Europe",
+              "label": "Europe"
+            },
+            {
+              "value": "World",
+              "label": "World"
+            },
+            {
+              "value": "UK",
+              "label": "UK"
+            },
+            {
+              "value": "Australia",
+              "label": "Australia"
+            },
+            {
+              "value": "Canada",
+              "label": "Canada"
+            },
+            {
+              "value": "Japan",
+              "label": "Japan"
+            },
+            {
+              "value": "Worldwide",
+              "label": "Worldwide"
+            },
+            {
+              "value": "Asia",
+              "label": "Asia"
+            },
+            {
+              "value": "Korea",
+              "label": "Korea"
+            },
+            {
+              "value": "China",
+              "label": "China"
+            },
+            {
+              "value": "Hong Kong",
+              "label": "Hong Kong"
+            },
+            {
+              "value": "Taiwan",
+              "label": "Taiwan"
+            },
+            {
+              "value": "France",
+              "label": "France"
+            },
+            {
+              "value": "Germany",
+              "label": "Germany"
+            },
+            {
+              "value": "Spain",
+              "label": "Spain"
+            },
+            {
+              "value": "Italy",
+              "label": "Italy"
+            },
+            {
+              "value": "Netherlands",
+              "label": "Netherlands"
+            },
+            {
+              "value": "Sweden",
+              "label": "Sweden"
+            },
+            {
+              "value": "Brazil",
+              "label": "Brazil"
+            },
+            {
+              "value": "Russia",
+              "label": "Russia"
+            },
+            {
+              "value": "Unknown",
+              "label": "No region given"
+            }
+          ],
+          "description": "Most preferred first. Language comes first; region decides between versions you can read.",
+          "default": [
+            "USA",
+            "Europe",
+            "World",
+            "UK",
+            "Australia",
+            "Canada",
+            "Japan",
+            "Worldwide",
+            "Asia",
+            "Korea",
+            "China",
+            "Hong Kong",
+            "Taiwan",
+            "France",
+            "Germany",
+            "Spain",
+            "Italy",
+            "Netherlands",
+            "Sweden",
+            "Brazil",
+            "Russia",
+            "Unknown"
+          ],
+          "visibleWhen": {
+            "key": "oneGameOneRomEnabled",
+            "equals": true
+          }
+        },
+        {
+          "key": "oneGameOneRomLanguages",
+          "kind": "multiSelect",
+          "label": "Preferred languages",
+          "options": [
+            {
+              "value": "Af",
+              "label": "Afrikaans"
+            },
+            {
+              "value": "Sq",
+              "label": "Albanian"
+            },
+            {
+              "value": "Ar",
+              "label": "Arabic"
+            },
+            {
+              "value": "Eu",
+              "label": "Basque"
+            },
+            {
+              "value": "Bg",
+              "label": "Bulgarian"
+            },
+            {
+              "value": "Ca",
+              "label": "Catalan"
+            },
+            {
+              "value": "Zh",
+              "label": "Chinese"
+            },
+            {
+              "value": "Hr",
+              "label": "Croatian"
+            },
+            {
+              "value": "Cs",
+              "label": "Czech"
+            },
+            {
+              "value": "Da",
+              "label": "Danish"
+            },
+            {
+              "value": "Nl",
+              "label": "Dutch"
+            },
+            {
+              "value": "En",
+              "label": "English"
+            },
+            {
+              "value": "Et",
+              "label": "Estonian"
+            },
+            {
+              "value": "Fi",
+              "label": "Finnish"
+            },
+            {
+              "value": "Fr",
+              "label": "French"
+            },
+            {
+              "value": "Gl",
+              "label": "Galician"
+            },
+            {
+              "value": "De",
+              "label": "German"
+            },
+            {
+              "value": "El",
+              "label": "Greek"
+            },
+            {
+              "value": "He",
+              "label": "Hebrew"
+            },
+            {
+              "value": "Hi",
+              "label": "Hindi"
+            },
+            {
+              "value": "Hu",
+              "label": "Hungarian"
+            },
+            {
+              "value": "Is",
+              "label": "Icelandic"
+            },
+            {
+              "value": "Id",
+              "label": "Indonesian"
+            },
+            {
+              "value": "Ga",
+              "label": "Irish"
+            },
+            {
+              "value": "It",
+              "label": "Italian"
+            },
+            {
+              "value": "Ja",
+              "label": "Japanese"
+            },
+            {
+              "value": "Ko",
+              "label": "Korean"
+            },
+            {
+              "value": "Lv",
+              "label": "Latvian"
+            },
+            {
+              "value": "Lt",
+              "label": "Lithuanian"
+            },
+            {
+              "value": "Ms",
+              "label": "Malay"
+            },
+            {
+              "value": "No",
+              "label": "Norwegian"
+            },
+            {
+              "value": "Fa",
+              "label": "Persian"
+            },
+            {
+              "value": "Pl",
+              "label": "Polish"
+            },
+            {
+              "value": "Pt",
+              "label": "Portuguese"
+            },
+            {
+              "value": "Ro",
+              "label": "Romanian"
+            },
+            {
+              "value": "Ru",
+              "label": "Russian"
+            },
+            {
+              "value": "Sr",
+              "label": "Serbian"
+            },
+            {
+              "value": "Sk",
+              "label": "Slovak"
+            },
+            {
+              "value": "Sl",
+              "label": "Slovenian"
+            },
+            {
+              "value": "Es",
+              "label": "Spanish"
+            },
+            {
+              "value": "Sw",
+              "label": "Swahili"
+            },
+            {
+              "value": "Sv",
+              "label": "Swedish"
+            },
+            {
+              "value": "Th",
+              "label": "Thai"
+            },
+            {
+              "value": "Tr",
+              "label": "Turkish"
+            },
+            {
+              "value": "Uk",
+              "label": "Ukrainian"
+            },
+            {
+              "value": "Vi",
+              "label": "Vietnamese"
+            },
+            {
+              "value": "Cy",
+              "label": "Welsh"
+            },
+            {
+              "value": "Zu",
+              "label": "Zulu"
+            }
+          ],
+          "description": "Versions in these languages are picked first, even over a higher region.",
+          "default": [
+            "En"
+          ],
+          "visibleWhen": {
+            "key": "oneGameOneRomEnabled",
+            "equals": true
+          }
+        },
+        {
+          "key": "oneGameOneRomReadableOnly",
+          "kind": "bool",
+          "label": "Hide games in other languages",
+          "description": "Leaves out games with no version, or fan translation, in a preferred language.",
+          "default": false,
+          "visibleWhen": {
+            "key": "oneGameOneRomEnabled",
+            "equals": true
+          }
+        },
+        {
+          "key": "oneGameOneRomPreferOfficial",
+          "kind": "bool",
+          "label": "Prefer official over fan translations",
+          "description": "When an official release and a fan translation are both in a preferred language, pick the official one. Off picks the translation.",
+          "default": true,
+          "visibleWhen": {
+            "key": "oneGameOneRomEnabled",
+            "equals": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "sources",
+      "title": "Sources",
+      "description": "Where games are downloaded from. Every one that is on is used, and the fastest good copy wins.",
+      "fields": [
+        {
+          "key": "sourceArchiveOrg",
+          "kind": "bool",
+          "label": "Internet Archive",
+          "description": "Most games come from here. No account needed.",
+          "default": true
+        },
+        {
+          "key": "sourceRRoms",
+          "kind": "bool",
+          "label": "The r-Roms megathread",
+          "description": "A community list that points to good collections on the Internet Archive and Minerva. Minerva needs it.",
+          "default": true
+        },
+        {
+          "key": "sourceNoPayStation",
+          "kind": "bool",
+          "label": "NoPayStation",
+          "description": "PlayStation 3 games from Sony's store servers, with their licence files. Install every file in RPCS3, aPS3e or ARMSX3 before playing. Some free games are trials.",
+          "default": true
+        },
+        {
+          "key": "sourceTic80",
+          "kind": "bool",
+          "label": "TIC-80 website",
+          "description": "Free games for the TIC-80 fantasy console, from tic80.com.",
+          "default": true
+        },
+        {
+          "key": "sourceMinerva",
+          "kind": "bool",
+          "label": "Minerva",
+          "description": "A large archive shared by torrent. Needs a debrid service in Ether.",
+          "default": true
+        },
+        {
+          "key": "indexerSkip",
+          "label": "Indexers to leave out",
+          "kind": "multiSelect",
+          "description": "Every indexer set up in Ether is searched when a game is played, except the ones picked here. A Usenet release is used when your provider has all of it, a torrent when your debrid holds it.",
+          "placeholder": "None"
+        },
+        {
+          "key": "downloadWaitMinutes",
+          "kind": "number",
+          "label": "Download wait (minutes)",
+          "description": "How long a device waits while a game is found and checked. Behind a reverse proxy, keep this below its timeout.",
+          "default": 30,
+          "min": 0,
+          "max": 30
+        }
+      ]
+    },
+    {
+      "id": "accounts",
+      "title": "Internet Archive",
+      "description": "Optional. Signing in reaches files the Internet Archive keeps for members.",
+      "fields": [
+        {
+          "key": "archiveOrgUsername",
+          "kind": "text",
+          "label": "Email address",
+          "placeholder": "you@example.com",
+          "description": "The email you sign in to archive.org with."
+        },
+        {
+          "key": "archiveOrgPassword",
+          "kind": "secret",
+          "label": "Password",
+          "description": "Kept as an Ether secret and sent only to archive.org."
+        },
+        {
+          "key": "igdbClientId",
+          "kind": "text",
+          "label": "IGDB client ID",
+          "description": "The Client ID on your Twitch application's page."
+        },
+        {
+          "key": "igdbClientSecret",
+          "kind": "secret",
+          "label": "IGDB client secret",
+          "description": "The Client Secret from the same page. Kept as an Ether secret and sent only to Twitch."
+        },
+        {
+          "key": "raApiKey",
+          "kind": "secret",
+          "label": "RetroAchievements web API key",
+          "description": "The web API key from your RetroAchievements settings page, kept as an Ether secret and sent only to RetroAchievements."
+        },
+        {
+          "key": "raUsername",
+          "kind": "text",
+          "label": "RetroAchievements username",
+          "description": "Shows which achievements you have earned in Argosy. If several people use this server, leave this empty and add each of them under Achievements in the plugin's settings.",
+          "placeholder": "SamPlays"
+        }
+      ]
+    },
+    {
+      "id": "achievements",
+      "title": "Achievements",
+      "description": "Only needed when more than one person uses this server. Each person sees the achievements they have earned in Argosy; anyone not listed sees none marked as earned. Needs the web API key on the RetroAchievements card under Integrations, and replaces the username there.",
+      "fields": [
+        {
+          "key": "raPlayers",
+          "kind": "rows",
+          "label": "People",
+          "description": "Choose a person and enter their RetroAchievements username.",
+          "addLabel": "Add a person",
+          "columns": [
+            {
+              "key": "viewer",
+              "label": "Person in Ether",
+              "kind": "viewer"
+            },
+            {
+              "key": "player",
+              "label": "RetroAchievements username",
+              "kind": "text",
+              "placeholder": "SamPlays"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "collections",
+      "title": "Collections",
+      "description": "Shelves your language model picks from the library, shown in Argosy.",
+      "fields": [
+        {
+          "key": "aiCallsPerDay",
+          "kind": "number",
+          "label": "Language model requests a day",
+          "description": "The most requests a day to your language model for these collections. Each uses one when it is first filled and one a month after that. 0 stops the requests, and shelves already filled stay. Searches that ask a question use the model too and are not counted.",
+          "default": 50,
+          "min": 0,
+          "max": 500
+        },
+        {
+          "key": "aiCollections",
+          "label": "Collections",
+          "kind": "rows",
+          "description": "Each row is a shelf your language model fills from your library and refreshes monthly. Leave the request empty to use the name.",
+          "columns": [
+            {
+              "key": "name",
+              "label": "Name",
+              "kind": "text",
+              "placeholder": "Games like Zelda"
+            },
+            {
+              "key": "ask",
+              "label": "Request",
+              "kind": "text",
+              "placeholder": "adventure games like The Legend of Zelda"
+            }
+          ],
+          "default": [
+            {
+              "name": "Couch co-op classics",
+              "ask": "acclaimed simultaneous local co-op campaign or arcade games for 2+ players (not turn-taking or versus-only)"
+            },
+            {
+              "name": "Great RPGs",
+              "ask": "the greatest, most acclaimed role-playing games across retro consoles and handhelds"
+            },
+            {
+              "name": "Best platformers",
+              "ask": "the best, most acclaimed 2D and 3D platform games across retro consoles and handhelds"
+            },
+            {
+              "name": "Hidden gems",
+              "ask": "critically acclaimed cult-classic and overlooked retro games that are genuinely fun to play today"
+            },
+            {
+              "name": "Finish in an evening",
+              "ask": "acclaimed retro games that can be beaten from start to finish in 1 to 4 hours in a single sitting (no long RPGs)"
+            },
+            {
+              "name": "Great for kids",
+              "ask": "acclaimed, accessible, family-friendly retro games suitable for children"
+            },
+            {
+              "name": "Puzzle favourites",
+              "ask": "the best, most addictive retro puzzle games"
+            },
+            {
+              "name": "Racing greats",
+              "ask": "the best, most acclaimed arcade and simulation retro racing games"
+            },
+            {
+              "name": "Shoot 'em up essentials",
+              "ask": "the best, most acclaimed retro shoot 'em ups across arcade and home consoles"
+            },
+            {
+              "name": "Scary games",
+              "ask": "the best, most acclaimed retro survival horror and atmospheric scary games"
+            }
+          ]
+        },
+        {
+          "key": "aiCollectionsEssentials",
+          "label": "Platform essentials",
+          "kind": "select",
+          "description": "Also build an Essential collection for each platform. Main platforms are the best-selling home and handheld consoles, and arcade.",
+          "options": [
+            {
+              "value": "none",
+              "label": "None"
+            },
+            {
+              "value": "main",
+              "label": "Main platforms"
+            },
+            {
+              "value": "custom",
+              "label": "Choose platforms"
+            }
+          ],
+          "default": "none"
+        },
+        {
+          "key": "aiCollectionsEssentialPlatforms",
+          "label": "Platforms for essentials",
+          "kind": "multiSelect",
+          "description": "Build an Essential collection for each platform picked here.",
+          "placeholder": "None",
+          "default": [],
+          "visibleWhen": {
+            "key": "aiCollectionsEssentials",
+            "equals": "custom"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+# The RomM release the plugin answers as (`ROMM_VERSION` in hosted/src/romm/routes.ts), for the
+# parity check (compat/README.md). Nothing is persisted: every run starts empty.
+name: romm-parity
+
+services:
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: romm
+      MARIADB_DATABASE: romm
+      MARIADB_USER: romm
+      MARIADB_PASSWORD: romm
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    tmpfs:
+      - /var/lib/mysql
+
+  romm:
+    image: rommapp/romm:${ROMM_VERSION:?set ROMM_VERSION}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_NAME: romm
+      DB_USER: romm
+      DB_PASSWD: romm
+      ROMM_AUTH_SECRET_KEY: parity-only-not-a-real-secret-0123456789abcdef
+      ENABLE_RESCAN_ON_FILESYSTEM_CHANGE: "false"
+      ENABLE_SCHEDULED_RESCAN: "false"
+    ports:
+      # Another port lets scripts/upstream-drift.sh run beside a parity check (ROMM_PORT, with -p).
+      - "127.0.0.1:${ROMM_PORT:-8080}:8080"
+    volumes:
+      - ./library:/romm/library
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/api/heartbeat || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 80

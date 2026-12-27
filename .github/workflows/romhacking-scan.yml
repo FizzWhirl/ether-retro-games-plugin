@@ -1,0 +1,65 @@
+name: romhacking-scan
+
+# Make and hash Romhacking.net's hacks and translations (ADR-0105, `hosted/scripts/romhacking-scan.ts`)
+# and keep the scan as the `romhacking-scan` release, which catalogue builds read. Run by hand: the
+# archive.org item is a frozen snapshot, so a run after the first only reads rows tied to a base the
+# catalogue did not hold before. Needs the owner's archive.org keys as the secrets IA_ACCESS and
+# IA_SECRET; without them the scan says so and does nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "How long the scan may read before it stops and keeps what it made."
+        required: false
+        default: "300"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: romhacking-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: write # replace the scan release's asset
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # bsdtar reads the RAR patch archives, 7z the rest.
+      - run: sudo apt-get update && sudo apt-get install -y libarchive-tools p7zip-full
+      - working-directory: hosted
+        run: npm ci
+      - name: Scan
+        working-directory: hosted
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IA_ACCESS: ${{ secrets.IA_ACCESS }}
+          IA_SECRET: ${{ secrets.IA_SECRET }}
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          mkdir -p ../romhacking-scan ../catalogue
+          gh release download romhacking-scan --dir ../romhacking-scan --pattern '*.scan.json.gz' 2>/dev/null || true
+          # The bases are the plain games of the catalogue release of this import format, or of the newest
+          # one before it is published (a format bump changes no plain game a patch is made from).
+          tag="$(node scripts/build-catalogue.ts --tag)"
+          ../scripts/catalogue-release.sh fetch "$tag" ../catalogue --pattern '*.idx*' --pattern '*.meta.json' ||
+            ../scripts/catalogue-release.sh fetch "$(gh release list --limit 50 --json tagName -q '[.[].tagName | select(test("^catalogue-[0-9]+$"))][0]')" \
+              ../catalogue --pattern '*.idx*' --pattern '*.meta.json'
+          node scripts/romhacking-scan.ts ../romhacking-scan ../catalogue "$MINUTES"
+      - name: Keep the scan
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view romhacking-scan >/dev/null 2>&1; then
+            gh release create romhacking-scan --title "Romhacking.net scan" --latest=false \
+              --notes "Romhacking.net's hacks and translations, each applied to its catalogue base and hashed (ADR-0105). Read by the catalogue build, not the plugin."
+          fi
+          if ls romhacking-scan/*.scan.json.gz >/dev/null 2>&1; then gh release upload romhacking-scan romhacking-scan/*.scan.json.gz --clobber; fi

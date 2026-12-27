@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MiNERVA | Example Blocks (USA).zip</title>
+    <meta name="description" content="Download and preserve Example Blocks (USA).zip on MiNERVA Archive.">
+    <meta name="author" content="MiNERVA Archive">
+    <link rel="manifest" href="/site.webmanifest">
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/mobile.css">
+    <script defer src="/js/quicklink.umd.js"></script>
+    <link rel="shortcut icon" href="/assets/favicon.svg" type="image/x-icon">
+    <script id="rom-data" type="application/json">{"id":9000002,"full_path":"./No-Intro/Nintendo - Virtual Boy/Example Blocks (USA).zip","file_name":"Example Blocks (USA).zip","size":300000,"md5":"0123456789abcdef0123456789abcdef","sha1":"a1b2c3d4e5a1b2c3d4e5a1b2c3d4e5a1b2c3d4e5","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","crc32":"0badf00d","torrents":"Minerva_Myrient_v0.3/Minerva_Myrient - No-Intro - Nintendo - Virtual Boy.torrent","so_id":1,"magnet":"magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Minerva_Myrient","search_title":"nointronintendovirtualboyexampleblocksusazip","group":"No-Intro","manufacturer":"Nintendo","console":"Nintendo Virtual Boy","region":"USA","hasheous_id":1000,"gm_title":"Example Blocks","image_hash":"0A1B2C3D4E0A1B2C3D4E0A1B2C3D4E0A1B2C3D4E","ai_description":"(left out)"}</script>
+    <script>
+        window.rom = JSON.parse(document.getElementById("rom-data").textContent);
+
+        window.addEventListener("load", () => {
+            // Not a file download: the ROM page's .torrent and DAT links
+            // would otherwise be fetched on every view.
+            quicklink.listen({ ignores: [(href, link) => link.hasAttribute("download")] });
+        });
+
+        function addToBasket() {
+            // Storage can be blocked or hold something that is not a list.
+            let basket = [];
+            try {
+                const stored = JSON.parse(localStorage.getItem("basket"));
+                if (Array.isArray(stored)) basket = stored;
+            } catch { /* start a fresh basket */ }
+            // Once per file. A second click used to add it again, with nothing
+            // on the page to say the first one had worked.
+            const entry = [window.rom.magnet, window.rom.so_id];
+            const already = basket.some(i => Array.isArray(i) && i[0] === entry[0] && i[1] === entry[1]);
+            if (!already) basket.push(entry);
+            try {
+                localStorage.setItem("basket", JSON.stringify(basket));
+            } catch {
+                alert("Your browser is not letting this site store the basket.");
+                return;
+            }
+            const note = document.getElementById("basket-note");
+            if (note) {
+                note.textContent = already
+                    ? "Already in your basket."
+                    : `Added. ${basket.length} file${basket.length === 1 ? "" : "s"} in your basket; download it from your account page.`;
+                note.hidden = false;
+            }
+        }
+    </script>
+    
+    <script src="/js/sw-register.js" defer></script>
+</head>
+
+<body>
+    <nav class="nav">
+        <a href="/" draggable="false">Home</a>
+        <a href="/browse" aria-current="page" draggable="false"><u>Browse</u></a>
+        <a href="/search" draggable="false">Search</a>
+        <a href="/dashboard" draggable="false">Dashboard</a>
+        <a href="/leaderboard" draggable="false">Leaderboard</a>
+        <a href="/radio" draggable="false">Radio</a>
+        <a href="/account" draggable="false">Account</a>
+        <a href="/shop" draggable="false">Shop</a>
+        <a href="/donate" draggable="false">Donate</a>
+        <a href="/contact" draggable="false">Contact Us</a>
+        <a href="/faq" draggable="false">FAQ</a>
+        <a href="/dmca" draggable="false">DMCA</a>
+    </nav>
+
+    <main class="container">
+        <div class="rom-header">
+            <h1 class="rom-name" id="name">Example Blocks (USA).zip</h1>
+            <div class="rom-path" id="path">./No-Intro/Nintendo - Virtual Boy/Example Blocks (USA).zip</div>
+        </div>
+
+        <div class="rom-downloads">
+            
+                <a id="torrent" href="/assets/Minerva_Myrient_v0.3/Minerva_Myrient - No-Intro - Nintendo - Virtual Boy.torrent" download="">Download Torrent</a>
+            
+            
+            
+                <a id="magnet" href="magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&amp;dn=Minerva_Myrient&amp;so=1&amp;tr=udp%3A%2F%2Ftracker.example.org%3A1337%2Fannounce">Open Magnet Link</a>
+            
+
+            
+                <a id="dat" href="/assets/dats/No-Intro/Nintendo - Virtual Boy (20260130-114942).dat" download="">Download DAT File</a>
+            
+
+            
+        </div>
+
+         
+            <div style="margin: 10px;">
+                <img id="cover" src="https://hasheous.org/api/v1/images/0A1B2C3D4E0A1B2C3D4E0A1B2C3D4E0A1B2C3D4E" alt="ROM Cover">
+            </div>
+        
+            
+        <div class="metadata">
+            <table>
+                <tbody>
+                    <tr><th colspan="2">File Details</th></tr>
+                    <tr>
+                        <td class="label">Size</td>
+                        <td id="size">293.00 KB</td>
+                    </tr>
+                     
+                        <tr><td class="label">Console</td><td id="console">Nintendo Virtual Boy</td></tr>
+                    
+                    
+                        <tr><td class="label">Region</td><td id="region">USA</td></tr>
+                    
+                        <tr><th colspan="2">Hashes</th></tr>
+                    
+                        <tr><td class="label">CRC32</td><td>0badf00d</td></tr>
+                    
+                    
+                        <tr><td class="label">MD5</td><td>0123456789abcdef0123456789abcdef</td></tr>
+                    
+                    
+                        <tr><td class="label">SHA-1</td><td>a1b2c3d4e5a1b2c3d4e5a1b2c3d4e5a1b2c3d4e5</td></tr>
+                    
+                    
+                        <tr><td class="label">SHA-256</td><td>0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef</td></tr>
+                    
+                    
+                </tbody>
+            </table>
+        </div>
+    </main>
+</body>
+</html>

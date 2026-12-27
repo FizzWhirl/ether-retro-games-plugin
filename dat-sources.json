@@ -1,0 +1,407 @@
+{
+  "version": 1,
+  "sources": {
+    "mame": {
+      "repo": "mamedev/mame",
+      "ref": "mame0289",
+      "kind": "verification",
+      "path": "hash/{list}.xml",
+      "listing": "hash",
+      "license": "BSD-3-Clause",
+      "authority": "mame",
+      "note": "One XML per system, updated with every MAME release. Free and taggable."
+    },
+    "libretro_dat": {
+      "repo": "libretro/libretro-database",
+      "ref": "v1.22.1",
+      "kind": "verification",
+      "path": "dat/{name}.dat",
+      "listing": "dat",
+      "license": "CC-BY-SA-4.0 (repository; DATs are No-Intro-derived)",
+      "authority": "libretro",
+      "note": "Share-alike: a redistributed derived index must carry the same licence and attribution. The DAT headers credit no-intro.org, whose own terms are separate."
+    },
+    "libretro_nointro": {
+      "repo": "libretro/libretro-database",
+      "ref": "v1.22.1",
+      "kind": "verification",
+      "path": "metadat/no-intro/{name}.dat",
+      "listing": "metadat/no-intro",
+      "license": "CC-BY-SA-4.0 (repository; DATs are No-Intro's)",
+      "authority": "libretro",
+      "note": "No-Intro's own DATs, mirrored: one file to a game, with sha1. Used where Hasheous's No-Intro coverage is thin."
+    },
+    "libretro_redump": {
+      "repo": "libretro/libretro-database",
+      "ref": "v1.22.1",
+      "kind": "verification",
+      "path": "metadat/redump/{name}.dat",
+      "listing": "metadat/redump",
+      "license": "CC-BY-SA-4.0 (repository; DATs are Redump's)",
+      "authority": "libretro",
+      "note": "Redump's own DATs, mirrored: every track of every disc, with sha1. Read beside a platform's Hasheous dump."
+    },
+    "libretro_metadat": {
+      "repo": "libretro/libretro-database",
+      "ref": "v1.22.1",
+      "kind": "metadata",
+      "path": "metadat/{name}.dat",
+      "listing": "metadat",
+      "license": "CC-BY-SA-4.0 (repository)",
+      "authority": "libretro",
+      "note": "Encyclopaedic metadata only: no checksums anywhere in the tree."
+    },
+    "retrobios": {
+      "repo": "Abdess/retrobios",
+      "ref": "v2026.11.11",
+      "kind": "bios-manifest",
+      "path": "database.json",
+      "license": "MIT covers the metadata and this generated manifest; the BIOS files it describes are third-party and are NOT licensed by it (LICENSE + NOTICE upstream)",
+      "authority": "retrobios",
+      "note": "Not known_bios_files.json — that path does not exist at this tag. The manifest is a 28.8 MB JSON index of 21,938 files keyed by sha1, each with path, name, size, sha1, md5, sha256, crc32 and adler32, plus prebuilt lookup indexes. Verified 2026-11-14."
+    },
+    "hasheous": {
+      "repo": "hasheous.org",
+      "ref": "live",
+      "kind": "verification",
+      "base": "https://hasheous.org",
+      "path": "api/v1/Dumps/platforms/{dump}.zip",
+      "listing": "api/v1/Dumps/platforms",
+      "format": "hasheous-dump",
+      "license": "AGPL-3.0 code; bulk dump reuse unconfirmed",
+      "authority": "hasheous",
+      "note": "Redistributes NoIntros, TOSEC, Redump and MAMERedump records. Not pinned: no version tag exists, so freshness is decided by the ingested dat hash. Only authority labels are ingested; scraper, achievement and hack signatures are excluded."
+    },
+    "fbneo": {
+      "repo": "libretro/FBNeo",
+      "ref": "a797f943dbaa481754d76368967b4765fd5d71e7",
+      "kind": "verification",
+      "path": "dats/{name}.dat",
+      "listing": "dats",
+      "license": "FinalBurn Neo's licence (non-commercial); the DAT lists set names, CRC-32s and sizes",
+      "authority": "fbneo",
+      "note": "FinalBurn Neo's own DATs, regenerated with the emulator. No release tag since v1.0.0.02 (2021), so pinned to a commit of libretro's fork (2026-12-17). Read for titles only: its records carry CRC-32 and size, no SHA-1."
+    },
+    "archiveorg_files": {
+      "repo": "archive.org",
+      "ref": "live",
+      "kind": "verification",
+      "base": "https://archive.org/download",
+      "path": "{item}/{item}_files.xml",
+      "format": "archive.org file list",
+      "license": "the item's own terms; the list is archive.org's record of its files",
+      "authority": "archiveorg",
+      "note": "An archive.org item's own file list: each file's path, size, CRC-32, MD5 and SHA-1 as archive.org computed them. Read for a collection no DAT lists file by file (the Total DOS Collection). Not pinned: an item's list changes only when the item does."
+    },
+    "romm_firmware": {
+      "repo": "rommapp/romm",
+      "ref": "5.5.2",
+      "kind": "bios-manifest",
+      "path": "backend/models/fixtures/known_bios_files.json",
+      "license": "RomM is GPL-3.0; this fixture is a list of hash facts about BIOS files, not a copy of them",
+      "authority": "romm",
+      "note": "RomM's own BIOS manifest, keyed <platform_fs_slug>:<filename> — so the platform mapping comes from RomM rather than from a table of ours. 377 entries over 53 slugs at 5.5.2, of which 42 are slugs this adapter serves. Pinned to the version the heartbeat reports."
+    }
+  },
+  "platforms": {
+    "3do": {
+      "source": "hasheous",
+      "dump": "3DO Interactive Multiplayer",
+      "also": [{"source": "libretro_redump", "name": "The 3DO Company - 3DO"}]
+    },
+    "3ds": {
+      "source": "hasheous",
+      "dump": "Nintendo 3DS",
+      "signature": "NoIntros",
+      "also": [{"source": "libretro_nointro", "name": "Nintendo - Nintendo 3DS"}]
+    },
+    "64dd": {
+      "source": "hasheous",
+      "dump": "Nintendo 64DD",
+      "signature": "NoIntros",
+      "also": [{"source": "libretro_nointro", "name": "Nintendo - Nintendo 64DD"}]
+    },
+    "acpc": {
+      "source": "hasheous",
+      "dump": "Amstrad CPC"
+    },
+    "amiga": {
+      "source": "hasheous",
+      "dump": "Commodore Amiga",
+      "also": [{"source": "libretro_nointro", "name": "Commodore - Amiga"}]
+    },
+    "arcade": {
+      "source": "archiveorg_files",
+      "item": "fbnarcade-fullnonmerged",
+      "prefix": "arcade/",
+      "titles": {"source": "fbneo", "name": "FinalBurn Neo (ClrMame Pro XML, Arcade only)"},
+      "alternates": {"item": "arcade_arquivista.exe", "prefix": ""},
+      "note": "FinalBurn Neo's games, each its full non-merged `<short name>.zip` (BIOS chips inside), from the set r-Roms names (ADR-0099): the item's file list gives each ZIP's SHA-1 and FinalBurn Neo's DAT its title, parent and whether it is a BIOS. FBNeo is the arcade core Argosy and most of Grout's firmwares run. Measured 2026-12-19: 7,719 ZIPs, 7,662 of them sets of the pinned DAT's 9,262. The item is limited to signed-in accounts; a public MAME full set (`alternates`) holds 5,535 of the same ZIPs byte for byte, and its ZIP of a game that uses a BIOS (a Neo Geo game) is taken as another good copy: it differs only by the BIOS chips packed."
+    },
+    "arduboy": {
+      "source": "hasheous",
+      "dump": "Arduboy",
+      "signature": "NoIntros",
+      "also": [{"source": "libretro_nointro", "name": "Arduboy Inc - Arduboy"}]
+    },
+    "atari-st": {"source": "hasheous", "dump": "Atari ST_STE", "note": "Every trusted label of the dump, TOSEC included (owner, 2026-12-09: full TOSEC before v1); `Atari - ST Series` carried 3 Redump discs (measured 2026-11-23).", "also": [{"source": "libretro_nointro", "name": "Atari - ST"}]},
+    "atari2600": {
+      "source": "mame",
+      "list": "a2600",
+      "also": [{"source": "libretro_nointro", "name": "Atari - 2600"}]
+    },
+    "atari5200": {"source": "hasheous", "dump": "Atari 5200", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Atari - 5200"}]},
+    "atari7800": {"source": "hasheous", "dump": "Atari 7800", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Atari - 7800"}]},
+    "atari800": {
+      "source": "hasheous",
+      "dump": "Atari 8-bit",
+      "note": "Every trusted label of the dump, TOSEC included (owner, 2026-12-09: full TOSEC before v1); was MAME's software list, kept as a further source.",
+      "also": [{"source": "libretro_nointro", "name": "Atari - 8-bit Family"}, {"source": "mame", "list": "a800"}]
+    },
+    "c128": {
+      "source": "hasheous",
+      "dump": "Commodore 128"
+    },
+    "c16": {
+      "source": "mame",
+      "list": "plus4_cart",
+      "also": [{"source": "libretro_nointro", "name": "Commodore - Plus-4"}]
+    },
+    "c64": {
+      "source": "hasheous",
+      "dump": "Commodore 64",
+      "note": "Every trusted label of the dump, TOSEC's disks and tapes included (owner, 2026-12-11), with the Software Library's items as copies (ADR-0077); was MAME's cartridge list, kept as a further source.",
+      "also": [{"source": "libretro_nointro", "name": "Commodore - 64"}, {"source": "mame", "list": "c64_cart"}]
+    },
+    "colecovision": {"source": "libretro_nointro", "name": "Coleco - ColecoVision", "note": "MAME splits each cartridge into chips (0 of 3 played); Hasheous holds 40 No-Intro games, this DAT 193."},
+    "cpet": {
+      "source": "hasheous",
+      "dump": "Commodore PET"
+    },
+    "cps1": {"source": "none", "alias": "arcade", "note": "its games are in the arcade catalogue (FinalBurn Neo's full non-merged set); a board-only list is for after v1"},
+    "cps2": {"source": "none", "alias": "arcade", "note": "its games are in the arcade catalogue (FinalBurn Neo's full non-merged set); a board-only list is for after v1"},
+    "cps3": {"source": "none", "alias": "arcade", "note": "its games are in the arcade catalogue (FinalBurn Neo's full non-merged set); a board-only list is for after v1"},
+    "dc": {
+      "source": "hasheous",
+      "dump": "Sega Dreamcast",
+      "also": [{"source": "libretro_redump", "name": "Sega - Dreamcast"}]
+    },
+    "dos": {
+      "source": "archiveorg_files",
+      "item": "Total_DOS_Collection_Release_16_March_2019",
+      "prefix": "Games/Files/",
+      "note": "The Total DOS Collection's game ZIPs, each a game served as it is: DOSBox Pure mounts a ZIP (ADR-0096). No DAT lists these ZIPs: libretro's DOS DAT lists the executables inside games, and Hasheous's DOS dump (TOSEC and others) holds 3 of their 8,598 SHA-1s (measured 2026-12-18)."
+    },
+    "enterprise": {
+      "source": "hasheous",
+      "dump": "Enterprise 64 & 128",
+      "signature": "TOSEC"
+    },
+    "fairchild-channel-f": {
+      "source": "mame",
+      "list": "channelf",
+      "also": [{"source": "libretro_nointro", "name": "Fairchild - Channel F"}]
+    },
+    "famicom": {"source": "none", "alias": "nes", "note": "duplicate of nes: identical bytes to the nes DAT, so every Famicom hash already matches under nes"},
+    "fds": {"source": "libretro_nointro", "name": "Nintendo - Family Computer Disk System", "note": "No-Intro's own DAT: Hasheous's NoIntros label holds 15% of it (DAT study, 2026-12-09). Was wrongly marked a duplicate of nes."},
+    "g-and-w": {
+      "source": "libretro_dat",
+      "name": "Handheld Electronic Game",
+      "note": "The .mgw files the gw-libretro core plays. MAME has no Game & Watch software list: it was pinned to ggm, the Applied Concepts Great Game Machine's cartridges"
+    },
+    "galaksija": {
+      "source": "hasheous",
+      "dump": "Galaksija Galaksija Plus"
+    },
+    "gamegear": {"source": "hasheous", "dump": "Sega Game Gear", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Sega - Game Gear"}]},
+    "gb": {"source": "hasheous", "dump": "Nintendo Game Boy", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Nintendo - Game Boy"}]},
+    "gba": {"source": "hasheous", "dump": "Nintendo Game Boy Advance", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Nintendo - Game Boy Advance"}]},
+    "gbc": {"source": "hasheous", "dump": "Nintendo Game Boy Color", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Nintendo - Game Boy Color"}]},
+    "genesis": {"source": "hasheous", "dump": "Sega Mega Drive _ Genesis", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Sega - Mega Drive - Genesis"}]},
+    "intellivision": {"source": "hasheous", "dump": "Mattel Intellivision", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Mattel - Intellivision"}]},
+    "j2me": {"source": "none", "note": "214,056 jars; left out (owner, 2026-12-09)"},
+    "jaguar": {"source": "hasheous", "dump": "Atari Jaguar", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Atari - Jaguar"}]},
+    "lynx": {"source": "hasheous", "dump": "Atari Lynx", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Atari - Lynx"}]},
+    "mac": {
+      "source": "hasheous",
+      "dump": "Apple Mac"
+    },
+    "mega-duck-slash-cougar-boy": {"source": "hasheous", "dump": "Creatronic Mega Duck & Cougar Boy", "signature": "NoIntros", "note": "No-Intro, one file to a game; MAME's list named its 48 carts by chip (`021.bin`), and 3 matched an archive.org set (measured 2026-11-23)."},
+    "msx": {
+      "source": "mame",
+      "list": "msx1_cart",
+      "also": [{"source": "libretro_nointro", "name": "Microsoft - MSX"}]
+    },
+    "n64": {"source": "hasheous", "dump": "Nintendo 64", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Nintendo - Nintendo 64"}]},
+    "nds": {
+      "source": "hasheous",
+      "dump": "Nintendo DS",
+      "also": [{"source": "libretro_nointro", "name": "Nintendo - Nintendo DS"}]
+    },
+    "neo-geo-cd": {
+      "source": "hasheous",
+      "dump": "Neo Geo CD",
+      "also": [{"source": "libretro_redump", "name": "SNK - Neo Geo CD"}]
+    },
+    "neo-geo-pocket": {"source": "hasheous", "dump": "Neo Geo Pocket", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "SNK - Neo Geo Pocket"}]},
+    "neo-geo-pocket-color": {"source": "hasheous", "dump": "Neo Geo Pocket Color", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "SNK - Neo Geo Pocket Color"}]},
+    "neogeoaes": {"source": "none", "alias": "arcade", "note": "its games are in the arcade catalogue (FinalBurn Neo's full non-merged set); a board-only list is for after v1"},
+    "neogeomvs": {"source": "none", "alias": "arcade", "note": "its games are in the arcade catalogue (FinalBurn Neo's full non-merged set); a board-only list is for after v1"},
+    "nes": {"source": "hasheous", "dump": "Nintendo Entertainment System", "signature": "NoIntros", "note": "MAME's nes list splits each cartridge into PRG and CHR chip dumps, which no archive holds and no emulator loads; measured, 0 of 6 games played. No-Intro's headered .nes is what archive.org's sets and emulators use.", "also": [{"source": "libretro_nointro", "name": "Nintendo - Nintendo Entertainment System"}]},
+    "ngc": {
+      "source": "hasheous",
+      "dump": "Nintendo GameCube",
+      "signature": "NoIntros",
+      "also": [{"source": "libretro_redump", "name": "Nintendo - GameCube"}]
+    },
+    "odyssey": {
+      "source": "hasheous",
+      "dump": "Magnavox Odyssey 2",
+      "signature": "NoIntros",
+      "also": [{"source": "libretro_nointro", "name": "Magnavox - Odyssey2"}]
+    },
+    "openbor": {"source": "none", "note": "no game list exists for this platform"},
+    "pc-8000": {
+      "source": "hasheous",
+      "dump": "NEC PC-8800"
+    },
+    "pc-9800-series": {
+      "source": "mame",
+      "list": "pc98",
+      "also": [{"source": "libretro_redump", "name": "NEC - PC-98"}]
+    },
+    "pc-fx": {
+      "source": "hasheous",
+      "dump": "NEC PC-FX",
+      "also": [{"source": "libretro_redump", "name": "NEC - PC-FX"}]
+    },
+    "philips-cd-i": {
+      "source": "hasheous",
+      "dump": "Philips CD-i",
+      "also": [{"source": "libretro_redump", "name": "Philips - CD-i"}]
+    },
+    "pico": {"source": "none", "alias": "pico-8"},
+    "pico-8": {"source": "libretro_dat", "name": "PICO-8", "note": "libretro's own DAT of the carts its core plays."},
+    "pokemon-mini": {"source": "hasheous", "dump": "Nintendo Pokemon Mini", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Nintendo - Pokemon Mini"}]},
+    "ports": {"source": "none", "note": "no game list exists for this platform"},
+    "ps2": {
+      "source": "hasheous",
+      "dump": "Sony PlayStation 2",
+      "also": [{"source": "libretro_redump", "name": "Sony - PlayStation 2"}]
+    },
+    "ps3": {
+      "source": "hasheous",
+      "dump": "Sony Playstation 3",
+      "signature": "NoIntros",
+      "also": [{"source": "libretro_redump", "name": "Sony - PlayStation 3"}]
+    },
+    "psp": {
+      "source": "hasheous",
+      "dump": "Sony Playstation Portable",
+      "signature": "NoIntros",
+      "also": [{"source": "libretro_nointro", "name": "Sony - PlayStation Portable"}, {"source": "libretro_redump", "name": "Sony - PlayStation Portable"}]
+    },
+    "psx": {
+      "source": "hasheous",
+      "dump": "Sony PlayStation",
+      "also": [{"source": "libretro_redump", "name": "Sony - PlayStation"}]
+    },
+    "satellaview": {"source": "libretro_nointro", "name": "Nintendo - Satellaview", "note": "No-Intro's own DAT, 530 broadcasts. Was wrongly marked a duplicate of snes."},
+    "saturn": {
+      "source": "hasheous",
+      "dump": "Sega Saturn",
+      "also": [{"source": "libretro_redump", "name": "Sega - Saturn"}]
+    },
+    "scummvm": {"source": "none", "note": "libretro DAT exists; decided after v1"},
+    "sega-pico": {"source": "libretro_nointro", "name": "Sega - PICO", "note": "No-Intro's own DAT, added 2026-12-09."},
+    "sega32": {"source": "hasheous", "dump": "Sega 32X", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Sega - 32X"}]},
+    "segacd": {
+      "source": "hasheous",
+      "dump": "Sega Mega CD _ Sega CD",
+      "also": [{"source": "libretro_redump", "name": "Sega - Mega-CD - Sega CD"}]
+    },
+    "sfam": {"source": "none", "alias": "snes", "note": "duplicate of snes: identical bytes to the snes DAT"},
+    "sg1000": {"source": "hasheous", "dump": "Sega SG-1000", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Sega - SG-1000"}]},
+    "sgb": {"source": "none", "alias": "gb", "note": "duplicate of gb: a Super Game Boy cartridge hashes to the same file as the Game Boy cartridge"},
+    "sharp-x68000": {
+      "source": "hasheous",
+      "dump": "Sharp X68000",
+      "also": [{"source": "libretro_nointro", "name": "Sharp - X68000"}]
+    },
+    "sms": {"source": "hasheous", "dump": "Sega Master System", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Sega - Master System - Mark III"}]},
+    "snes": {"source": "hasheous", "dump": "Nintendo Super Nintendo Entertainment System", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Nintendo - Super Nintendo Entertainment System"}]},
+    "sufami-turbo": {"source": "libretro_nointro", "name": "Nintendo - Sufami Turbo", "note": "No-Intro's own DAT; its carts are .st. Was wrongly marked a duplicate of snes."},
+    "supergrafx": {"source": "hasheous", "dump": "NEC SuperGrafx", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "NEC - PC Engine SuperGrafx"}]},
+    "supervision": {
+      "source": "hasheous",
+      "dump": "Watara Supervision",
+      "signature": "NoIntros",
+      "also": [{"source": "libretro_nointro", "name": "Watara - Supervision"}]
+    },
+    "tg16": {"source": "hasheous", "dump": "TurboGrafx-16_PC Engine", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "NEC - PC Engine - TurboGrafx 16"}]},
+    "tic-80": {"source": "libretro_dat", "name": "TIC-80", "note": "libretro's own DAT of the carts its core plays."},
+    "turbografx-cd": {
+      "source": "hasheous",
+      "dump": "NEC PC-Engine CD & TurboGrafx-16 CD",
+      "also": [{"source": "libretro_redump", "name": "NEC - PC Engine CD - TurboGrafx-CD"}]
+    },
+    "tvc": {
+      "source": "mame",
+      "list": "tvc_cart"
+    },
+    "vectrex": {
+      "source": "mame",
+      "list": "vectrex",
+      "also": [{"source": "libretro_nointro", "name": "GCE - Vectrex"}]
+    },
+    "vic-20": {
+      "source": "hasheous",
+      "dump": "Commodore VIC20",
+      "signature": "NoIntros",
+      "also": [{"source": "libretro_nointro", "name": "Commodore - VIC-20"}]
+    },
+    "vic20": {"source": "none", "alias": "vic-20", "note": "duplicate of vic-20: identical bytes to the vic-20 DAT"},
+    "videopac": {
+      "source": "mame",
+      "list": "videopac",
+      "note": "MAME's list holds every Odyssey 2 and Videopac+ cart, which odyssey and videopac-g7400 list; only the rest are listed here.",
+      "except": [{"source": "libretro_nointro", "name": "Magnavox - Odyssey2"}, {"source": "libretro_nointro", "name": "Philips - Videopac+"}]
+    },
+    "videopac-g7400": {"source": "libretro_nointro", "name": "Philips - Videopac+", "note": "No-Intro's own DAT, 32 carts."},
+    "virtualboy": {"source": "hasheous", "dump": "Nintendo Virtual Boy", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Nintendo - Virtual Boy"}]},
+    "wii": {
+      "source": "hasheous",
+      "dump": "Nintendo Wii",
+      "signature": "NoIntros",
+      "also": [{"source": "libretro_redump", "name": "Nintendo - Wii"}]
+    },
+    "wiiu": {
+      "source": "hasheous",
+      "dump": "Nintendo WiiU",
+      "signature": "NoIntros"
+    },
+    "windows": {"source": "none", "note": "no game list exists for this platform"},
+    "wonderswan": {"source": "hasheous", "dump": "Bandai WonderSwan", "signature": "NoIntros", "note": "No-Intro, one file to a game (ONE_FILE_PER_GAME in hosted/src/sources/ingest.ts); was MAME's software list.", "also": [{"source": "libretro_nointro", "name": "Bandai - WonderSwan"}]},
+    "wonderswan-color": {"source": "libretro_nointro", "name": "Bandai - WonderSwan Color", "note": "No-Intro's own DAT: it shares no SHA-1 with WonderSwan's, so it was never a duplicate."},
+    "x1": {
+      "source": "hasheous",
+      "dump": "Sharp X1",
+      "signature": "NoIntros",
+      "also": [{"source": "libretro_nointro", "name": "Sharp - X1"}]
+    },
+    "xbox": {
+      "source": "hasheous",
+      "dump": "Microsoft Xbox",
+      "signature": "Redump",
+      "also": [{"source": "libretro_redump", "name": "Microsoft - Xbox"}]
+    },
+    "zx81": {
+      "source": "libretro_dat",
+      "name": "Sinclair - ZX 81"
+    },
+    "zxs": {
+      "source": "libretro_dat",
+      "name": "Sinclair - ZX Spectrum"
+    }
+  }
+}

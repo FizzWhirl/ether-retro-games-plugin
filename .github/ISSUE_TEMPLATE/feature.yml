@@ -1,0 +1,16 @@
+name: Feature request
+description: Something the plugin should do
+labels: [needs-triage]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+      description: The problem first; a suggested solution is welcome but optional.
+    validations:
+      required: true
+  - type: dropdown
+    id: client
+    attributes:
+      label: Client it concerns
+      options: [Grout, Argosy, Both, Neither]

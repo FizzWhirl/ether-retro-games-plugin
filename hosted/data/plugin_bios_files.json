@@ -1,0 +1,122 @@
+{
+  "pc-8000:disk.rom": {
+    "size": "8192",
+    "crc": "f2cbe4ee",
+    "md5": "01b1af474fcabe93c40d779b234a3825",
+    "sha1": "8063185d4dd653dd75a68855148c9ee15b71164c"
+  },
+  "pc-8000:n88.rom": {
+    "size": "32768",
+    "crc": "ffd68be0",
+    "md5": "22be239bc0c4298bc0561252eed98633",
+    "sha1": "3518193b8207bdebf22c1380c2db8c554baff329"
+  },
+  "pc-8000:n88_0.rom": {
+    "size": "8192",
+    "crc": "61984bab",
+    "md5": "e28fe3f520bea594350ea8fb00395370",
+    "sha1": "d1ae642aed4f0584eeb81ff50180db694e5101d4"
+  },
+  "pc-8000:n88_1.rom": {
+    "size": "8192",
+    "crc": "7ad5d943",
+    "md5": "a8e298da7ac947669bcb1ff25cee0a83",
+    "sha1": "4ae4d37409ff99411a623da9f6a44192170a854e"
+  },
+  "pc-8000:n88_2.rom": {
+    "size": "8192",
+    "crc": "6aee9a4e",
+    "md5": "9d03154fd9abfc28c4e6d4dc705e6e23",
+    "sha1": "e94278682ef9e9bbb82201f72c50382748dcea2a"
+  },
+  "pc-8000:n88_3.rom": {
+    "size": "8192",
+    "crc": "692cbcd8",
+    "md5": "e1791f8154f1cdf22b576a1a365b6e1f",
+    "sha1": "af452aed79b072c4d17985830b7c5dca64d4b412"
+  },
+  "pc-8000:n88jisho.rom": {
+    "size": "524288",
+    "crc": "bd6eb062",
+    "md5": "2e548679423370262f36cbde38a22789",
+    "sha1": "deef0cc2a9734ba891a6d6c022aa70ffc66f783e"
+  },
+  "pc-8000:n88knj1.rom": {
+    "size": "131072",
+    "crc": "6178bd43",
+    "md5": "d81c6d5d7ad1a4bbbd6ae22a01257603",
+    "sha1": "82e11a177af6a5091dd67f50a2f4bafda84d6556"
+  },
+  "pc-8000:n88knj2.rom": {
+    "size": "131072",
+    "crc": "96d1ef44",
+    "md5": "898a3b7b6c3326e8b2069765bca2b944",
+    "sha1": "b86b932cb4ce34472e0fe0f01a4a4350e15dcb53"
+  },
+  "pc-8000:n88n.rom": {
+    "size": "32768",
+    "crc": "5cb8b584",
+    "md5": "5d6854624dd01cd791f58727fc43a525",
+    "sha1": "063609dd518c124a4fc9ba35d1bae35771666a34"
+  },
+  "philips-cd-i:cdimono1.zip": {
+    "size": "745703",
+    "crc": "f171f8ff",
+    "md5": "3c96160075816b4916f5329b5e539ca0",
+    "sha1": "36771315484a1f57227e23278df91b84b5d7d3be"
+  },
+  "philips-cd-i:cdimono2.zip": {
+    "size": "244291",
+    "crc": "4eab5eda",
+    "md5": "97aa5f47030cd9fdb679d4fafbb0e332",
+    "sha1": "9492247203b71c12d88fad0a5437376941c7870a"
+  },
+  "turbografx-cd:gecard.pce": {
+    "size": "32768",
+    "crc": "51a12d90",
+    "md5": "6d2cb14fc3e1f65ceb135633d1694122",
+    "sha1": "014881a959e045e00f4db8f52955200865d40280"
+  },
+  "turbografx-cd:gexpress.pce": {
+    "size": "32768",
+    "crc": "51a12d90",
+    "md5": "6d2cb14fc3e1f65ceb135633d1694122",
+    "sha1": "014881a959e045e00f4db8f52955200865d40280"
+  },
+  "turbografx-cd:syscard1.pce": {
+    "size": "262144",
+    "crc": "3f9f95a4",
+    "md5": "2b7ccb3d86baa18f6402c176f3065082",
+    "sha1": "a39a66da7de6ba94ab84d04eef7afeec7d4ee66a"
+  },
+  "turbografx-cd:syscard2.pce": {
+    "size": "262144",
+    "crc": "283b74e0",
+    "md5": "3cdd6614a918616bfc41c862e889dd79",
+    "sha1": "88da02e2503f7c32810f5d93a34849d470742b6d"
+  },
+  "turbografx-cd:syscard2u.pce": {
+    "size": "262144",
+    "crc": "ff2a5ec3",
+    "md5": "94279f315e8b52904f65ab3108542afe",
+    "sha1": "2bea3dac98f84b2f2f469fa77ea720b8770d598d"
+  },
+  "turbografx-cd:syscard3.pce": {
+    "size": "262144",
+    "crc": "6d9a73ef",
+    "md5": "38179df8f4ac870017db21ebcbf53114",
+    "sha1": "79f5ff55dd10187c7fd7b8daab0b3ffbd1f56a2c"
+  },
+  "turbografx-cd:syscard3u.pce": {
+    "size": "262144",
+    "crc": "2b5b75fe",
+    "md5": "0754f903b52e3b3342202bdafb13efa5",
+    "sha1": "d02611d99921986147c753df14c7349b31d71950"
+  },
+  "videopac:o2rom.bin": {
+    "size": "1024",
+    "crc": "8016a315",
+    "md5": "562d5ebf9e030a40d6fabfc2f33139fd",
+    "sha1": "b2e1955d957a475de2411770452eff4ea19f4cee"
+  }
+}
