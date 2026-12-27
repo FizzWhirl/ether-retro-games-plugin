@@ -4,6 +4,7 @@ updates:
     directory: /hosted
     schedule:
       interval: weekly
+    assignees: [FizzWhirl]
     groups:
       toolchain:
         patterns: ["*"]
@@ -14,6 +15,7 @@ updates:
       - /.github/actions/*
     schedule:
       interval: weekly
+    assignees: [FizzWhirl]
     groups:
       actions:
         patterns: ["*"]

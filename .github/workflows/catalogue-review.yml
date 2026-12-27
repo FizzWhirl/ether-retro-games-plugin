@@ -150,4 +150,4 @@ jobs:
           name: catalogue-fix
           path: .tmp/fix
       - name: Open the pull request, or say what was found
-        run: scripts/propose-catalogue-fix.sh .tmp/fix "$RUN"
+        run: scripts/propose-fix.sh catalogue .tmp/fix "$RUN"

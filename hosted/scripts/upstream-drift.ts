@@ -3,7 +3,8 @@
 //
 //   node hosted/scripts/upstream-drift.ts [--only minerva,rroms,releases]
 //
-// Prints a Markdown report and exits 1 when anything differs, 0 when nothing does. Its first line is
+// Prints a Markdown report and exits 1 when anything differs, 0 when nothing does, and 2 when
+// nothing does but some r-Roms page could not be read, so its sets were not counted. Its first line is
 // the report's title. `upstream-drift.yml` runs it daily for r-Roms.
 //
 // - **Minerva.** Fixed pages, read with the plugin's own parsers (`providers/minerva.ts`,
@@ -15,6 +16,7 @@
 //   such a field the day it changes.
 // - **r-Roms.** Every page the indexer reads, through `extractPage`: still read, and still yielding
 //   archive.org and Minerva sets in numbers near the ones measured, including the sets fetched above.
+//   With a token they are read through GitHub's API: its raw host answers GitHub's own machines 429.
 // - **Releases.** RomM (`ROMM_VERSION`, the version the plugin answers as), Argosy and Grout
 //   (`compat/clients.json`) against their latest release. A newer one is drift, reported with the
 //   lines of its API, schema and endpoint files that changed since the pin. compat.yml adopts it.
@@ -22,6 +24,7 @@
 // Requests are spaced out (Minerva answers a quick second request 429). GitHub's API is asked with
 // `GH_TOKEN` or `GITHUB_TOKEN` when set, else anonymously (60 requests an hour; a run uses 6).
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -322,6 +325,15 @@ export function differences(expected: Shape, live: Shape): Array<{ field: string
     .map((field) => ({ field, expected: expected[field] ?? "(absent)", live: live[field] ?? "(absent)" }));
 }
 
+/**
+ * A line naming which fields differ, whatever they now read as: the same drift gives the same line on
+ * another day, so Claude Code looks at it once (upstream-drift.yml).
+ */
+export function driftMark(checks: ReadonlyArray<Pick<Check, "section" | "name" | "expected" | "live">>): string {
+  const fields = checks.flatMap((check) => differences(check.expected, check.live).map((diff) => `${check.section}/${check.name}/${diff.field}`));
+  return `<!-- drift ${createHash("sha256").update(fields.sort().join("\n")).digest("hex").slice(0, 16)} -->`;
+}
+
 async function minerva(): Promise<Check[]> {
   const checks: Check[] = [];
   const section = "Minerva";
@@ -414,18 +426,34 @@ async function minerva(): Promise<Check[]> {
   return checks;
 }
 
-async function rroms(): Promise<{ checks: Check[]; counts: Record<string, number> }> {
+/** A page's source, or why there is none: `gone` when the megathread no longer has it. */
+async function rromsPage(page: string): Promise<{ source: string } | { missing: "gone" | "unread" }> {
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
+  const [, owner, repo, branch, ...path] = new URL(pageUrl(page)).pathname.split("/");
+  try {
+    const response = token
+      ? await get(`https://api.github.com/repos/${owner}/${repo}/contents/${path.join("/")}?ref=${branch}`, {
+          headers: { Accept: "application/vnd.github.raw+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" },
+        })
+      : await get(pageUrl(page));
+    if (response.ok) return { source: await response.text() };
+    return { missing: response.status === 404 ? "gone" : "unread" };
+  } catch {
+    return { missing: "unread" };
+  }
+}
+
+async function rroms(): Promise<{ checks: Check[]; counts: Record<string, number>; unread: string[] }> {
   const section = "r-Roms";
   const keys = platformKeys();
   const seen = new Set<string>();
   const sets: RRomsSet[] = [];
-  const unreadable: string[] = [];
+  const gone: string[] = [];
+  const unread: string[] = [];
   for (const page of PAGES) {
-    try {
-      sets.push(...extractPage(page, await text(pageUrl(page)), keys, seen));
-    } catch {
-      unreadable.push(page);
-    }
+    const read = await rromsPage(page);
+    if ("source" in read) sets.push(...extractPage(page, read.source, keys, seen));
+    else (read.missing === "gone" ? gone : unread).push(page);
   }
   const minervaIds = sets.filter((set) => set.host === "minerva").map((set) => set.id);
   const counts: Record<string, number> = {
@@ -434,8 +462,10 @@ async function rroms(): Promise<{ checks: Check[]; counts: Record<string, number
     "Minerva Redump sets": new Set(minervaIds.filter((id) => id.startsWith("Redump/"))).size,
     "Minerva Internet Archive mirrors": new Set(minervaIds.filter((id) => id.startsWith("Internet Archive/"))).size,
   };
-  const expected: Shape = { pages: "all read" };
-  const live: Shape = { pages: unreadable.length === 0 ? "all read" : `not read: ${unreadable.join(", ")}` };
+  const expected: Shape = { pages: "all there" };
+  const live: Shape = { pages: gone.length === 0 ? "all there" : `gone: ${gone.join(", ")}` };
+  // Counts without some pages say nothing about the megathread.
+  if (unread.length > 0) return { checks: [{ section, name: "megathread", expected, live }], counts: {}, unread };
   for (const [kind, measured] of Object.entries(RROMS_MEASURED)) {
     expected[kind] = `at least ${Math.ceil(measured * 0.8)}`;
     live[kind] = (counts[kind] ?? 0) >= Math.ceil(measured * 0.8) && (counts[kind] ?? 0) > 0 ? expected[kind]! : `${counts[kind] ?? 0}`;
@@ -445,7 +475,7 @@ async function rroms(): Promise<{ checks: Check[]; counts: Record<string, number
     expected[`links ${listing.path}`] = "yes";
     live[`links ${listing.path}`] = minervaIds.includes(listing.path) ? "yes" : "no";
   }
-  return { checks: [{ section, name: "megathread", expected, live }], counts };
+  return { checks: [{ section, name: "megathread", expected, live }], counts, unread };
 }
 
 interface Release {
@@ -536,12 +566,14 @@ async function main(): Promise<number> {
 
   const checks: Check[] = [];
   let counts: Record<string, number> = {};
+  let unread: string[] = [];
   let found: Release[] = [];
   if (wanted("minerva")) checks.push(...(await minerva()));
   if (wanted("rroms")) {
     const read = await rroms();
     checks.push(...read.checks);
     counts = read.counts;
+    unread = read.unread;
   }
   if (wanted("releases")) {
     const read = await releases();
@@ -552,7 +584,7 @@ async function main(): Promise<number> {
   const drifted = checks.filter((check) => differences(check.expected, check.live).length > 0);
   const sections = [...new Set(drifted.map((check) => (check.section === "Releases" ? check.name : check.section)))];
   const out: string[] = [];
-  out.push(sections.length === 0 ? "# No upstream drift" : `# Upstream drift: ${sections.join(", ")}`, "");
+  out.push(sections.length === 0 ? (unread.length === 0 ? "# No upstream drift" : "# Upstream drift: r-Roms could not be read") : `# Upstream drift: ${sections.join(", ")}`, "");
   out.push("From `hosted/scripts/upstream-drift.ts` (CONTRIBUTING.md, \"Upstream drift\").", "");
   if (drifted.length > 0) {
     out.push("## What differs", "", "| Upstream | Page or check | Field | Expected | Live |", "| --- | --- | --- | --- | --- |");
@@ -579,9 +611,11 @@ async function main(): Promise<number> {
   for (const check of checks) {
     out.push(`- ${differences(check.expected, check.live).length === 0 ? "same" : "**differs**"}: ${check.section}, ${check.name}`);
   }
+  if (unread.length > 0) out.push(`- **not read**, so no set was counted: ${unread.join(", ")}`);
   if (Object.keys(counts).length > 0) out.push("", `r-Roms yields ${Object.entries(counts).map(([kind, count]) => `${count} ${kind}`).join(", ")}.`);
+  if (drifted.length > 0) out.push("", driftMark(drifted));
   console.log(out.join("\n"));
-  return drifted.length === 0 ? 0 : 1;
+  return drifted.length > 0 ? 1 : unread.length > 0 ? 2 : 0;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

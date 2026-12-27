@@ -102,8 +102,12 @@ node hosted/scripts/upstream-drift.ts                        # all of it, printe
 node hosted/scripts/upstream-drift.ts --only minerva         # one part: minerva, rroms or releases
 ```
 
-`upstream-drift.yml` runs the r-Roms part every day. What differs must still differ ten minutes later; then one
-issue, "Upstream drift: r-Roms changed", says so and is kept current, and the next clean run closes it.
+`upstream-drift.yml` runs the r-Roms part every day. A page that cannot be read fails the run and is no
+difference. What differs must still differ ten minutes later; then one
+issue, "Upstream drift: r-Roms changed", says so and is kept current, and the next clean run closes it. The first time a difference is seen, Claude
+Code looks into it and opens a pull request, or comments on the issue
+([ADR-0123](docs/adr/0123-claude-code-looks-at-drift-once.md)). To have it look again:
+`gh workflow run upstream-drift.yml -f look=true`.
 
 **The Minerva part is run by hand, from a home connection**: Minerva answers GitHub's machines 403 (seen
 2026-12-27). Run it before a release, and when plays from Minerva fail.
