@@ -22,6 +22,7 @@
 // Requests are spaced out (Minerva answers a quick second request 429). GitHub's API is asked with
 // `GH_TOKEN` or `GITHUB_TOKEN` when set, else anonymously (60 requests an hour; a run uses 6).
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -322,6 +323,15 @@ export function differences(expected: Shape, live: Shape): Array<{ field: string
     .map((field) => ({ field, expected: expected[field] ?? "(absent)", live: live[field] ?? "(absent)" }));
 }
 
+/**
+ * A line naming which fields differ, whatever they now read as: the same drift gives the same line on
+ * another day, so Claude Code looks at it once (upstream-drift.yml).
+ */
+export function driftMark(checks: ReadonlyArray<Pick<Check, "section" | "name" | "expected" | "live">>): string {
+  const fields = checks.flatMap((check) => differences(check.expected, check.live).map((diff) => `${check.section}/${check.name}/${diff.field}`));
+  return `<!-- drift ${createHash("sha256").update(fields.sort().join("\n")).digest("hex").slice(0, 16)} -->`;
+}
+
 async function minerva(): Promise<Check[]> {
   const checks: Check[] = [];
   const section = "Minerva";
@@ -580,6 +590,7 @@ async function main(): Promise<number> {
     out.push(`- ${differences(check.expected, check.live).length === 0 ? "same" : "**differs**"}: ${check.section}, ${check.name}`);
   }
   if (Object.keys(counts).length > 0) out.push("", `r-Roms yields ${Object.entries(counts).map(([kind, count]) => `${count} ${kind}`).join(", ")}.`);
+  if (drifted.length > 0) out.push("", driftMark(drifted));
   console.log(out.join("\n"));
   return drifted.length === 0 ? 0 : 1;
 }

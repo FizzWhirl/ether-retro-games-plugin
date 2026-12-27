@@ -13,6 +13,7 @@ import {
   ROM_PAGE_FIXTURE,
   apiLines,
   differences,
+  driftMark,
   listingShape,
   romJsonShape,
   romPageShape,
@@ -110,6 +111,15 @@ describe("a changed Minerva page", () => {
       differences(romJsonShape(json, page), romJsonShape(json.replace("&so=1&", "&so=7&"), page)),
       [{ field: "so=", expected: "the file page's so_id", live: "7, not the file page's so_id" }],
     );
+  });
+});
+
+describe("the mark that says which drift a report is about", () => {
+  const check = (field: string, live: string) => ({ section: "r-Roms", name: "megathread", expected: { [field]: "at least 188" }, live: { [field]: live } });
+
+  it("is the same while the same field differs, and another when another does", () => {
+    assert.equal(driftMark([check("archive.org sets", "12")]), driftMark([check("archive.org sets", "40")]));
+    assert.notEqual(driftMark([check("archive.org sets", "12")]), driftMark([check("pages", "not read: nes")]));
   });
 });
 

@@ -32,6 +32,7 @@ describe the plugin as it is now:
 | What an upgrade keeps from v1 | [0112](adr/0112-what-an-upgrade-keeps-from-v1.md) |
 | How long a failed copy is left alone | [0119](adr/0119-a-failure-that-may-pass-waits-and-grows.md) (a busy server is tried again soon, a wrong file is not) |
 | When a source changes under the catalogue | [0116](adr/0116-a-platform-that-got-worse-is-held.md), [0117](adr/0117-automated-catalogue-builds-are-checked-looked-at-and-undone.md) |
+| When a page the plugin reads changes | [0123](adr/0123-claude-code-looks-at-drift-once.md) (Claude Code looks once, and automatic pull requests are assigned to the owner) |
 | How a save, state, device or collection is stored | [0118](adr/0118-a-record-is-one-key.md) |
 | A slot keeps its earlier saves; screenshots are durable | [0113](adr/0113-a-slot-keeps-its-earlier-saves.md) |
 | State and screenshot limits follow the owner's storage; each person's RetroAchievements player | [0114](adr/0114-limits-follow-the-owners-storage.md) |
