@@ -4,7 +4,7 @@
 #
 #   scripts/ether-check.sh <ether tag, e.g. v0.3.32> <package.etherpkg> [report.json]
 #
-# Linux amd64 (CI) or macOS (scripts/local-ci.sh). Downloads the release with `gh`, verifies it against the release's
+# Linux amd64 (CI) or macOS. Downloads the release with `gh`, verifies it against the release's
 # checksums.txt, and keeps only the `ether` binary under .tmp/ether-<tag>/. Exits non-zero when the
 # kit reports a conformance error; the JSON report is written to the third argument when given.
 set -euo pipefail
@@ -15,13 +15,11 @@ report="${3:-}"
 repo="braedonsaunders/ether"
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# ETHER_DIR keeps the binary somewhere else between runs (scripts/local-ci.sh).
-bin_dir="${ETHER_DIR:-$root/.tmp}/ether-$tag"
+bin_dir="$root/.tmp/ether-$tag"
 ether="$bin_dir/ether"
 
 if [ ! -x "$ether" ]; then
   version="${tag#v}"
-  # Linux in CI; the macOS build when scripts/local-ci.sh runs it on the Owner's Mac.
   case "$(uname -s)" in Darwin) build=darwin_universal ;; *) build=linux_amd64 ;; esac
   asset="ether_${version}_${build}.tar.gz"
   work="$(mktemp -d)"

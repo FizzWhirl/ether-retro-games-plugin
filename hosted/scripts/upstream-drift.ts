@@ -4,7 +4,7 @@
 //   node hosted/scripts/upstream-drift.ts [--only minerva,rroms,releases]
 //
 // Prints a Markdown report and exits 1 when anything differs, 0 when nothing does. Its first line is
-// the title an issue is opened with (`scripts/upstream-drift.sh`).
+// the report's title. `upstream-drift.yml` runs it daily for r-Roms.
 //
 // - **Minerva.** Fixed pages, read with the plugin's own parsers (`providers/minerva.ts`,
 //   `sources/minerva-page.ts`): a No-Intro and a Redump listing, an `Internet Archive/` mirror, a file
@@ -553,7 +553,7 @@ async function main(): Promise<number> {
   const sections = [...new Set(drifted.map((check) => (check.section === "Releases" ? check.name : check.section)))];
   const out: string[] = [];
   out.push(sections.length === 0 ? "# No upstream drift" : `# Upstream drift: ${sections.join(", ")}`, "");
-  out.push("From `scripts/upstream-drift.sh` (CONTRIBUTING.md, \"Upstream drift\").", "");
+  out.push("From `hosted/scripts/upstream-drift.ts` (CONTRIBUTING.md, \"Upstream drift\").", "");
   if (drifted.length > 0) {
     out.push("## What differs", "", "| Upstream | Page or check | Field | Expected | Live |", "| --- | --- | --- | --- | --- |");
     for (const check of drifted) {

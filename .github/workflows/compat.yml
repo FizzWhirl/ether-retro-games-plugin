@@ -331,7 +331,8 @@ jobs:
       - if: env.HAS_CLAUDE != 'true'
         env:
           PR: ${{ needs.adopt.outputs.pr }}
-        run: echo "No CLAUDE_CODE_OAUTH_TOKEN secret, so #$PR waits for a person." | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "No CLAUDE_CODE_OAUTH_TOKEN secret, so #$PR waits for a person." | tee -a "$GITHUB_STEP_SUMMARY"
       - if: env.HAS_CLAUDE == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

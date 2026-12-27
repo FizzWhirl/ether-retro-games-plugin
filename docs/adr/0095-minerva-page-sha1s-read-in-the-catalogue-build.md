@@ -48,7 +48,7 @@ GameCube item). The European item is dark.
 ## Decision
 
 1. **The catalogue build reads the pages**, not the install: `scripts/minerva-page-scan.ts`, run by
-   `scripts/build-catalogue-local.sh` before the build, for the sets `MINERVA_PAGE_SETS` names. Its scan
+   `catalogue.yml` before the build, for the sets `MINERVA_PAGE_SETS` names. Its scan
    (`minerva-pages.json.gz`, kept in `~/.ether-test/catalogue/minerva-pages` and the `minerva-pages`
    release) holds each listed loose row's page id, name, listed size, exact size and SHA-1. A row is read
    again only when its id, name or listed size changed; a row no longer listed is dropped. A mirrored

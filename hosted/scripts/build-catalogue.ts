@@ -209,7 +209,7 @@ const pageScans = process.env.MINERVA_PAGES;
 }
 
 // En-ROMs' fan translations (`src/sources/enroms.ts`, ADR-0091), with the owner's archive.org keys.
-// Without them each platform is built without En-ROMs, and `build-catalogue-local.sh --publish` refuses.
+// Without them each platform is built without En-ROMs; catalogue.yml refuses to start.
 const archiveKeys = archiveOrgKeys(process.env);
 if (archiveKeys === null) console.log("En-ROMs: skipped, IA_ACCESS and IA_SECRET are not both set");
 else {

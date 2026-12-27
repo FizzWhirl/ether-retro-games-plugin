@@ -1,5 +1,5 @@
 // En-ROMs' DATs for the catalogue build (`src/sources/enroms.ts`, ADR-0091), read with the owner's
-// archive.org keys (IA_ACCESS, IA_SECRET; `build-catalogue-local.sh` sources them, never printing them).
+// archive.org keys (IA_ACCESS, IA_SECRET).
 //
 // **Redirects are followed by hand.** archive.org answers a download with a 302 to a storage server
 // (`dn….ca.archive.org`, `ia….us.archive.org`), which serves En-ROMs only to a signed request; Node's

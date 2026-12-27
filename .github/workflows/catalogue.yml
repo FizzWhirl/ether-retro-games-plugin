@@ -126,7 +126,8 @@ jobs:
           if ls rapatches-scan/*.scan.json.gz >/dev/null 2>&1; then gh release upload rapatches-scan rapatches-scan/*.scan.json.gz --clobber; fi
 
       # The SHA-1s Minerva's file pages give, read a little more each build and kept likewise: without them
-      # arcade's and others' copies on Minerva are not known by checksum.
+      # arcade's and others' copies on Minerva are not known by checksum. Minerva answers GitHub's machines 403
+      # (seen 2026-12-27), so this keeps the last scan; reading on is by hand (CONTRIBUTING.md).
       - name: Read Minerva's file pages
         working-directory: hosted
         env:

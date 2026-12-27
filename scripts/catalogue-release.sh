@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Publish a built catalogue, or put an earlier one back (ADR-0117). Used by catalogue.yml and by
-# build-catalogue-local.sh, with `gh` signed in.
+# Publish a built catalogue, or put an earlier one back (ADR-0117). Used by catalogue.yml, or by hand
+# with `gh` signed in.
 #
 #   scripts/catalogue-release.sh publish <dir> <tag> <notes-file>
 #   scripts/catalogue-release.sh fetch <tag> <dir> [gh release download options]   a release's files, unpacked

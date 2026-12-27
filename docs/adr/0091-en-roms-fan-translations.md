@@ -34,7 +34,7 @@ curated source of pre-patched, checksummed translations. Verified 2026-12-17:
    BlobStore signs archive.org fetches, and Ether keeps the login on the same-site redirect, ether#688);
    without one the platform is built without En-ROMs and the log says why. The catalogue build reads
    the owner's keys (`IA_ACCESS`, `IA_SECRET`) and follows the redirect by hand, re-sending the login to
-   archive.org hosts only; `build-catalogue-local.sh --publish` refuses without them.
+   archive.org hosts only; `catalogue.yml` refuses to start without them.
 5. **No account, no En-ROMs-only game** (#56). A game whose every file only En-ROMs lists (a game En-ROMs
    added in the merge, not one that merely gained an En-ROMs copy or name) is recorded by id in the
    platform meta's `accountOnly`, which ships with the built catalogue. A publish leaves those games out

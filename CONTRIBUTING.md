@@ -75,22 +75,13 @@ weekly. In a private copy it skips itself, since code scanning there needs GitHu
 ## Checks on a pull request
 
 GitHub runs ci.yml on every pull request, and compat.yml when it touches what the clients read. main's branch
-protection requires ci.yml's `gate`. To run the same checks on a Mac first:
-
-```bash
-scripts/local-ci.sh <branch>
-```
-
-It checks the branch's exact commit in a clean worktree (actionlint, the manifest, `npm run check`, the package
-through Ether's conformance kit, and Grout, Argosy and the RomM shape diff when the RomM API changes; Argosy needs a
-JDK 17 and Gradle, the diff needs Docker).
+protection requires ci.yml's `gate`.
 
 ## Upstream drift
 
 The plugin reads pages and APIs it does not control. When Minerva began lower-casing `data-name`, no
 file name the plugin asked for matched any more, and every Minerva play failed with nothing to show
-why. `scripts/upstream-drift.sh` checks, once a day on the Owner's Mac, that what the code assumes
-still holds:
+why. `hosted/scripts/upstream-drift.ts` checks that what the code assumes still holds:
 
 - **Minerva**: a No-Intro and a Redump listing, an `Internet Archive/<uploader>/<item>/` mirror, a
   `/rom?id=` page and its `&format=json`, read with the plugin's own parsers (`providers/minerva.ts`,
@@ -103,42 +94,37 @@ still holds:
   sets in numbers near the ones measured, including the Minerva sets above.
 - **RomM, Argosy and Grout**: the newest release against the pin (`ROMM_VERSION` in
   `hosted/src/romm/routes.ts`, `compat/clients.json`). A newer one is drift, reported with the lines
-  of its routes, request parameters and response fields that changed since the pin. For a newer
-  RomM, when Docker is running, `compat/parity.ts` is run against it too. Adopting a release is
-  compat.yml's pull request, or the same edit by hand.
+  of its routes, request parameters and response fields that changed since the pin. compat.yml
+  drives the newest releases every day and opens the pull request that adopts them.
 
 ```bash
-scripts/upstream-drift.sh                  # check origin/main's code; open, update or close the issue
-scripts/upstream-drift.sh --dry-run        # print the issue instead
-scripts/upstream-drift.sh --only releases  # one part (minerva, rroms, releases); files no issue
-scripts/upstream-drift.sh --install-daily  # a LaunchAgent that runs it daily at 06:30
+node hosted/scripts/upstream-drift.ts                        # all of it, printed; exits 1 on drift
+node hosted/scripts/upstream-drift.ts --only minerva         # one part: minerva, rroms or releases
 ```
 
-Drift exits 1 and opens one issue labelled `upstream-drift` (a comment on the open one when the
-report changed); a clean run closes it. The issue names each field that differs, what the saved page
-says and what the live one says. When the live page is right and the plugin must change, fix the
+`upstream-drift.yml` runs the r-Roms part every day. What differs must still differ ten minutes later; then one
+issue, "Upstream drift: r-Roms changed", says so and is kept current, and the next clean run closes it.
+
+**The Minerva part is run by hand, from a home connection**: Minerva answers GitHub's machines 403 (seen
+2026-12-27). Run it before a release, and when plays from Minerva fail.
+
+The report names each field that differs, what the saved
+page says and what the live one says. When the live page is right and the plugin must change, fix the
 parser, save the page again over its fixture (trimmed to a few rows, as the others are) and update
-the shapes the test pins. The run's log is `.git/upstream-drift.log` in the main checkout.
+the shapes the test pins.
 
-It was written while GitHub Actions ran nothing for this project, so it runs here rather than as a
-scheduled workflow. It needs no secret beyond `gh`'s own sign-in, so it can move to one as it is.
+## Building the catalogue
 
-## Building the catalogue on your Mac
-
-`catalogue.yml` builds the catalogue on GitHub. `scripts/build-catalogue-local.sh` runs the same build here, from a clean worktree of the
-commit checked out:
+`catalogue.yml` builds the catalogue on GitHub, weekly and when the code that builds it changes on main, and
+publishes it to every install. By hand:
 
 ```bash
-scripts/build-catalogue-local.sh                 # every platform, without publishing
-scripts/build-catalogue-local.sh gba nes         # only these; the rest kept from the release
-scripts/build-catalogue-local.sh --publish       # then replace the GitHub release's files, as CI does
-scripts/build-catalogue-local.sh --publish --accept-drop ps3:NoPayStation   # a drop that was meant
+gh workflow run catalogue.yml                                       # every platform
+gh workflow run catalogue.yml -f platforms="gba nes"                # only these; the rest kept from the release
+gh workflow run catalogue.yml -f accept_drop=ps3:NoPayStation       # a drop that was meant
 ```
 
-Two checks guard `--publish`. The upstream drift check runs first, on the commit being built: drift in
-Minerva's pages or the r-Roms megathread, which the catalogue and its sources are read from, stops the
-publish before anything is built (`--ignore-drift` overrides it), while a newer RomM, Argosy or Grout
-release is only reported. After the build, the regression guard (`hosted/scripts/catalogue-guard.ts`)
+After the build, a regression guard (`hosted/scripts/catalogue-guard.ts`)
 compares it with the release it replaces, platform by platform: games, games with a copy the catalogue
 names, the Software Library and Minerva page SHA-1 copies, NoPayStation's packages, TDC, each DAT
 group's records, metadata, and the last build's files and regions that carried over. A count that falls
@@ -146,21 +132,28 @@ by more than 5% (and more than 5), or by more than 50 whatever its share, or a c
 than 1%, or a count of games or of badly formed names that rises too far (`isRise`), **holds that platform at its last build**, and the rest are published
 ([ADR-0116](docs/adr/0116-a-platform-that-got-worse-is-held.md)). A build of a new import format has
 nothing to hold a platform at, so there it stops the publish;
-`--accept-drop <slug>` accepts a platform's drops, `--accept-drop <slug>:<field>` one field's. The slug
+`accept_drop` takes `<slug>` for all of a platform's drops, or `<slug>:<field>` for one field's. The slug
 is the pinned slug the guard's table shows (`hosted/src/sources/platforms.ts`: `dc`, not `dreamcast`) and
-the field one of that platform's columns, spelled as the table spells it; an `--accept-drop` naming no
+the field one of that platform's columns, spelled as the table spells it; an `accept_drop` naming no
 platform of either build, or no field the guard reports for it, stops the guard (exit 2) with the slugs
 or fields close to it, rather than being listed as accepted while it matched nothing. Its table
-is printed in the build log and written into the release notes with what was accepted. Without
-`--publish` both only report. archive.org's sets and Minerva's listings are matched to games at play
+is printed in the build log and written into the release notes. archive.org's sets and Minerva's listings are matched to games at play
 time and no catalogue file records them, so the guard cannot count them: a host changing under them is
 the drift check's to catch.
 
-On GitHub the build is weekly and needs the repository secrets `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`,
+The build needs the repository secrets `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`,
 `RA_API_KEY`, `IA_ACCESS` and `IA_SECRET`: it stops at once naming any that is missing. When a platform moved more
 than usual, `catalogue-review.yml` has Claude Code find out why and open a pull request if the fault is ours
-([ADR-0117](docs/adr/0117-automated-catalogue-builds-are-checked-looked-at-and-undone.md)). A local build leaves the same
-list in `~/.ether-test/catalogue/review/review.md`.
+([ADR-0117](docs/adr/0117-automated-catalogue-builds-are-checked-looked-at-and-undone.md)).
+
+Minerva refuses GitHub's machines, so the build uses the page SHA-1s already in the `minerva-pages` release. When
+one of the sets `MINERVA_PAGE_SETS` names has new files, read them from a home connection:
+
+```bash
+gh release download minerva-pages -D .tmp/minerva-pages --clobber
+(cd hosted && node scripts/minerva-page-scan.ts ../.tmp/minerva-pages 35)
+gh release upload minerva-pages .tmp/minerva-pages/minerva-pages.json.gz --clobber
+```
 
 **A bad build is put back** from the last seven, which every publish keeps in the `catalogue-builds` release:
 
@@ -176,14 +169,6 @@ or run the `catalogue` workflow with that name as `restore`. The next build repl
 files with the last build's, and with the source's own dump. If the source now names files another way,
 teach the import to read both and the next build passes by itself. If the source corrected itself, accept
 the drop. It is compared again at every build, so one the source puts right needs nothing.
-
-It writes to `~/.ether-test/catalogue/releases/download/catalogue-<format>/`. No install reads it there: `--publish` puts
-it in front of every install. `--publish` builds only a
-commit on main. IGDB's fields need the project's Twitch app in `~/.ether-test/keys/igdb.env` (mode
-600: `export IGDB_CLIENT_ID=…` and `export IGDB_CLIENT_SECRET=…`); without it the build stops unless
-`--no-igdb` is given, which `--publish` refuses. Achievement counts need a RetroAchievements web
-API key in `~/.ether-test/keys/retroachievements.env` (mode 600: `export RA_API_KEY=…`); without it
-the build leaves them out, and `--publish` refuses.
 
 ## Versions and releases
 
