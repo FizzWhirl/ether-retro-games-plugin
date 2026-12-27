@@ -4338,13 +4338,22 @@ ${credentials.password}`;
         gameShards: gameSpans.length,
         idBuckets: [],
         blob: layout,
-        builtAt: (/* @__PURE__ */ new Date()).toISOString()
+        builtAt: await this.nextRevision(meta.slug)
       };
       await this.commit(complete, idText, async () => {
         const stored = await Promise.resolve(cache4.put(LIBRARY_KEY, `index-${meta.slug}.txt`, pieces.join("")));
         layout.ref = normaliseRef(stored);
       });
       return complete;
+    }
+    /**
+     * The time, always later than this platform's last write. `builtAt` is how readers tell one write from
+     * the next, and an import that moves off a clashing id writes twice, which can be within a millisecond:
+     * stamped alike, the first write's ids went on being served.
+     */
+    async nextRevision(slug) {
+      const last = Date.parse((await this.platform(slug))?.builtAt ?? "");
+      return new Date(Number.isNaN(last) ? Date.now() : Math.max(Date.now(), last + 1)).toISOString();
     }
     /**
      * A platform built elsewhere, from its meta and its id list (`IndexStore.idText`), whose blob is
