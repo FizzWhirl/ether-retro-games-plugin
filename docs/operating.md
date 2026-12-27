@@ -300,7 +300,6 @@ there that have not been read for three days. In November 2026 that took the ins
 | What | Where |
 | --- | --- |
 | Start, stop, status, swap the binary, back up | `~/.ether-test/bin/romm-ether start\|stop\|restart\|status\|use <binary> <commit>\|backup <label>\|paths` |
-| The built catalogue, until the repository is public | `~/.ether-test/catalogue/releases/download/catalogue-<format>/`, a copy of the GitHub release (`gh release download catalogue-<format> -D <that folder> --clobber`; its files stay zipped). `install-test.sh` serves it on 127.0.0.1:8765 and installs a package that reads it there, since an install cannot download a private repository's release |
 | Owner token | `~/.ether-test/32620.token` (plain text, mode 600). `install-test.sh` reads it by default; `romm-ether token` prints it |
 | An owner call, a download as a client makes it, the jobs | `romm-ether api <METHOD> <path> [json]`, `romm-ether download <romId> [bytes]` (follows the redirect; prints status, bytes and time), `romm-ether jobs` |
 | A RomM client's token | `romm-ether pair` mints a one-time code for the owner viewer on Connect apps and exchanges it at the plugin's pairing path, as Argosy and Grout do, keeping the token in `~/.ether-test/32620.romm.token` (mode 600); `download` pairs by itself when it has none or it stops working. The adapter refuses the owner token |

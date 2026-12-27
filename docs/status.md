@@ -356,15 +356,15 @@ package), a tag-driven release workflow, Dependabot, and the daily **ether-watch
    downloads its catalogue from this repository's `catalogue-<INGEST_FORMAT>` release (`PREBUILT_REPO`,
    `sources/prebuilt.ts`), and the catalogue workflow reads the `software-library`, `rapatches-scan`,
    `romhacking-scan` and `minerva-pages` releases.
-8. **Left after the release:** the workflows' secrets are in, the first catalogue built on GitHub was published on
-   2026-12-27, and a clean install read its catalogue from the public release. Still to do: delete the local-catalogue
-   block of `hosted/scripts/install-test.sh` and `~/.ether-test/catalogue`, so test installs download the release itself.
+8. **After the release: done** (2026-12-28). The workflows' secrets are in, GitHub builds and publishes the catalogue, and
+   clean installs and the test instance download it from the public release.
 
 ## Later, after v1
 
 - **Finish moving CI and CD to GitHub** (owner, 2026-12-14). Every pull request is checked there since 1.0.1. Left:
   retire `scripts/local-ci.sh` and `scripts/build-catalogue-local.sh` (the catalogue built on the Mac, published with
-  `--publish`), and run `scripts/upstream-drift.sh` from a daily workflow (CONTRIBUTING.md, "Upstream drift").
+  `--publish`; no install reads its output unpublished since 2026-12-28), and run `scripts/upstream-drift.sh` from a
+  daily workflow (CONTRIBUTING.md, "Upstream drift").
 - **Consider RAWG as an optional enrichment integration** (noted 2026-12-08,
   [audit](audits/2026-12-08-ether-games-plugin.md); IGDB's card is in, ticket #18). It could fill art
   for games LaunchBox, libretro and IGDB miss, but matches by title, not checksum, so it would only

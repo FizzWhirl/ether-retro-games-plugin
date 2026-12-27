@@ -8,14 +8,6 @@
 #                      docs/status.md with it (a running install only takes a package whose
 #                      version is higher than its own)
 #   ETHER_URL          the test instance, default http://localhost:32620
-#
-#   **Until the repository is public**, the built catalogue's GitHub release cannot be downloaded by
-#   an install, so the test package reads a local copy instead: when ~/.ether-test/catalogue holds
-#   releases/download/catalogue-<format>/, this serves it on 127.0.0.1:8765 (starting the server if
-#   nothing answers there) and installs a package whose bundle and network list point at it. Refresh
-#   the copy with:
-#     gh release download catalogue-<format> -D ~/.ether-test/catalogue/releases/download/catalogue-<format> --clobber
-#   Delete this block, and the folder, when the repository goes public.
 #   ETHER_TOKEN_FILE   the owner token, plain or as JSON {"token": ...}; default
 #                      ~/.ether-test/<port>.token, one file per instance; or set ETHER_TOKEN itself.
 #                      A lost token: the ether-plugins skill, operations.md, "Owner credentials".
@@ -60,28 +52,6 @@ mkdir -p .tmp
 
 package="$(scripts/pack.sh .tmp/ether-romm-test.etherpkg)"
 
-catalogue="$HOME/.ether-test/catalogue"
-if [ -d "$catalogue/releases/download" ]; then
-  format="$(sed -nE 's/^export const INGEST_FORMAT = ([0-9]+);.*/\1/p' hosted/src/sources/ingest.ts)"
-  [ -f "$catalogue/releases/download/catalogue-$format/catalogue.json" ] ||
-    echo "warning: no local catalogue for import format $format; platforms will be built on the instance" >&2
-  if ! curl -s -m 3 -o /dev/null "http://127.0.0.1:8765/releases/download/catalogue-$format/catalogue.json"; then
-    nohup python3 -m http.server 8765 --bind 127.0.0.1 --directory "$catalogue" >>"$HOME/.ether-test/catalogue.log" 2>&1 </dev/null &
-    disown
-    for _ in 1 2 3 4 5 6 7 8 9 10; do curl -s -m 1 -o /dev/null http://127.0.0.1:8765/ && break; sleep 0.5; done
-  fi
-  stage="$(mktemp -d "${TMPDIR:-/tmp}/ether-romm-local.XXXXXX")"
-  (cd "$stage" && unzip -q "$root/$package")
-  entry="$(node -p 'require("./manifest.json").ether.runtime.entry')"
-  repo="$(sed -nE 's/^export const PREBUILT_REPO = "([^"]+)";/\1/p' hosted/src/sources/prebuilt.ts)"
-  grep -q "\"$repo\"" "$stage/$entry" || { echo "PREBUILT_REPO not found in the bundle; nothing installed" >&2; exit 1; }
-  sed -i '' "s#\"$repo\"#\"http://127.0.0.1:8765\"#" "$stage/$entry"
-  node -e 'const f=process.argv[1]; const m=require(f); m.ether.permissions.network.push("127.0.0.1:8765"); require("fs").writeFileSync(f, JSON.stringify(m, null, 2));' "$stage/manifest.json"
-  rm -f "$package"
-  (cd "$stage" && zip -X -q -D "$root/$package" $(cd "$stage" && find . -type f | sed 's|^\./||'))
-  rm -rf "$stage"
-  echo "packaged to read the built catalogue from the local copy (until the repository is public)"
-fi
 # Since Ether v0.4.0 a multipart install carries the preview's `reviewFingerprint`, or answers 409
 # `plugin_review_changed` (`handleInstall`, `internal/plugins/http.go`): preview the same bytes first,
 # as octet-stream from the same origin, the only binary body the console API admits (`csrfOK`).
