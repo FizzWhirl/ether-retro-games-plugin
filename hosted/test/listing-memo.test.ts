@@ -240,6 +240,7 @@ describe("a page of one platform", () => {
     await importGames(host, "gb", [game(1, "Alpha"), game(2, "Beta")]);
     await importGames(host, "nes", [game(11, "Gamma")]);
     await importGames(host, "snes", [game(21, "Delta")]);
+    for (const [slug, ids] of [["gb", [1, 2]], ["nes", [11]], ["snes", [21]]] as const) await publishIds(host, slug, ids);
     return host;
   }
 
@@ -386,6 +387,7 @@ describe("the game id list", () => {
     const host = new MemoryHost();
     const ids = [2_000_000_000, 9, 10, 100, 1_000_000, 99];
     await importGames(host, "gb", ids.map((id) => game(id, `Game ${id}`)));
+    await publishIds(host, "gb", ids);
     configure({ host });
     const response = await dispatch({ method: "GET", path: "/api/roms/identifiers" });
     assert.deepEqual(bodyOf(response), [9, 10, 99, 100, 1_000_000, 2_000_000_000]);

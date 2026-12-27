@@ -1,7 +1,7 @@
 {
   "id": "community.fizzwhirl.retro-games",
   "name": "Retro Games",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "minEther": "0.4.2",
   "description": "A catalogue of verified retro games for your handheld, with downloads from your chosen sources. Saves sync between your devices. Works with the Argosy and Grout apps.",
   "ether": {
@@ -407,7 +407,7 @@
           {
             "key": "collections",
             "title": "Add themed collections",
-            "body": "If Ether has a language model, it can pick shelves such as Great RPGs from your games. They show in Argosy.",
+            "body": "If Ether has a language model, it can pick shelves such as Great RPGs from your games. They show in Argosy. Without one, skip this step: everything else works the same.",
             "fields": [
               "aiCollections",
               "aiCollectionsEssentials",

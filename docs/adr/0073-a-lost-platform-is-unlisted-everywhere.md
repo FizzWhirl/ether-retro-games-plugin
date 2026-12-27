@@ -87,3 +87,22 @@ only what was leaving. It read as a platform that published nothing, so `/api/ro
 delete all of it until it was written again (14 minutes for Amiga, live). `isLost` now answers for it too, and the
 table above holds until that publish ends. Listing its whole index instead was tried and dropped: a game a Rule hides
 showed, since Ether cannot be asked about a game it no longer holds.
+
+## Amendment, 2026-12-27: a platform not yet published
+
+A platform imported and never published was listed from its whole index. On a clean install of 1.0.0 that put 329,474
+games on 45 platforms half an hour into the build, 91,742 of them for the Commodore 64, where the settings leave
+about 13,000: a device that synced then got every hack, demo and cracked copy, and lost them at a later sync.
+`isLost` now answers for it, and the table above holds until its first publish ends. So a platform reaches a device
+only with the games it will keep.
+
+- The delete list answers 503 during a first build, and while a platform added by a later version waits for its first
+  publish. Leaving such a platform out of the list instead would tell a device to delete it when only the record is
+  missing, which was seen live. Argosy and Grout both skip their clean-up on a failed list.
+- A record that cannot be *read* is not a missing one: that platform is still listed whole.
+- A lookup by checksum answers no game of such a platform, and a series names none.
+- **A Build finishes a platform's first publish before it imports the next** (`firstPublishDue`, `routes/jobs.ts`), where
+  it published for 60 s and left the rest to maintenance (ADR-0027). On that install PlayStation, imported fifth, was
+  finished 33 minutes in, and with four platforms chosen the Build ended with PlayStation on no device. A publish Ether
+  refuses is still left to maintenance, and the Build's last line then says which platforms are still being added.
+- The Game catalogue page and the job's progress count a platform as ready once it is published.

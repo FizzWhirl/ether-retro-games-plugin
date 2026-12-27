@@ -55,7 +55,8 @@ answers **503** for it; `/api/roms` leaves it out of both `total` and `items`, a
 when filtered to it; `/api/roms/{id}` and the content routes answer **503** for its games rather
 than 404; and `/api/roms/identifiers` answers **503** while any platform is lost (or any platform's
 ids cannot be stated), so no client is handed a delete list without them. The 503 body is `{"detail", "platforms", "retry_after_seconds"}`;
-Ether does not relay a plugin's `Retry-After` header.
+Ether does not relay a plugin's `Retry-After` header. **A platform imported and not yet published once answers the
+same way**, so a first build never lists the copies the settings and 1G1R leave out.
 
 ## Ids
 

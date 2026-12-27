@@ -6,7 +6,8 @@ import { describe, it } from "node:test";
 import type { Game } from "../src/catalogue.ts";
 import type { AiAnswer, AiRequest } from "../src/host.ts";
 import { AI_COLLECTION_REFRESH_MS, nextAiCollection, readAiCollections, themesFor } from "../src/intake/ai-collections.ts";
-import { AI_WAIT_KEY } from "../src/intake/ai.ts";
+import { AI_WAIT_KEY, aiBudget, aiCallsToday, countedHost } from "../src/intake/ai.ts";
+import { askForGames } from "../src/romm/ai-search.ts";
 import { DEFAULT_AI_COLLECTIONS, MAIN_ESSENTIAL_PLATFORMS } from "../src/settings.ts";
 import { PINNED_PLATFORMS } from "../src/sources/pinned.ts";
 
@@ -247,5 +248,50 @@ describe("the owner's own AI collections", () => {
   it("have every main platform in the catalogue", () => {
     const pinned = new Set(PINNED_PLATFORMS.filter((platform) => platform.url !== null).map((platform) => platform.slug));
     assert.deepEqual(MAIN_ESSENTIAL_PLATFORMS.filter((slug) => !pinned.has(slug)), []);
+  });
+});
+
+describe("an Ether with no language model", () => {
+  /** What Ether's bridge throws for `ErrNotConfigured` (`internal/plugins/hosted.go`): no model, or it is off. */
+  function hostWithoutModel(asked: { count: number }): MemoryHost {
+    const host = new MemoryHost();
+    (host as unknown as { ai: unknown }).ai = {
+      complete: async () => {
+        asked.count += 1;
+        throw Object.assign(new Error("language model is not configured"), { code: "not_configured" });
+      },
+    };
+    return host;
+  }
+
+  it("reports nothing, counts nothing against the day, and looks again every quarter hour", async () => {
+    const asked = { count: 0 };
+    const host = hostWithoutModel(asked);
+    const catalogue = new InMemoryCatalogue(LIBRARY);
+    const quarter = 15 * 60_000;
+    const start = Date.UTC(2026, 11, 27, 1);
+    for (let turn = 0; turn < 60; turn += 1) {
+      const now = () => start + turn * quarter;
+      assert.equal(await aiBudget(host, 50, now()), "open", `turn ${turn}: never backed off or used up`);
+      assert.equal(await nextAiCollection(countedHost(host, now), catalogue, now), null, "nothing for the job to say");
+      assert.equal(await aiBudget(host, 50, now()), "closed", "and not asked again until then");
+    }
+    assert.equal(asked.count, 60);
+    assert.equal(await aiCallsToday(host, start), 0);
+    assert.deepEqual(await readAiCollections(host), {});
+  });
+
+  it("fills the shelves on the first look after a model is added", async () => {
+    const asked = { count: 0 };
+    const host = hostWithoutModel(asked);
+    const catalogue = new InMemoryCatalogue(LIBRARY);
+    await nextAiCollection(host, catalogue, () => 0);
+    (host as unknown as { ai: unknown }).ai = { complete: async () => ({ text: JSON.stringify(COOP) }) };
+    assert.equal((await nextAiCollection(host, catalogue, () => 15 * 60_000))?.called, `collection ${COOP_KEY}`);
+  });
+
+  it("answers a search that asks a question as an ordinary search", async () => {
+    const host = hostWithoutModel({ count: 0 });
+    assert.equal(await askForGames(host, new InMemoryCatalogue(LIBRARY), "games like contra", undefined), null);
   });
 });

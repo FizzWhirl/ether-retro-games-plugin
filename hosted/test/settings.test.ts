@@ -296,7 +296,11 @@ describe("the console Test button", () => {
     without.settings.get = () => ({ platformsLeftOut: ["ps3", "tic-80"] });
     assert.deepEqual((await pressed(without)).details[0], "Sources on: archive_org, rroms, minerva.", "not the sources of platforms left out");
     assert.equal((await pressed(await standing("failed"))).message, "Working, but Game Boy could not be imported. The Game catalogue page says why.");
-    assert.equal((await pressed(await standing("ingested"))).message, "Working. 0 games on 1 platform.");
+    const adding = await standing("ingested");
+    assert.equal((await pressed(adding)).message, "Working. 0 games on 0 of 1 platform so far.", "imported, and on no device until it is published");
+    await adding.kv.put("idx:v1:meta", JSON.stringify({ platforms: { gb: { games: 1 } } }));
+    await adding.kv.put("publish:v1:gb", JSON.stringify({ ids: ["game.gb.1"], games: 1, at: "" }));
+    assert.equal((await pressed(adding)).message, "Working. 1 game on 1 platform.");
   });
 
   it("does no network work, because this route has no promoted deadline", async () => {

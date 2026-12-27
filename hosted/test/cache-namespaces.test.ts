@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, describe, it } from "node:test";
 
+import { KIND_KEY } from "../src/library.ts";
 import { CatalogueUnavailable } from "../src/catalogue.ts";
 import { IndexCatalogue } from "../src/index-catalogue.ts";
 import {
@@ -363,7 +364,7 @@ describe("a lost index, as the RomM API answers it", () => {
     configure({ host, catalogue: new IndexCatalogue(new IndexStore(host.kv, host), async () => null) });
     const response = await dispatch({ method: "GET", path: "/api/roms/identifiers" });
     assert.equal(response.status, 503, "a client that cannot read the delete list deletes nothing");
-    assert.deepEqual((bodyOf(response) as { platforms: string[] }).platforms, ["gb"]);
+    assert.deepEqual((bodyOf(response) as { platforms: string[] }).platforms, ["gb", "nes"], "nor any other never published");
   });
 
   it("answers 503 for the delete list while a published platform is lost, not ids it cannot page", async () => {
@@ -374,7 +375,7 @@ describe("a lost index, as the RomM API answers it", () => {
     loseGb();
     await store.probe("gb");
     host.kv.delete(TAKEN_KEY);
-    const published = async (slug: string) => (slug === "gb" ? { ids: ["game.gb.100", "game.gb.101"], at: "" } : null);
+    const published = async (slug: string) => ({ ids: slug === "gb" ? ["game.gb.100", "game.gb.101"] : ["game.nes.200"], at: "" });
     configure({ host, catalogue: new IndexCatalogue(new IndexStore(host.kv, host), published) });
     const response = await dispatch({ method: "GET", path: "/api/roms/identifiers" });
     assert.equal(response.status, 503);
@@ -469,10 +470,15 @@ describe("a platform whose games cannot be read, across the three routes", () =>
     assert.deepEqual((identifiers.body as { platforms: string[] }).platforms, ["gb"]);
   });
 
-  it("names a platform's games before its first publish, though Ether holds none of them for its Rules, and only an account downloads one", async () => {
-    const answer = async (firstId: number, lost: boolean) => {
+  it("names no list before a platform's first publish, and then without a game only an account downloads", async () => {
+    const answer = async (firstId: number, published: boolean, lost: boolean) => {
       const host = new MemoryHost();
       await writePlatform(new IndexStore(host.kv, host), "gb", gamesOf("gb", 3, firstId), { accountOnly: [firstId + 1] });
+      const ids = [0, 1, 2].map((at) => `game.gb.${firstId + at}`);
+      if (published) {
+        await host.kinds.upsert(KIND_KEY, ids.map((id) => ({ id, level: "game", playable: true, title: id, fields: {} })));
+        await host.kv.put("publish:v1:gb", JSON.stringify({ ids, at: "" }));
+      }
       if (lost) {
         host.evict();
         await host.kv.delete("idx:v1:taken");
@@ -480,9 +486,10 @@ describe("a platform whose games cannot be read, across the three routes", () =>
       configure({ host });
       return await dispatch({ method: "GET", path: "/api/roms/identifiers", headers: { "X-Ether-Viewer": "1" } });
     };
-    assert.deepEqual(bodyOf(await answer(100, false)), [100, 102]);
+    assert.deepEqual(bodyOf(await answer(100, true, false)), [100, 102]);
     // Its index gone, the answer is no list at all: an empty one tells a client to delete everything.
-    assert.equal((await answer(500, true)).status, 503);
+    assert.equal((await answer(500, false, true)).status, 503);
+    assert.equal((await answer(900, false, false)).status, 503);
   });
 
   it("agrees again, gb included, once the platform is imported again", async () => {

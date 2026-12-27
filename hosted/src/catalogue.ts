@@ -117,8 +117,8 @@ export interface Catalogue {
    * Optional because the fixture catalogue has no notion of publishing — the adapter then
    * reads the published records itself. A catalogue that *is* the published view answers
    * from the same place `page` does, so the two can never disagree: a platform that never
-   * published must contribute its whole index to both, or a client is told to delete a
-   * platform it was just shown.
+   * published throws {@link CatalogueUnavailable}, or a client is told to delete a platform
+   * it may hold.
    */
   externalIds?(platformSlug: string): Promise<string[]>;
   /** The external ids this viewer is shown of a platform, or null when that is not known and any may be. Optional as {@link externalIds} is. */

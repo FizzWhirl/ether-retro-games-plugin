@@ -6,6 +6,18 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-27
+
+### Fixed
+
+- **A platform appears on your devices once its games are filtered.** During the first build a new platform briefly listed every hack, demo and cracked copy, and a device that synced then saw them disappear later.
+- The Game catalogue page and the build's progress count a platform as ready when its games are on your devices, not when its list has been read.
+
+### Changed
+
+- The first build finishes one platform before it starts the next, so popular systems appear sooner.
+- **Without a language model in Ether, themed collections stay out of the way.** The plugin no longer counts or logs failed requests, and fills the collections within about 15 minutes of a model being added.
+
 ## [1.0.0] - 2026-12-27
 
 The first release: Ether answers as a RomM server, so Grout and Argosy can browse a game library, download games and sync saves.

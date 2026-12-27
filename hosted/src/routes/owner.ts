@@ -106,13 +106,15 @@ async function catalogueStanding(ctx: Context, settings: SettingsDocument, now: 
   // The denominator is what the owner keeps and a clean install can build, not the pinned table: the
   // platforms without a list of their own would be a target nobody can hit.
   const kept = ingestable(leftOutPlatforms(settings)).map((source) => source.slug);
-  const imported = kept.filter((slug) => ingest.platforms[slug]?.state === "ingested");
   const failed = kept.filter((slug) => ingest.platforms[slug]?.state === "failed");
+  const { games, listed } = await tools.publisher.status();
+  const read = kept.filter((slug) => ingest.platforms[slug]?.state === "ingested");
+  // Imported and on the devices: one still being written to Ether is on none of them yet (`IndexCatalogue.isLost`).
+  const imported = read.filter((slug) => listed[slug] !== undefined);
   const running = (await activeRun(ctx.host.kv, now)) !== null;
   // **Nothing is built until the owner presses Build** (owner, 2026-12-14): they choose the platforms and
   // what else to list first. After that the schedule keeps the catalogue up to date unasked.
-  const fresh = imported.length === 0 && failed.length === 0 && !(await buildStarted(ctx.host.kv));
-  const { games, listed } = await tools.publisher.status();
+  const fresh = read.length === 0 && failed.length === 0 && !(await buildStarted(ctx.host.kv));
   const phase = fresh ? "new" : failed.length > 0 ? "failed" : imported.length < kept.length ? "building" : running ? "updating" : "ready";
   return {
     phase,

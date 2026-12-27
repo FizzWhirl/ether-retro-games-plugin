@@ -15,6 +15,7 @@
 
 import type { Catalogue, Game, Page } from "../catalogue.ts";
 import type { AiAnswer, Host } from "../host.ts";
+import { noModel } from "../intake/ai.ts";
 import { better, rankOf, readableRegions, selectionFingerprint, selectionFrom, suitsSelection, type OneGameOneRom } from "../intake/one-game-one-rom.ts";
 import { oneGameOneRomSettings, readSettings } from "../settings.ts";
 import { searchWords, withoutExtension } from "../sources/titles.ts";
@@ -229,6 +230,11 @@ export async function askForGames(
       ...(search ? { searchQuery: query } : {}),
     });
   } catch (caught) {
+    // No model in Ether is a choice, not a fault: a search is searched as typed, and a list's caller waits.
+    if (noModel(caught)) {
+      if (search) return null;
+      throw caught;
+    }
     console.log(`[ai] ${search ? "search" : "list"} ${JSON.stringify(query.slice(0, 80))}: ${caught instanceof Error ? caught.message.slice(0, 120) : String(caught)} after ${Date.now() - started} ms`);
     return null;
   }

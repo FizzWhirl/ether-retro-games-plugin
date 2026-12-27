@@ -334,6 +334,28 @@ describe("a Build's set indexes (ADR-0023)", () => {
     assert.match(reply.progress ?? "", new RegExp(`Finding copies for ${escaped(FIRST.slug)}\\.$`));
   });
 
+  it("waits for a first publish maintenance holds, and indexes that platform only after", async () => {
+    // A new index changes what 1G1R keeps, so the publish it met part-way began again (PlayStation, live).
+    const host = servingHost(1);
+    configure({ host });
+    const upsert = host.kinds.upsert.bind(host.kinds);
+    host.kinds.upsert = () => {
+      throw new Error("the item store is busy");
+    };
+    const first = await job("/ether/job/build-catalogue");
+    host.kinds.upsert = upsert;
+    const token = { ...first.continuation, done: ALL.map((target) => target.slug) };
+    const held = await claimPlatform(host.kv, FIRST.slug, "maintain");
+    const waiting = await job("/ether/job/build-catalogue", { continuation: token });
+    assert.match(waiting.progress ?? "", new RegExp(`Adding the games of ${escaped(FIRST.slug)}\\.$`));
+    assert.ok((waiting.continueInMs ?? 0) > 0);
+    await held!.release();
+    const added = await job("/ether/job/build-catalogue", { continuation: waiting.continuation });
+    assert.match(added.progress ?? "", new RegExp(`Adding the games of ${escaped(FIRST.slug)}\\.$`));
+    const indexing = await job("/ether/job/build-catalogue", { continuation: added.continuation });
+    assert.match(indexing.progress ?? "", new RegExp(`Finding copies for ${escaped(FIRST.slug)}\\.$`));
+  });
+
   it("are built once every platform is imported, in the same order, and before it is done", async () => {
     const host = servingHost(2);
     configure({ host });

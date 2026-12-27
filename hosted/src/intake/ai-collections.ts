@@ -19,7 +19,7 @@ import { selectionFingerprint, selectionFrom } from "./one-game-one-rom.ts";
 import { MAIN_ESSENTIAL_PLATFORMS, aiCollectionSettings, oneGameOneRomSettings, readSettings, type AiEssentialsMode } from "../settings.ts";
 import { crc32 } from "../sources/crc32.ts";
 import { utf8Encode } from "../sources/bytes.ts";
-import { AI_WAIT_KEY, aiAnswered, aiBackOff } from "./ai.ts";
+import { AI_WAIT_KEY, aiAbsent, aiAnswered, aiBackOff, noModel } from "./ai.ts";
 
 /** How long one list's model call may take at most: a job may give the model more than a search does. */
 export const AI_COLLECTION_MS = 18_000;
@@ -139,7 +139,7 @@ export async function listsToFill(host: Host, catalogue: Catalogue): Promise<boo
 /**
  * Ask the model for the next theme to fill (it has no list, or one made for another 1G1R choice or way
  * of matching), or with `refresh` one whose list is old. Returns what was asked, with `more` when it
- * answered and others are still to fill; null when nothing is due (or the model is waited on after an
+ * answered and others are still to fill; null when nothing is due, Ether has no language model (or the model is waited on after an
  * unusable answer, `AI_WAIT_KEY`).
  */
 export async function nextAiCollection(
@@ -159,7 +159,14 @@ export async function nextAiCollection(
   if (waiting.every((theme) => unanswered.includes(theme.key))) unanswered = [];
   const due = waiting.find((theme) => !unanswered.includes(theme.key));
   if (due === undefined) return null;
-  const games = await askForGames(host, catalogue, due.ask, due.scope, { timeoutMs: Math.min(AI_COLLECTION_MS, timeoutMs), games: AI_COLLECTION_GAMES, search: false, tailored: true });
+  let games: Awaited<ReturnType<typeof askForGames>>;
+  try {
+    games = await askForGames(host, catalogue, due.ask, due.scope, { timeoutMs: Math.min(AI_COLLECTION_MS, timeoutMs), games: AI_COLLECTION_GAMES, search: false, tailored: true });
+  } catch (caught) {
+    if (!noModel(caught)) throw caught;
+    await aiAbsent(host, now());
+    return null;
+  }
   if (games === null) {
     // No answer (a timeout, an outage, a spent balance): wait, longer each time it happens again.
     const wait = await aiBackOff(host, now());

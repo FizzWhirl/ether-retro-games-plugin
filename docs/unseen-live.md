@@ -4,6 +4,11 @@
 measurements: search it for the feature or platform you are working on rather than reading it through.
 Move an entry to status.md's "Working" list once it has been seen on a device, and delete it here.*
 
+- **A platform reaches a device once it is published, and Ether needs no language model** (1.0.1, 2026-12-27,
+  [ADR-0073](adr/0073-a-lost-platform-is-unlisted-everywhere.md)). Seen on two installs with Ether v0.4.2 and no model. The clean
+  install of 1.0.0, updated part-way through its build, went from 339,614 games on 82 platforms to 156,313 on the 76
+  published; a clean 1.0.1 listed each platform first with its final count, and `/api/roms/identifiers` answered 503 meanwhile.
+  Not yet seen: a handheld syncing during a first build.
 - **Checked on 0.60.254 with Ether v0.4.2 (`651eb9587`, the pin), 2026-12-27**, on the test instance itself: answering
   6 s after the start, its database update finished a minute later, settings and all 91,337 games kept, no error in
   Ether's log. 13 of 14 random games of eight platforms downloaded at their listed size, two PlayStation, a Saturn
