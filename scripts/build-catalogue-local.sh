@@ -5,9 +5,8 @@
 #   scripts/build-catalogue-local.sh [--publish] [--no-igdb] [--scan-minutes N] [--page-minutes N]
 #                                    [--ignore-drift] [--accept-drop <slug>[:<field>]]... [slug...]
 #
-# Builds the commit checked out here, from a clean worktree of it, into the test instance's local copy
-# (~/.ether-test/catalogue/releases/download/<tag>/, which install-test.sh packages the plugin to read),
-# so the test instance adopts it at its next maintenance slice. The release's current files are the
+# Builds the commit checked out here, from a clean worktree of it, into
+# ~/.ether-test/catalogue/releases/download/<tag>/, which no install reads. The release's current files are the
 # PREVIOUS build: a platform whose source fails today keeps them, and named platforms rebuild alone.
 # The Software Library scans are kept in ~/.ether-test/catalogue/library-scan, started from the
 # `software-library` release, and read further for --scan-minutes (default 35, as CI; 0 reads nothing
@@ -191,11 +190,11 @@ fi
 # which may have put a platform back.
 node --max-old-space-size=6144 scripts/catalogue-former-ids.ts "$baseline" "$work/out"
 
-# Into the local copy whole, so the test instance never reads half of one build.
+# Moved into place whole, so a stopped build never leaves half of one there.
 rm -rf "$dest.new" && "$release" pack "$work/out" "$dest.new"
 rm -rf "$dest.old"; [ ! -d "$dest" ] || mv "$dest" "$dest.old"
 mv "$dest.new" "$dest" && rm -rf "$dest.old"
-echo "the test instance's copy is $dest"
+echo "built in $dest"
 
 if $publish; then
   cd "$work/out"

@@ -129,7 +129,7 @@ scheduled workflow. It needs no secret beyond `gh`'s own sign-in, so it can move
 commit checked out:
 
 ```bash
-scripts/build-catalogue-local.sh                 # every platform, into the test instance's copy
+scripts/build-catalogue-local.sh                 # every platform, without publishing
 scripts/build-catalogue-local.sh gba nes         # only these; the rest kept from the release
 scripts/build-catalogue-local.sh --publish       # then replace the GitHub release's files, as CI does
 scripts/build-catalogue-local.sh --publish --accept-drop ps3:NoPayStation   # a drop that was meant
@@ -177,9 +177,8 @@ files with the last build's, and with the source's own dump. If the source now n
 teach the import to read both and the next build passes by itself. If the source corrected itself, accept
 the drop. It is compared again at every build, so one the source puts right needs nothing.
 
-It writes to `~/.ether-test/catalogue/releases/download/catalogue-<format>/`, the local copy the test
-package reads (`install-test.sh`), so the test instance adopts the build at its next maintenance slice:
-test a build there before `--publish` puts it in front of every install. `--publish` builds only a
+It writes to `~/.ether-test/catalogue/releases/download/catalogue-<format>/`. No install reads it there: `--publish` puts
+it in front of every install. `--publish` builds only a
 commit on main. IGDB's fields need the project's Twitch app in `~/.ether-test/keys/igdb.env` (mode
 600: `export IGDB_CLIENT_ID=…` and `export IGDB_CLIENT_SECRET=…`); without it the build stops unless
 `--no-igdb` is given, which `--publish` refuses. Achievement counts need a RetroAchievements web

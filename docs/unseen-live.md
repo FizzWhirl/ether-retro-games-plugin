@@ -124,8 +124,6 @@ Move an entry to status.md's "Working" list once it has been seen on a device, a
   page moving by itself after Build is pressed; the fourth number column while games need an account or a debrid, and
   Minerva's own games moving to it once the debrid is off and the platforms are counted again; the search box and a
   phone's width; the jobs' names.
-- **The built catalogue's files zipped** (2026-12-25, 0.60.224, ADR-0076's amendment). Installs from the local copy have
-  read them; none has read them from GitHub, which needs the repository public.
 - **Waits after a failed source** (2026-12-24, 0.60.223). Extras and clone lists wait six hours after a failed step
   instead of being asked again in every slice. Tests only: no source has been down since.
 - **DOS from Minerva's folders** (2026-12-24, `gamesFolder`). r-Roms' one DOS set lists no file on its first page, only
