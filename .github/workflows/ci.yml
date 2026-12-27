@@ -1,8 +1,7 @@
 name: ci
 
-# One job on a pull request, because Actions bills every job by the minute rounded up and the four
-# separate jobs this used to run cost more in set-up than in checking (owner, 2026-12-14: 1,690
-# job-minutes in two weeks). Node 24 runs the gate again after a merge, not on every push.
+# One job on a pull request: the four separate jobs this used to run spent more on set-up than on
+# checking. Node 24 runs the gate again after a merge, not on every push.
 
 on:
   push:
@@ -19,16 +18,7 @@ concurrency:
 
 jobs:
   gate:
-    # Skipped on a pull request the Owner opened: scripts/local-ci.sh runs this on their machine and
-    # reports a `gate` status, which main's branch protection requires (owner, 2026-12-14: no Actions
-    # minutes on their own pull requests). Dependabot's pull requests too: Actions cannot
-    # start jobs on this account, and local-ci.sh runs the same checks (owner, 2026-12-19). Pushes and
-    # dispatches still run here.
-    if: github.event_name != 'pull_request' || (github.event.pull_request.user.login != github.repository_owner && github.event.pull_request.user.login != 'dependabot[bot]')
-    # GitHub counts a skipped job as a passing check, so a skipped `gate` would satisfy main's
-    # protection without local-ci.sh having run. Skipped, it carries another name, and only the status
-    # local-ci.sh reports is `gate`.
-    name: ${{ (github.event_name == 'pull_request' && (github.event.pull_request.user.login == github.repository_owner || github.event.pull_request.user.login == 'dependabot[bot]')) && 'gate (on the Owner''s machine)' || 'gate' }}
+    # main's branch protection requires this job by name.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

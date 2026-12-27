@@ -27,8 +27,7 @@ uncommitted work with it. Make changes in a git worktree of your own, then `npm 
   bug or a stored-format change, check as much as it needs.
 - The pre-commit hook runs the gate too, once `git config core.hooksPath .githooks` is set. Keep the
   path relative: an absolute one stops working, without a word, when the checkout moves.
-- Before pushing the owner's own branch, `scripts/local-ci.sh <branch>`, then `--report` after: GitHub
-  skips those pull requests to save Actions minutes, and main requires the `gate` status it posts.
+- GitHub runs the checks on every pull request, and main requires its `gate`; merge once it passes.
 
 Before changing a listing or a download, read `docs/client-landscape.md`: Argosy and Grout want
 opposite shapes. `CODING_STANDARDS.md` is for review.

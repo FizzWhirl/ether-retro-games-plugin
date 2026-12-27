@@ -362,13 +362,9 @@ package), a tag-driven release workflow, Dependabot, and the daily **ether-watch
 
 ## Later, after v1
 
-- **Move CI and CD back to GitHub** (owner, 2026-12-14).
-  Before the release, the Owner's own pull requests skip ci.yml and compat.yml and are checked on their Mac
-  (`scripts/local-ci.sh`, which reports main's required `gate` status) to save Actions minutes. Public,
-  Actions is free: remove the Owner skips and the skipped-job name in ci.yml and compat.yml, require
-  `gate` from GitHub Actions again, and retire `scripts/local-ci.sh` and
-  `scripts/build-catalogue-local.sh` (the catalogue built on the Mac, published with `--publish`).
-  Run `scripts/upstream-drift.sh` from a daily workflow then, too (CONTRIBUTING.md, "Upstream drift").
+- **Finish moving CI and CD to GitHub** (owner, 2026-12-14). Every pull request is checked there since 1.0.1. Left:
+  retire `scripts/local-ci.sh` and `scripts/build-catalogue-local.sh` (the catalogue built on the Mac, published with
+  `--publish`), and run `scripts/upstream-drift.sh` from a daily workflow (CONTRIBUTING.md, "Upstream drift").
 - **Consider RAWG as an optional enrichment integration** (noted 2026-12-08,
   [audit](audits/2026-12-08-ether-games-plugin.md); IGDB's card is in, ticket #18). It could fill art
   for games LaunchBox, libretro and IGDB miss, but matches by title, not checksum, so it would only

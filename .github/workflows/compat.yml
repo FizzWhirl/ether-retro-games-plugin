@@ -37,11 +37,6 @@ concurrency:
 
 jobs:
   refs:
-    # Skipped on a pull request the Owner opened, and every job after it with it: scripts/local-ci.sh
-    # drives the clients on their machine (owner, 2026-12-14), and Dependabot's
-    # pull requests (owner, 2026-12-19). Pushes to main, the
-    # daily run and dispatches still run here.
-    if: github.event_name != 'pull_request' || (github.event.pull_request.user.login != github.repository_owner && github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-latest
     outputs:
       grout: ${{ steps.refs.outputs.grout }}
