@@ -104,13 +104,22 @@ node hosted/scripts/upstream-drift.ts --only minerva         # one part: minerva
 
 `upstream-drift.yml` runs the r-Roms part every day. A page that cannot be read fails the run and is no
 difference. What differs must still differ ten minutes later; then one
-issue, "Upstream drift: r-Roms changed", says so and is kept current, and the next clean run closes it. The first time a difference is seen, Claude
+issue a source, "Upstream drift: r-Roms changed", says so and is kept current, and the next clean run closes it. The first time a difference is seen, Claude
 Code looks into it and opens a pull request, or comments on the issue
 ([ADR-0123](docs/adr/0123-claude-code-looks-at-drift-once.md)). To have it look again:
 `gh workflow run upstream-drift.yml -f look=true`.
 
-**The Minerva part is run by hand, from a home connection**: Minerva answers GitHub's machines 403 (seen
-2026-12-27). Run it before a release, and when plays from Minerva fail.
+**The Minerva part runs on a home connection**: Minerva answers GitHub's machines 403 (seen 2026-12-27).
+A daily job there runs `--only minerva` and starts the same workflow with what it printed, which then
+opens the issue, has Claude Code look, or fails when Minerva could not be read:
+
+```bash
+node hosted/scripts/upstream-drift.ts --only minerva > report.md
+gh workflow run upstream-drift.yml -f minerva_report="$(cat report.md)"
+```
+
+Claude Code fetches nothing from Minerva. For a page that differs the report lists its tags, without its
+text, which is enough to mend a parser; the next daily report shows whether the fix holds.
 
 The report names each field that differs, what the saved
 page says and what the live one says. When the live page is right and the plugin must change, fix the

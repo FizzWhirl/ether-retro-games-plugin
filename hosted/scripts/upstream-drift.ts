@@ -4,8 +4,9 @@
 //   node hosted/scripts/upstream-drift.ts [--only minerva,rroms,releases]
 //
 // Prints a Markdown report and exits 1 when anything differs, 0 when nothing does, and 2 when
-// nothing does but some r-Roms page could not be read, so its sets were not counted. Its first line is
-// the report's title. `upstream-drift.yml` runs it daily for r-Roms.
+// nothing does but some page could not be read. Its first line is the report's title, which
+// `upstream-drift.yml` goes by. That runs it daily for r-Roms, and is sent a daily Minerva report from a
+// home connection.
 //
 // - **Minerva.** Fixed pages, read with the plugin's own parsers (`providers/minerva.ts`,
 //   `sources/minerva-page.ts`): a No-Intro and a Redump listing, an `Internet Archive/` mirror, a file
@@ -260,6 +261,30 @@ export function romJsonShape(json: string, page: string): Shape {
   };
 }
 
+/**
+ * How a page is marked up, without what it says: each distinct tag with its attributes, in order of
+ * first use, and how often it occurs. Only classes, ids and the start of a link are kept as values, and
+ * of the `rom-data` JSON only its fields. A parser can be mended from it without fetching the page.
+ */
+export function outline(html: string): string[] {
+  const seen = new Map<string, number>();
+  for (const match of html.matchAll(/<([a-z][a-z0-9]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
+    const attributes = [...match[2]!.matchAll(/([a-z][a-z-]*)(?:=(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/gi)].map((attribute) => {
+      const name = attribute[1]!.toLowerCase();
+      const value = attribute[2] ?? attribute[3] ?? attribute[4] ?? "";
+      if (["class", "id", "type", "draggable"].includes(name)) return `${name}="${value}"`;
+      if (name === "href") return `href="${/^(?:magnet:|\/[a-z]*(?:\/|\?[a-z]+=)?|https?:)/i.exec(value)?.[0] ?? ""}…"`;
+      return value === "" ? name : `${name}="…"`;
+    });
+    const tag = `<${[match[1]!.toLowerCase(), ...attributes].join(" ")}>`;
+    seen.set(tag, (seen.get(tag) ?? 0) + 1);
+  }
+  const lines = [...seen].slice(0, 80).map(([tag, count]) => `${count} x ${tag}`.slice(0, 300));
+  const data = romData(html);
+  if (data !== null) lines.push(`rom-data: ${fieldTypes(data, Object.keys(data))}`);
+  return lines;
+}
+
 function fixture(name: string): string {
   return readFileSync(new URL(name, FIXTURES), "utf8");
 }
@@ -315,6 +340,10 @@ interface Check {
   name: string;
   expected: Shape;
   live: Shape;
+  /** Why the live side could not be read, which says nothing about whether it changed. */
+  unread?: string;
+  /** The live page's markup (`outline`), reported when it differs. */
+  tags?: string[];
 }
 
 /** Fields whose values differ, or that one side lacks. */
@@ -337,17 +366,18 @@ export function driftMark(checks: ReadonlyArray<Pick<Check, "section" | "name" |
 async function minerva(): Promise<Check[]> {
   const checks: Check[] = [];
   const section = "Minerva";
-  const failed = (name: string, expected: Shape, error: unknown): Check => ({
-    section,
-    name,
-    expected,
-    live: { fetch: error instanceof Error ? error.message : String(error) },
-  });
+  const failed = (name: string, expected: Shape, error: unknown): Check => {
+    const message = error instanceof Error ? error.message : String(error);
+    return / answered 404$/.test(message)
+      ? { section, name, expected: { page: "there" }, live: { page: "gone" } }
+      : { section, name, expected, live: expected, unread: message };
+  };
 
   for (const listing of LISTINGS) {
     const expected = listingShape(fixture(listing.fixture));
     try {
-      checks.push({ section, name: listing.name, expected, live: listingShape(await text(listingUrl(DEFAULT_BASE, listing.path))) });
+      const page = await text(listingUrl(DEFAULT_BASE, listing.path));
+      checks.push({ section, name: listing.name, expected, live: listingShape(page), tags: outline(page) });
     } catch (error) {
       checks.push(failed(listing.name, expected, error));
     }
@@ -383,7 +413,7 @@ async function minerva(): Promise<Check[]> {
   let page: string | null = null;
   try {
     page = await text(`${ORIGIN}/rom?id=${ROM_ID}`);
-    checks.push({ section, name: "file page", expected: romPageShape(pageFixture), live: romPageShape(page) });
+    checks.push({ section, name: "file page", expected: romPageShape(pageFixture), live: romPageShape(page), tags: outline(page) });
   } catch (error) {
     checks.push(failed("file page", romPageShape(pageFixture), error));
   }
@@ -401,7 +431,7 @@ async function minerva(): Promise<Check[]> {
   try {
     const named = page === null ? null : romPageTorrent(page);
     const digests = page === null ? null : romPageDigests(page);
-    if (named === null || digests === null) throw new Error("the file page names no torrent");
+    if (named === null || digests === null) throw new Error(page === null ? "its file page was not read" : "the file page names no torrent");
     const response = await get(torrentAssetUrl(ORIGIN, named.torrent));
     if (!response.ok) throw new Error(`the torrent answered ${response.status}`);
     const files = torrentFiles(new Uint8Array(await response.arrayBuffer()));
@@ -443,7 +473,7 @@ async function rromsPage(page: string): Promise<{ source: string } | { missing: 
   }
 }
 
-async function rroms(): Promise<{ checks: Check[]; counts: Record<string, number>; unread: string[] }> {
+async function rroms(): Promise<{ checks: Check[]; counts: Record<string, number> }> {
   const section = "r-Roms";
   const keys = platformKeys();
   const seen = new Set<string>();
@@ -465,7 +495,7 @@ async function rroms(): Promise<{ checks: Check[]; counts: Record<string, number
   const expected: Shape = { pages: "all there" };
   const live: Shape = { pages: gone.length === 0 ? "all there" : `gone: ${gone.join(", ")}` };
   // Counts without some pages say nothing about the megathread.
-  if (unread.length > 0) return { checks: [{ section, name: "megathread", expected, live }], counts: {}, unread };
+  if (unread.length > 0) return { checks: [{ section, name: "megathread", expected, live, unread: `no set was counted without ${unread.join(", ")}` }], counts: {} };
   for (const [kind, measured] of Object.entries(RROMS_MEASURED)) {
     expected[kind] = `at least ${Math.ceil(measured * 0.8)}`;
     live[kind] = (counts[kind] ?? 0) >= Math.ceil(measured * 0.8) && (counts[kind] ?? 0) > 0 ? expected[kind]! : `${counts[kind] ?? 0}`;
@@ -475,7 +505,7 @@ async function rroms(): Promise<{ checks: Check[]; counts: Record<string, number
     expected[`links ${listing.path}`] = "yes";
     live[`links ${listing.path}`] = minervaIds.includes(listing.path) ? "yes" : "no";
   }
-  return { checks: [{ section, name: "megathread", expected, live }], counts, unread };
+  return { checks: [{ section, name: "megathread", expected, live }], counts };
 }
 
 interface Release {
@@ -502,7 +532,7 @@ async function releases(): Promise<{ checks: Check[]; found: Release[] }> {
       if (release.tag_name === pin) continue;
       found.push({ name: upstream.name, repo: upstream.repo, pin, latest: release.tag_name, published: release.published_at.slice(0, 10), report: await apiChanges(upstream, pin, release.tag_name) });
     } catch (error) {
-      checks.push({ section: "Releases", name: upstream.name, expected: { release: pin }, live: { fetch: error instanceof Error ? error.message : String(error) } });
+      checks.push({ section: "Releases", name: upstream.name, expected: { release: pin }, live: { release: pin }, unread: error instanceof Error ? error.message : String(error) });
     }
   }
   return { checks, found };
@@ -566,14 +596,12 @@ async function main(): Promise<number> {
 
   const checks: Check[] = [];
   let counts: Record<string, number> = {};
-  let unread: string[] = [];
   let found: Release[] = [];
   if (wanted("minerva")) checks.push(...(await minerva()));
   if (wanted("rroms")) {
     const read = await rroms();
     checks.push(...read.checks);
     counts = read.counts;
-    unread = read.unread;
   }
   if (wanted("releases")) {
     const read = await releases();
@@ -583,8 +611,16 @@ async function main(): Promise<number> {
 
   const drifted = checks.filter((check) => differences(check.expected, check.live).length > 0);
   const sections = [...new Set(drifted.map((check) => (check.section === "Releases" ? check.name : check.section)))];
+  const unread = checks.filter((check) => check.unread !== undefined);
   const out: string[] = [];
-  out.push(sections.length === 0 ? (unread.length === 0 ? "# No upstream drift" : "# Upstream drift: r-Roms could not be read") : `# Upstream drift: ${sections.join(", ")}`, "");
+  out.push(
+    sections.length > 0
+      ? `# Upstream drift: ${sections.join(", ")}`
+      : unread.length > 0
+        ? `# Not read: ${[...new Set(unread.map((check) => check.section))].join(", ")}`
+        : "# No upstream drift",
+    "",
+  );
   out.push("From `hosted/scripts/upstream-drift.ts` (CONTRIBUTING.md, \"Upstream drift\").", "");
   if (drifted.length > 0) {
     out.push("## What differs", "", "| Upstream | Page or check | Field | Expected | Live |", "| --- | --- | --- | --- | --- |");
@@ -594,6 +630,9 @@ async function main(): Promise<number> {
       }
     }
     out.push("");
+    for (const check of drifted) {
+      if (check.tags !== undefined) out.push(`### The tags of the live ${check.name}`, "", "```", ...check.tags.map((line) => line.replace(/`/g, "'")), "```", "");
+    }
   }
   for (const release of found) {
     out.push(
@@ -609,9 +648,9 @@ async function main(): Promise<number> {
   }
   out.push("## Checked", "");
   for (const check of checks) {
-    out.push(`- ${differences(check.expected, check.live).length === 0 ? "same" : "**differs**"}: ${check.section}, ${check.name}`);
+    const state = differences(check.expected, check.live).length > 0 ? "**differs**" : check.unread !== undefined ? "**not read**" : "same";
+    out.push(`- ${state}: ${check.section}, ${check.name}${check.unread === undefined ? "" : ` (${check.unread})`}`);
   }
-  if (unread.length > 0) out.push(`- **not read**, so no set was counted: ${unread.join(", ")}`);
   if (Object.keys(counts).length > 0) out.push("", `r-Roms yields ${Object.entries(counts).map(([kind, count]) => `${count} ${kind}`).join(", ")}.`);
   if (drifted.length > 0) out.push("", driftMark(drifted));
   console.log(out.join("\n"));

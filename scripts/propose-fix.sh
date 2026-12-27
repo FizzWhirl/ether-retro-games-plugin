@@ -3,19 +3,20 @@
 # request assigned to the owner, when it left a fix, or a comment on the issue about it, or an issue of
 # its own.
 #
-#   scripts/propose-fix.sh catalogue|drift <dir with report.md and fix.patch> <run url>
+#   scripts/propose-fix.sh catalogue|r-roms|minerva <dir with report.md and fix.patch> <run url>
 #
 # The patch is applied and committed, never run: it was made by a job that read other projects' text.
 set -euo pipefail
 
 case "$1" in
   catalogue)
-    about="Catalogue: platforms held at their last build" own="Catalogue: a change to look at"
+    branch=catalogue/fix about="Catalogue: platforms held at their last build" own="Catalogue: a change to look at"
     after="Merging it builds the catalogue again; a platform that then passes the guard is no longer held." ;;
-  drift)
-    about="Upstream drift: r-Roms changed" own="Upstream drift: a change to look at"
+  r-roms | minerva)
+    name=Minerva; [ "$1" = minerva ] || name=r-Roms
+    branch="drift/$1-fix" about="Upstream drift: $name changed" own="Upstream drift: a change to look at"
     after="The issue closes at the first daily check that finds nothing different." ;;
-  *) echo "usage: $0 catalogue|drift <dir> <run url>" >&2; exit 2 ;;
+  *) echo "usage: $0 catalogue|r-roms|minerva <dir> <run url>" >&2; exit 2 ;;
 esac
 report="$2/report.md" patch="$2/fix.patch" run="$3"
 verdict="$(head -1 "$report" | tr -d '`' | cut -c1-120)"
@@ -28,7 +29,7 @@ if [ -s "$patch" ]; then
   if git apply --numstat "$patch" | cut -f3- | grep -qE '(^|[{/ ])\.github/|^scripts/'; then
     verdict="look: a fix that touches the workflows, not proposed"
   else
-    branch="$1/fix-$(date -u +%Y%m%d-%H%M)"
+    branch="$branch-$(date -u +%Y%m%d-%H%M)"
     git switch -q -c "$branch"
     git apply --index --binary "$patch"
     git config user.name "github-actions[bot]"

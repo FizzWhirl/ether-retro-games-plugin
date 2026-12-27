@@ -15,6 +15,7 @@ import {
   differences,
   driftMark,
   listingShape,
+  outline,
   romJsonShape,
   romPageShape,
 } from "../scripts/upstream-drift.ts";
@@ -111,6 +112,18 @@ describe("a changed Minerva page", () => {
       differences(romJsonShape(json, page), romJsonShape(json.replace("&so=1&", "&so=7&"), page)),
       [{ field: "so=", expected: "the file page's so_id", live: "7, not the file page's so_id" }],
     );
+  });
+});
+
+describe("a page's outline", () => {
+  it("shows the tags a parser keys on, and nothing the page says", () => {
+    const listing = outline(fixture(LISTINGS[0].fixture));
+    assert.ok(listing.some((line) => /^\d+ x <div class="entry" data-name="…">$/.test(line)), listing.join("\n"));
+    assert.ok(listing.some((line) => /^\d+ x <a href="\/rom\?id=…" draggable="false">$/.test(line)), listing.join("\n"));
+    assert.ok(!listing.join("\n").toLowerCase().includes("virtual boy"));
+    const page = outline(fixture(ROM_PAGE_FIXTURE));
+    assert.match(page[page.length - 1]!, /^rom-data: .*sha1: string/);
+    assert.ok(!page.join("\n").includes("btih"));
   });
 });
 
