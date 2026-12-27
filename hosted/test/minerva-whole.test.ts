@@ -48,7 +48,7 @@ function setTorrent(files: Array<{ name: string; length: number; folders?: strin
 function listing(files: Array<{ name: string; shown: string }>): string {
   return `<html><body>${files
     .map(
-      (file, n) => `<div class="entry" data-name="${file.name.toLowerCase()}">
+      (file, n) => `<div class="file-row" data-file="${file.name.toLowerCase()}">
     <a href="/rom?id=${ROM_ID + n}" draggable="false">${file.name}</a>
     <span>${file.shown}</span>
     <a href="javascript:void(0)" onclick="downloadMagnet('magnet:?xt=urn:btih:${HASH}&amp;dn=Minerva_Myrient')">&#129522;</a>

@@ -289,7 +289,7 @@ decision (the listed copy, `intake/listed-copy.ts`) can name a Minerva archive i
 Minerva's host answers a request made right after another 429 with `Retry-After: 1` (measured
 2026-12-01: the file page after the set's listing); the torrent step waits that out, at most twice.
 
-**Names, mirrors and file pages** (measured 2026-12-18). A listing's `data-name` is lower-cased for its
+**Names, mirrors and file pages** (measured 2026-12-18). A listing's `data-name` (since 2026-12-27 `data-file`, on `class="file-row"` rows) is lower-cased for its
 search box; the link's text is the torrent's own spelling, which Ether's debrid selects a file by, so
 that is the name kept. An `Internet Archive/<uploader>/<item>/` mirror's torrent is the uploader's (all
 of that uploader's items in one), so its file is selected by its path, not a base name another item may

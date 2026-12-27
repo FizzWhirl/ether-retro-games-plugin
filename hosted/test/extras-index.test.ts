@@ -75,7 +75,7 @@ describe("a platform's extras", () => {
   it("find the set's magnet on its first file's page when the listing carries none (2026-12-13)", async () => {
     const host = hostWith(true);
     const network = (host as unknown as { network: Record<string, { bytes: Uint8Array }> }).network;
-    network[setListingUrl(SET)] = { bytes: new TextEncoder().encode(`<html><div class="entry"><a href="/rom?id=42">a</a></div></html>`) };
+    network[setListingUrl(SET)] = { bytes: new TextEncoder().encode(`<html><div class="file-row"><a href="/rom?id=42">a</a></div></html>`) };
     const page = `<script id="rom-data" type="application/json">${JSON.stringify({ torrents: "t.torrent", magnet: `magnet:?xt=urn:btih:${HASH}&dn=Minerva_Myrient` })}</script>`;
     network[`${new URL(setListingUrl(SET)).origin}/rom?id=42`] = { bytes: new TextEncoder().encode(page) };
     assert.equal(await buildExtrasStep(host, "3ds", "B1", GAMES), "more");

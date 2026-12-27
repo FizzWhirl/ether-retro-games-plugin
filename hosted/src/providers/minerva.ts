@@ -29,7 +29,7 @@
 //
 // ## What a listing actually looks like, and what breaks if you assume otherwise
 //
-//   <div class="entry" data-name="[BIOS] Nintendo 64 - PIF (Brazil).zip">
+//   <div class="file-row" data-file="[BIOS] Nintendo 64 - PIF (Brazil).zip">
 //       <a href="/rom?id=2804024" draggable="false">…</a>
 //       <span>1.40 KB</span>
 //       <a href="javascript:void(0)" onclick="downloadMagnet('magnet:?…&amp;dn=…')" …>
@@ -263,7 +263,7 @@ export interface ListingParse {
   romId: number | null;
 }
 
-const DATA_NAME = /\bdata-name="([^"]*)"/i;
+const DATA_NAME = /\bdata-file="([^"]*)"/i;
 const ROM_HREF = /<a\s[^>]*href="\/rom\?id=(\d+)"[^>]*>([\s\S]*?)<\/a>/i;
 const SIZE_SPAN = /<span[^>]*>([\s\S]*?)<\/span>/i;
 const MAGNET_INLINE = /magnet:\?[^'"<>\s)]+/gi;
@@ -271,7 +271,7 @@ const BTIH = /xt=urn:btih:([A-Za-z0-9]+)/i;
 const TAG = /<[^>]+>/g;
 
 /**
- * What each `<div … class="entry" …>` of a listing holds, up to its `</div>`. **Found by `indexOf`, not one
+ * What each `<div … class="file-row" …>` of a listing holds, up to its `</div>`. **Found by `indexOf`, not one
  * expression over the page**: Ether's engine steps through an expression a character at a time, and a page is
  * up to 10 MB. Measured there on 2.5 MB of Nintendo 3DS's: 0.16 s, where the expression took 0.95 s.
  */
@@ -284,7 +284,7 @@ function* entryBlocks(page: string): Generator<string> {
     at = close;
   }
 }
-const ENTRY_CLASS = 'class="entry"';
+const ENTRY_CLASS = 'class="file-row"';
 
 /** The infohash a magnet names, upper-cased so two hex spellings compare equal. */
 export function infoHashOf(magnet: string): string {
@@ -295,7 +295,7 @@ export function infoHashOf(magnet: string): string {
 /**
  * Files and the set magnet from one listing page.
  *
- * A row is kept only when it carries both a `data-name` and a `/rom?id=` link, which is
+ * A row is kept only when it carries both a `data-file` and a `/rom?id=` link, which is
  * what separates content from the navigation the layout also wraps in anchors. No
  * checksum is produced, because the page has none: identity is settled by Ether's torrent
  * member list, not by anything parseable here — and this plugin never sees the bytes, so
@@ -310,12 +310,12 @@ export function parseListing(document: string): ListingParse {
     if (anchor === null) continue;
     romId ??= Number.parseInt(anchor[1] ?? "", 10);
 
-    // **The link's text, not `data-name`, where they agree but for case.** Since 2026-12-18 (measured
-    // on the Virtual Boy and Wii U sets) `data-name` is lower-cased for the page's search box, while the
+    // **The link's text, not `data-file`, where they agree but for case.** Since 2026-12-18 (measured
+    // on the Virtual Boy and Wii U sets) `data-file` is lower-cased for the page's search box, while the
     // torrent spells `3-D Tetris (USA).zip`, and Ether's debrid selects a file by its exact name
-    // (`ChooseFile`, `internal/debrid/provider.go`): the lower-cased name matched nothing. `data-name`
+    // (`ChooseFile`, `internal/debrid/provider.go`): the lower-cased name matched nothing. `data-file`
     // stays the name where the link holds something else (an icon, in the shape measured before).
-    const attribute = decodeEntities(block.includes("data-name=") ? (DATA_NAME.exec(block)?.[1] ?? "") : "").trim();
+    const attribute = decodeEntities(block.includes("data-file=") ? (DATA_NAME.exec(block)?.[1] ?? "") : "").trim();
     const link = anchor[2] ?? "";
     const text = decodeEntities(link.includes("<") ? link.replace(TAG, "") : link).trim();
     const name = text !== "" && (attribute === "" || text.toLowerCase() === attribute.toLowerCase()) ? text : attribute;
@@ -1207,7 +1207,7 @@ export class MinervaProvider implements PlaybackProvider {
     let parsed = parseListing(page);
     console.log(`[minerva] ${path}: ${page.length} bytes in ${read - began} ms, ${parsed.files.length} files parsed in ${Date.now() - read} ms`);
     if (parsed.files.length === 0) {
-      // The measured redirect page is ~208 bytes with no `.entry` rows, so this is the
+      // The measured redirect page is ~208 bytes with no `.file-row` rows, so this is the
       // shape a missing trailing slash produces. Refusing it by name is what stops it
       // from being stored as "this set has no games" and hiding a whole platform.
       throw new Error(

@@ -23,7 +23,7 @@ const ISO = { name: "Evolution Skateboarding.iso", id: 2252001, size: 1_459_978_
 const OTHER = { name: "Something Else.iso", id: 2252002, size: 1_459_978_240, sha1: "b".repeat(40) };
 const MAGNET = `magnet:?xt=urn:btih:${"a".repeat(40)}&amp;dn=Minerva_Myrient`;
 const row = (file: { name: string; id: number }) =>
-  `<div class="entry" data-name="${file.name.toLowerCase()}"><a href="/rom?id=${file.id}" draggable="false">${file.name}</a><span>1.36 GB</span>
+  `<div class="file-row" data-file="${file.name.toLowerCase()}"><a href="/rom?id=${file.id}" draggable="false">${file.name}</a><span>1.36 GB</span>
 <a href="javascript:void(0)" class="magnet-link-btn" data-magnet="${MAGNET}">x</a></div>`;
 const LISTING_URL = `https://minerva-archive.org/browse/${GC_SET.split("/").map(encodeURIComponent).join("/")}`;
 const LISTED = parseListingSize("1.36 GB");

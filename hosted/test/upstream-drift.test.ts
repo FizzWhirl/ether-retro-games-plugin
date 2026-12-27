@@ -24,8 +24,8 @@ const fixture = (name: string): string => readFileSync(new URL(`./fixtures/${nam
 
 const LISTING = {
   "entries parse": "yes",
-  "entry markup": "div class,data-name; link draggable,href",
-  "data-name": "the link text lower-cased",
+  "entry markup": "div class,data-file; link draggable,href",
+  "data-file": "the link text lower-cased",
   "link text": "the file name",
   "parsed names": "the link text, case kept",
   "size spelling": "N <unit>",
@@ -75,15 +75,15 @@ describe("a changed Minerva page", () => {
   const saved = listingShape(listing);
   const fields = (changed: string): string[] => differences(saved, listingShape(changed)).map((diff) => diff.field);
 
-  it("names data-name when it stops being the lower-cased name", () => {
-    const kept = listing.replace(/data-name="([^"]*)"([\s\S]*?draggable="false">)([^<]*)</g, (_, _name, between: string, text: string) => `data-name="${text}"${between}${text}<`);
-    assert.deepEqual(fields(kept), ["data-name"]);
+  it("names data-file when it stops being the lower-cased name", () => {
+    const kept = listing.replace(/data-file="([^"]*)"([\s\S]*?draggable="false">)([^<]*)</g, (_, _name, between: string, text: string) => `data-file="${text}"${between}${text}<`);
+    assert.deepEqual(fields(kept), ["data-file"]);
   });
 
   it("names the link text when a row's link holds an icon instead of the name", () => {
     const icons = listing.replace(/(<a href="\/rom\?id=\d+" draggable="false">)[^<]*</g, "$1&#128190;<");
     assert.ok(fields(icons).includes("link text"));
-    assert.ok(fields(icons).includes("data-name"));
+    assert.ok(fields(icons).includes("data-file"));
   });
 
   it("names the size spelling and sizes when sizes are no longer readable", () => {
@@ -92,7 +92,7 @@ describe("a changed Minerva page", () => {
   });
 
   it("names entries when no row parses", () => {
-    assert.ok(fields(listing.replace(/class="entry"/g, 'class="row"')).includes("entries parse"));
+    assert.ok(fields(listing.replace(/class="file-row"/g, 'class="row"')).includes("entries parse"));
   });
 
   it("names the digests when a file page stops carrying its SHA-1", () => {
@@ -118,7 +118,7 @@ describe("a changed Minerva page", () => {
 describe("a page's outline", () => {
   it("shows the tags a parser keys on, and nothing the page says", () => {
     const listing = outline(fixture(LISTINGS[0].fixture));
-    assert.ok(listing.some((line) => /^\d+ x <div class="entry" data-name="…">$/.test(line)), listing.join("\n"));
+    assert.ok(listing.some((line) => /^\d+ x <div class="file-row" data-file="…">$/.test(line)), listing.join("\n"));
     assert.ok(listing.some((line) => /^\d+ x <a href="\/rom\?id=…" draggable="false">$/.test(line)), listing.join("\n"));
     assert.ok(!listing.join("\n").toLowerCase().includes("virtual boy"));
     const page = outline(fixture(ROM_PAGE_FIXTURE));

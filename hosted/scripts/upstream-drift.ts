@@ -13,7 +13,7 @@
 //   page and its JSON. Each page's shape (`listingShape`, `romPageShape`, `romJsonShape`) is compared
 //   field by field with the same page saved under `test/fixtures/`, whose shape the tests pin. Live
 //   only: the redirect a set path without its `/` gets, and the set's `.torrent` against the page.
-//   Minerva once began lower-casing `data-name` and every Minerva play failed unnoticed; this names
+//   Minerva once began lower-casing `data-file` and every Minerva play failed unnoticed; this names
 //   such a field the day it changes.
 // - **r-Roms.** Every page the indexer reads, through `extractPage`: still read, and still yielding
 //   archive.org and Minerva sets in numbers near the ones measured, including the sets fetched above.
@@ -145,10 +145,10 @@ function share(count: number, total: number): string {
 export function listingShape(html: string): Shape {
   const parsed = parseListing(html);
   const rows: Array<{ divAttributes: string; dataName: string | null; link: string; linkAttributes: string; size: string | null }> = [];
-  for (const match of html.matchAll(/<div([^>]*class="entry"[^>]*)>([\s\S]*?)<\/div>/gi)) {
+  for (const match of html.matchAll(/<div([^>]*class="file-row"[^>]*)>([\s\S]*?)<\/div>/gi)) {
     const anchor = /<a\s([^>]*href="\/rom\?id=\d+"[^>]*)>([\s\S]*?)<\/a>/i.exec(match[2] ?? "");
     if (anchor === null) continue;
-    const dataName = /\bdata-name="([^"]*)"/i.exec(match[1] ?? "")?.[1];
+    const dataName = /\bdata-file="([^"]*)"/i.exec(match[1] ?? "")?.[1];
     const size = /<span[^>]*>([\s\S]*?)<\/span>/i.exec(match[2] ?? "")?.[1];
     rows.push({
       divAttributes: attributeNames(match[1] ?? ""),
@@ -178,7 +178,7 @@ export function listingShape(html: string): Shape {
   return {
     "entries parse": parsed.files.length > 0 ? "yes" : "no",
     "entry markup": kinds(rows.map((row) => `div ${row.divAttributes}; link ${row.linkAttributes}`)),
-    "data-name": kinds(dataName.filter((kind) => kind !== "")),
+    "data-file": kinds(dataName.filter((kind) => kind !== "")),
     "link text": kinds(linkText),
     "parsed names": kinds(named),
     "size spelling": kinds(spellings),

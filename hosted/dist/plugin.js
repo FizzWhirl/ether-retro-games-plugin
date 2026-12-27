@@ -14705,7 +14705,7 @@ ${zip}`;
     return { baseUrl, platformSets, version: 1 };
   }
   var ITEM_HOUSEKEEPING = /^_+ia_thumb\.jpg$|_(?:files|meta|reviews)\.(?:xml|sqlite)$|_archive\.torrent$/i;
-  var DATA_NAME = /\bdata-name="([^"]*)"/i;
+  var DATA_NAME = /\bdata-file="([^"]*)"/i;
   var ROM_HREF = /<a\s[^>]*href="\/rom\?id=(\d+)"[^>]*>([\s\S]*?)<\/a>/i;
   var SIZE_SPAN = /<span[^>]*>([\s\S]*?)<\/span>/i;
   var MAGNET_INLINE = /magnet:\?[^'"<>\s)]+/gi;
@@ -14720,7 +14720,7 @@ ${zip}`;
       at = close;
     }
   }
-  var ENTRY_CLASS = 'class="entry"';
+  var ENTRY_CLASS = 'class="file-row"';
   function infoHashOf(magnet) {
     const match = BTIH.exec(magnet);
     return (match?.[1] ?? "").toUpperCase();
@@ -14733,7 +14733,7 @@ ${zip}`;
       const anchor = ROM_HREF.exec(block);
       if (anchor === null) continue;
       romId ??= Number.parseInt(anchor[1] ?? "", 10);
-      const attribute = decodeEntities(block.includes("data-name=") ? DATA_NAME.exec(block)?.[1] ?? "" : "").trim();
+      const attribute = decodeEntities(block.includes("data-file=") ? DATA_NAME.exec(block)?.[1] ?? "" : "").trim();
       const link = anchor[2] ?? "";
       const text4 = decodeEntities(link.includes("<") ? link.replace(TAG, "") : link).trim();
       const name = text4 !== "" && (attribute === "" || text4.toLowerCase() === attribute.toLowerCase()) ? text4 : attribute;

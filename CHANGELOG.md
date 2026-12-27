@@ -6,6 +6,10 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Minerva sets list their files again.** Minerva renamed the rows of its listing pages, so none of its files were found and every Minerva play failed.
+
 ## [1.0.1] - 2026-12-27
 
 ### Fixed

@@ -60,7 +60,7 @@ const LEGENDS_PAGE = romPage({
 });
 
 describe("an Internet Archive mirror's listing (the Wii U WUA set, saved 2026-12-18)", () => {
-  it("names each file as its link spells it, the torrent's case, not the lower-cased data-name", () => {
+  it("names each file as its link spells it, the torrent's case, not the lower-cased data-file", () => {
     const names = parseListing(PAGE).files.map((file) => file.name);
     assert.deepEqual(names, [LEGENDS.name, TIME.name, ZUMBA.name]);
   });
@@ -79,7 +79,7 @@ describe("an Internet Archive mirror's listing (the Wii U WUA set, saved 2026-12
   });
 
   it("refuses a mirror that lists only the item's own files, as an empty listing", async () => {
-    const empty = PAGE.replace(/<div class="entry" data-name="(?:example|sample)[\s\S]*?<\/div>/g, "");
+    const empty = PAGE.replace(/<div class="file-row" data-file="(?:example|sample)[\s\S]*?<\/div>/g, "");
     assert.equal(parseListing(empty).files.length, 0);
     const host = new MemoryHost();
     host.http.fetch = async () => ({ status: 200, headers: {}, body: empty });
@@ -176,7 +176,7 @@ describe("a loose file served on the SHA-1 its Minerva page names", () => {
   // The measured shape: Ghostware's European GameCube ISOs are Redump's dumps, often named without a region.
   const GC_SET = "Internet Archive/kodi_amp_spmc_canada/EuropeanGamecubeCollectionByGhostware/";
   const ISO = { name: "Evolution Skateboarding.iso", id: 2252001, size: 1_459_978_240, sha1: "a177e4d1918a7e9cb54f008459cb4fa02a988788" };
-  const row = `<div class="entry" data-name="${ISO.name.toLowerCase()}"><a href="/rom?id=${ISO.id}" draggable="false">${ISO.name}</a><span>1.36 GB</span>
+  const row = `<div class="file-row" data-file="${ISO.name.toLowerCase()}"><a href="/rom?id=${ISO.id}" draggable="false">${ISO.name}</a><span>1.36 GB</span>
 <a href="javascript:void(0)" class="magnet-link-btn" data-magnet="magnet:?xt=urn:btih:${"a".repeat(40)}&amp;dn=Minerva_Myrient">x</a></div>`;
   const expected = (sha1: string) => ({ sha1, size: ISO.size });
   const request = (sha1: string) => ({ title: "Evolution Skateboarding (Europe)", wanted: "Evolution Skateboarding (Europe) (En,Fr,De).iso", platformSlug: "ngc", expected: expected(sha1) });
@@ -366,7 +366,7 @@ describe("a Wii game listed as its WBFS only where archive.org holds no archive 
   const STUB = { name: "Zack & Wiki - Quest for Barbaros' Treasure [RTZE08].wbfs", id: 9100003, length: 4096 };
   const files = [OKAMI, BOND, STUB];
   const row = (file: { name: string; id: number }) =>
-    `<div class="entry" data-name="${file.name.toLowerCase()}"><a href="/rom?id=${file.id}" draggable="false">${file.name}</a><span>1 GB</span></div>`;
+    `<div class="file-row" data-file="${file.name.toLowerCase()}"><a href="/rom?id=${file.id}" draggable="false">${file.name}</a><span>1 GB</span></div>`;
   function game(id: number, title: string, rom = `${title}.iso`): Game {
     return {
       id,

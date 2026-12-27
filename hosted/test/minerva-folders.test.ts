@@ -14,8 +14,8 @@ const SHA1 = "a".repeat(40);
 const url = (path: string): string => `https://minerva-archive.org/browse/${path.split("/").map(encodeURIComponent).join("/")}`;
 const page = (rows: string): string => `<div class="entry search_back"><a href="/browse/up/">../</a></div>${rows}`;
 const folder = (name: string): string =>
-  `<div class="entry" data-name="${name}"><a href="/browse/${encodeURI(ROOT)}${encodeURIComponent(name)}/" draggable="false"><strong>${name}/</strong></a><span>1 MB</span></div>`;
-const file = (id: number, name: string): string => `<div class="entry" data-name="${name.toLowerCase()}"><a href="/rom?id=${id}" draggable="false">${name}</a><span>1.12 MB</span></div>`;
+  `<div class="file-row" data-file="${name}"><a href="/browse/${encodeURI(ROOT)}${encodeURIComponent(name)}/" draggable="false"><strong>${name}/</strong></a><span>1 MB</span></div>`;
+const file = (id: number, name: string): string => `<div class="file-row" data-file="${name.toLowerCase()}"><a href="/rom?id=${id}" draggable="false">${name}</a><span>1.12 MB</span></div>`;
 const romPage = (name: string, sha1: string): string =>
   `<script id="rom-data" type="application/json">${JSON.stringify({ file_name: name, size: 1000, sha1, magnet: `magnet:?xt=urn:btih:${HASH}&dn=Minerva_Myrient`, torrents: "x.torrent" })}</script>`;
 

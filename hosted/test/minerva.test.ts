@@ -79,7 +79,7 @@ import { gameHints } from "../src/intake/items.ts";
 const HASH = "2123456789abcdef0123456789abcdef01234567";
 
 const ROW = (name: string, id: number, size: string): string => `
-<div class="entry" data-name="${name}">
+<div class="file-row" data-file="${name}">
     <a href="/rom?id=${id}" draggable="false">${name}</a>
     <span>${size}</span>
     <a href="javascript:void(0)" onclick="downloadMagnet('magnet:?xt=urn:btih:${HASH}&amp;dn=Minerva_Myrient')" data-m="0" title="Download Magnet">&#129522;</a>
@@ -88,7 +88,7 @@ const ROW = (name: string, id: number, size: string): string => `
 // The exact shape measured on `/browse/No-Intro/Nintendo - Nintendo 64 (BigEndian)/`,
 // plus the navigation the layout also wraps in anchors.
 const LISTING = `<html><body>
-<nav><div class="entry"><a href="/">Home</a></div><div class="entry"><a href="/browse/">Browse</a></div></nav>
+<nav><div class="file-row"><a href="/">Home</a></div><div class="file-row"><a href="/browse/">Browse</a></div></nav>
 ${ROW("Tetris (World).zip", 2804024, "32.00 KB")}
 ${ROW("Mario &amp; Yoshi (World).zip", 2804025, "1.40 KB")}
 ${ROW("Tetris (World).zip", 2804026, "32.00 KB")}
@@ -109,7 +109,7 @@ function provider(options: { body?: string; descriptor?: unknown } = {}): Minerv
 
 describe("reading a set listing", () => {
   it("takes the file rows and skips navigation", () => {
-    // A `class="entry"` block with no `/rom?id=` link is chrome, not content.
+    // A `class="file-row"` block with no `/rom?id=` link is chrome, not content.
     const names = parseListing(LISTING).files.map((entry) => entry.name);
     assert.deepEqual(names, ["Tetris (World).zip", "Mario & Yoshi (World).zip"]);
   });
@@ -150,7 +150,7 @@ describe("reading a set listing", () => {
     // Not a shape seen on a real set, but the one that would silently stream the wrong
     // torrent if the first hash were assumed to cover every row.
     const mixed = `${ROW("a.zip", 1, "1 KB")}
-<div class="entry" data-name="b.zip">
+<div class="file-row" data-file="b.zip">
   <a href="/rom?id=2">b.zip</a>
   <a onclick="downloadMagnet('magnet:?xt=urn:btih:${"2".repeat(40)}&amp;dn=Other')">x</a>
 </div>`;
