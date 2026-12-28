@@ -1804,8 +1804,13 @@ is listed at the end.
   (`adapterStreamOrigin`, `internal/app/frontend_adapter.go:221`), but it needs a viewer
   (`StreamURLWithOptions`, `internal/plugins/host_kinds.go`: "stream url needs an authenticated
   viewer"), which a setup test has none of, and a published address exists only when the owner set
-  one. So the *Connect a device* step's body says "your Ether's address followed by /romm" and gives
-  no example address. Relied on by `intake/guided-setup.ts`.
+  one. So the *Connect a device* step's body gives no address. Relied on by `intake/guided-setup.ts`.
+- **The pairing panel shows the address itself** (read at v0.4.2, 2026-12-28). *Create one-time code* in
+  a setup's adapter pairing answers `{code, expiresAt, url, qr}`, and the panel draws `url` with a copy
+  button and the QR code (`PairingCodeField`, `showAddress`, `web/src/components/AdapterPairing.tsx`).
+  `url` is `resolveAppAddress` (`internal/admin/connect_apps.go`): the address the console was opened at,
+  its port and the adapter's path. **Measured** on the test instance: opened at its network address it
+  gives that address, its port and `/romm`; at `localhost` or `127.0.0.1` it gives a loopback one.
 - **Offered after install**: the console opens the drawer with `?setupOffer=1` after installing
   (`web/src/pages/plugins/Plugins.tsx:131`); the drawer then says **Run setup**, and **Continue
   setup** later while a step is pending (`InstalledPluginDrawer.tsx:747-750`).

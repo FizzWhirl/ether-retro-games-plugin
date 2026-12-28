@@ -6,6 +6,10 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Connecting a device shows your own server's address.** The guided setup gave an example address that looked like a real one. It now points to the address Ether shows with the one-time code.
+
 ## [1.0.1] - 2026-12-27
 
 ### Fixed

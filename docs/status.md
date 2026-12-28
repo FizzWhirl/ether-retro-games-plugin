@@ -295,7 +295,8 @@ package), a tag-driven release workflow, Dependabot, and the daily **ether-watch
    Seen on the test instance (0.60.66, 2026-12-12): a VIC-20 game with no source (Ether
    409) left the step waiting; a Game Boy game (206) passed it.
    The device step names no address: a setup test carries no request headers and `frontend.streamURL`
-   needs a viewer, so the plugin cannot know Ether's address there (contract, "Guided setup").
+   needs a viewer, so the plugin cannot know Ether's address there (contract, "Guided setup"). It sends
+   the owner to *Create one-time code*, beside which Ether shows the real address.
    Not yet walked in the console's drawer or with a real device. The device step is not an app
    sign-in: that hands out a token to paste, and neither client has a field for one. It links to
    Viewers, where the owner approves the device's code or makes a one-time code, and passes on the
