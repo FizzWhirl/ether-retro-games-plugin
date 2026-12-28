@@ -51,7 +51,7 @@ import { MINERVA_WARM_MS, warmMinervaListing } from "./minerva-warm.ts";
 import { AI_COLLECTION_MIN_MS, listsToFill, nextAiCollection } from "./ai-collections.ts";
 import { IndexCatalogue, rememberedRecords } from "../index-catalogue.ts";
 import { INGEST_FORMAT, Ingest, pinnedSignature, type IngestStatus } from "../sources/ingest.ts";
-import { prebuiltBase, prebuiltIndexName, prebuiltPrint } from "../sources/prebuilt.ts";
+import { dropOldPrebuiltIndex, prebuiltBase, prebuiltIndexName, prebuiltPrint } from "../sources/prebuilt.ts";
 import { prebuiltLibrary } from "../sources/software-library.ts";
 import { PINNED_PLATFORMS } from "../sources/pinned.ts";
 import { compare, Refresher, recalled, remember, type Fingerprint } from "../sources/refresh.ts";
@@ -1303,6 +1303,7 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
                 deferred += 1;
                 continue;
               }
+              dropOldPrebuiltIndex(due.find((entry) => entry.slug === check.slug)!.url, check.current);
               await claimed(check.slug, async () => {
                 workOn(check.slug);
                 const step = await ingest.platform(check.slug);

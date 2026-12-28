@@ -9748,6 +9748,9 @@ ${credentials.password}`;
     for (const [base2, held2] of indexes) if (base2 + prebuiltIndexName() === url) return held2.print;
     return null;
   }
+  function dropOldPrebuiltIndex(url, print) {
+    for (const [base2, held2] of indexes) if (base2 + prebuiltIndexName() === url && held2.print !== null && compare(held2.print, print) === "changed") indexes.delete(base2);
+  }
   async function fetchText(host, url) {
     const answer = await host.http.fetch({ url, timeoutMs: 6e4 });
     if (answer.status < 200 || answer.status >= 300) throw new NotPrebuilt(`${url} answered ${answer.status}`);
@@ -18052,7 +18055,7 @@ ${zip}`;
      * the next slice did it all again. So the selection (1G1R) and the id list are worked out once and
      * stored; each call then prepares and writes the next window of games from a cursor, and only the
      * last window settles removals and the publish record. A plan is rebuilt whenever what it was made
-     * from (the catalogue generation, item shape, selection, clone list or cover source) moves.
+     * from (the games themselves, item shape, selection or clone list) moves.
      */
     async publish(slug, options = {}) {
       const meta = await this.store.platform(slug);
@@ -18066,16 +18069,19 @@ ${zip}`;
       const byCloneList = selection.enabled ? await this.host.kv.get(cloneListKey(slug)) ?? "" : "";
       const services = await readServices(this.host);
       const byArt = decoration(services);
-      const fingerprint = [meta.builtAt, shape, bySelection, byCloneList].join("\n");
+      const fingerprint = [meta.blob?.ref ?? meta.builtAt, shape, bySelection, byCloneList, hidden.size === 0 ? "" : crc32(utf8Encode([...hidden].join(",")))].join("\n");
+      const pass = [meta.builtAt, byArt].join("\n");
       const previous = await this.readPublished(slug);
       const artCurrent = previous?.art === byArt;
       const hashes = new PublishedHashes(this.host);
       let plan = await this.readPlan(slug, fingerprint);
-      if (plan !== null && plan.art !== byArt) {
-        plan = { ...plan, art: byArt, at: 0 };
+      let chosen = null;
+      if (plan !== null && plan.pass !== pass) {
+        plan = { ...plan, pass, at: 0 };
         await this.writePlan(slug, plan);
       } else if (plan !== null && plan.at >= plan.ids.length && // While a publish is unfinished its pass is kept: the removals are what is left of it.
       !await hashes.open(slug) && (!await hashes.has(slug) || previous !== null && previous.builtAt === meta.builtAt && previous.shape === shape && previous.selection === bySelection && (previous.cloneList ?? "") === byCloneList && sameIds(previous.ids, plan.ids))) {
+        chosen = plan;
         plan = null;
       }
       if (plan === null) {
@@ -18083,7 +18089,7 @@ ${zip}`;
         let positions;
         let target = null;
         if (selection.enabled) {
-          const made = await this.planInPieces(slug, meta.games, selection, hidden, fingerprint, options.deadlineAt, sourcesAt !== null);
+          const made = chosen ?? await this.planInPieces(slug, meta.games, selection, hidden, fingerprint, options.deadlineAt, sourcesAt !== null);
           prep.lap("1g1r");
           if (made === null) {
             console.log(`[publish] ${slug}: choosing one release per game in pieces, ${prep.describe()} so far; the next call goes on`);
@@ -18101,13 +18107,13 @@ ${zip}`;
         if (previous && previous.builtAt === meta.builtAt && previous.shape === shape && previous.selection === bySelection && (previous.cloneList ?? "") === byCloneList && artCurrent && sameIds(previous.ids, ids) && // A pass towards something else, begun since and given up, left some items as it wanted them.
         !await hashes.open(slug)) {
           if (!await hashes.has(slug)) {
-            target ??= await this.gamesOfPlan(slug, { fingerprint, art: byArt, ids, positions, at: 0 }, 0, ids.length);
+            target ??= await this.gamesOfPlan(slug, { fingerprint, pass, ids, positions, at: 0 }, 0, ids.length);
             const prepared = await this.prepareWindow(slug, target, 0, services);
             await this.seedHashes(slug, prepared, shape);
           }
           return { slug, items: 0, written: 0, batches: 0, removed: 0, unchanged: true, partial: false, art: previous.art ?? "" };
         }
-        plan = { fingerprint, art: byArt, ids, positions, at: 0 };
+        plan = { fingerprint, pass, ids, positions, at: 0 };
         await this.writePlan(slug, plan);
         await this.forgetPlanBuild(slug);
         if (selection.enabled && options.deadlineAt !== void 0 && this.now() + PUBLISH_RESERVE_MS > options.deadlineAt) {
@@ -18344,7 +18350,7 @@ ${zip}`;
         const at = Number(await this.host.kv.get(planAtKey(slug)) ?? 0);
         return {
           fingerprint,
-          art: typeof parsed2.art === "string" ? parsed2.art : "",
+          pass: typeof parsed2.pass === "string" ? parsed2.pass : "",
           ids: parsed2.ids.filter((id) => typeof id === "string"),
           positions: Array.isArray(parsed2.positions) ? parsed2.positions.filter((n) => typeof n === "number") : null,
           at: Number.isFinite(at) && at >= 0 ? at : 0
@@ -18368,7 +18374,7 @@ ${zip}`;
       await this.host.kv.delete(planAtKey(slug));
       await this.host.kv.delete(planKey(slug));
       try {
-        const ref2 = await new BlobStore(this.host, LIBRARY_KEY).putText(`publish-plan-${slug}.json`, JSON.stringify({ fingerprint: plan.fingerprint, art: plan.art, ids: plan.ids, positions: plan.positions }));
+        const ref2 = await new BlobStore(this.host, LIBRARY_KEY).putText(`publish-plan-${slug}.json`, JSON.stringify({ fingerprint: plan.fingerprint, pass: plan.pass, ids: plan.ids, positions: plan.positions }));
         await this.host.kv.put(planKey(slug), ref2);
         await this.host.kv.put(planAtKey(slug), String(plan.at));
       } catch {
@@ -25028,6 +25034,7 @@ ${zip}`;
                   deferred += 1;
                   continue;
                 }
+                dropOldPrebuiltIndex(due.find((entry2) => entry2.slug === check.slug).url, check.current);
                 await claimed(check.slug, async () => {
                   workOn(check.slug);
                   const step = await ingest.platform(check.slug);
@@ -34869,6 +34876,8 @@ ${zip}`;
     // archive.org file listings
     "rroms:v2:index",
     "clonelists:v1:",
+    "pubplan:v1:",
+    // the 1G1R choice of each platform, kept for the next build of the same games
     "minerva-list:v3:",
     "minerva-dat:v1:",
     "minerva-torrent:v2:",

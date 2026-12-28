@@ -212,10 +212,11 @@ describe("a platform from the built catalogue", () => {
     const fetch = host.http.fetch.bind(host.http);
     host.http.fetch = async (request) => {
       if (request.url === list && request.method === "HEAD") asked += 1;
-      return fetch(request);
+      const answer = await fetch(request);
+      return request.url === list ? { ...answer, headers: { ...answer.headers, etag } } : answer;
     };
+    clearPrebuiltIndex();
     const run = async () => {
-      clearPrebuiltIndex();
       asked = 0;
       return await maintain(host, { sources: pair, cloneLists: false, buildIndex: false });
     };

@@ -35,7 +35,7 @@ import { utf8Decode, base64Decode } from "./bytes.ts";
 import { IndexStore, type PlatformMeta } from "./store.ts";
 import { metadataFileName } from "./catalogue-metadata.ts";
 import { keepFormerIds, type FormerId } from "./former-ids.ts";
-import { fingerprintOf, type Fingerprint } from "./refresh.ts";
+import { compare, fingerprintOf, type Fingerprint } from "./refresh.ts";
 
 /** The repository whose releases hold the built catalogue. */
 export const PREBUILT_REPO = "https://github.com/FizzWhirl/ether-retro-games-plugin";
@@ -125,6 +125,14 @@ export function clearPrebuiltIndex(): void {
 export function prebuiltPrint(url: string): Fingerprint | null {
   for (const [base, held] of indexes) if (base + prebuiltIndexName() === url) return held.print;
   return null;
+}
+
+/**
+ * Drop the read `catalogue.json` when the server's is another now (`print`). An instance that read one in the
+ * last ten minutes otherwise adopted the build before from it, over the new one another instance had adopted.
+ */
+export function dropOldPrebuiltIndex(url: string, print: Fingerprint): void {
+  for (const [base, held] of indexes) if (base + prebuiltIndexName() === url && held.print !== null && compare(held.print, print) === "changed") indexes.delete(base);
 }
 
 async function fetchText(host: Host, url: string): Promise<{ text: string; print: Fingerprint | null }> {

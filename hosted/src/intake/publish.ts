@@ -59,7 +59,8 @@ import { LIBRARY_KEY } from "../library.ts";
 import { oneGameOneRomSettings, readSettings } from "../settings.ts";
 import { coverUrlOf } from "../sources/artwork.ts";
 import { decoration, readServices, type MetadataServices } from "../sources/integrations.ts";
-import { utf8Decode } from "../sources/bytes.ts";
+import { utf8Decode, utf8Encode } from "../sources/bytes.ts";
+import { crc32 } from "../sources/crc32.ts";
 import { accountConfigured } from "../sources/archive-account.ts";
 
 /**
@@ -321,7 +322,7 @@ export class Publisher {
    * the next slice did it all again. So the selection (1G1R) and the id list are worked out once and
    * stored; each call then prepares and writes the next window of games from a cursor, and only the
    * last window settles removals and the publish record. A plan is rebuilt whenever what it was made
-   * from (the catalogue generation, item shape, selection, clone list or cover source) moves.
+   * from (the games themselves, item shape, selection or clone list) moves.
    */
   async publish(slug: string, options: PublishOptions = {}): Promise<PublishResult> {
     const meta = await this.store.platform(slug);
@@ -344,15 +345,23 @@ export class Publisher {
     // does not depend on covers; keying on them made a cover-source change rebuild every platform's
     // plan, loading every game in one call (measured: Amiga's 58,761 in 54.7 s, a 20 s slice run to
     // 66 s). A cover change keeps the plan and starts its cursor again.
-    const fingerprint = [meta.builtAt, shape, bySelection, byCloneList].join("\n");
+    //
+    // **And by what the games are, not when the catalogue was built**: the index blob's own hash. A new
+    // built catalogue moves a platform's metadata far more often than its games (four builds in two days:
+    // up to 52 of 82 platforms' metadata, no index), and choosing again cost PlayStation 2 eight minutes to
+    // write 4 games. The build is part of the pass, so every item is still compared with what Ether holds.
+    const fingerprint = [meta.blob?.ref ?? meta.builtAt, shape, bySelection, byCloneList, hidden.size === 0 ? "" : crc32(utf8Encode([...hidden].join(",")))].join("\n");
+    const pass = [meta.builtAt, byArt].join("\n");
     const previous = await this.readPublished(slug);
     const artCurrent = previous?.art === byArt;
     const hashes = new PublishedHashes(this.host);
 
     let plan = await this.readPlan(slug, fingerprint);
-    // A move to another cover source restarts a pass.
-    if (plan !== null && plan.art !== byArt) {
-      plan = { ...plan, art: byArt, at: 0 };
+    /** The choice a finished plan holds, for when what it published is decided again below. */
+    let chosen: Pick<PublishPlan, "ids" | "positions"> | null = null;
+    // Another build of the same games, or a move to another cover source, restarts a pass.
+    if (plan !== null && plan.pass !== pass) {
+      plan = { ...plan, pass, at: 0 };
       await this.writePlan(slug, plan);
     } else if (
       plan !== null &&
@@ -370,6 +379,7 @@ export class Publisher {
       // A finished pass the record already describes, or one with no record of what Ether holds
       // (everything is rewritten): decided from the games as before, so an unchanged platform still
       // answers "nothing to write" without a pass.
+      chosen = plan;
       plan = null;
     }
     // **A finished pass the record does not describe yet is kept**: its removals were cut off by time,
@@ -385,7 +395,7 @@ export class Publisher {
       if (selection.enabled) {
         // **Worked out in pieces across calls** (`planInPieces`): in one call it ran past every
         // deadline, Amiga's 216 s and 3DS's 23 s live, all of it a slice's lease held.
-        const made = await this.planInPieces(slug, meta.games, selection, hidden, fingerprint, options.deadlineAt, sourcesAt !== null);
+        const made = chosen ?? await this.planInPieces(slug, meta.games, selection, hidden, fingerprint, options.deadlineAt, sourcesAt !== null);
         prep.lap("1g1r");
         if (made === null) {
           console.log(`[publish] ${slug}: choosing one release per game in pieces, ${prep.describe()} so far; the next call goes on`);
@@ -418,13 +428,13 @@ export class Publisher {
         !(await hashes.open(slug))
       ) {
         if (!(await hashes.has(slug))) {
-          target ??= await this.gamesOfPlan(slug, { fingerprint, art: byArt, ids, positions, at: 0 }, 0, ids.length);
+          target ??= await this.gamesOfPlan(slug, { fingerprint, pass, ids, positions, at: 0 }, 0, ids.length);
           const prepared = await this.prepareWindow(slug, target, 0, services);
           await this.seedHashes(slug, prepared, shape);
         }
         return { slug, items: 0, written: 0, batches: 0, removed: 0, unchanged: true, partial: false, art: previous.art ?? "" };
       }
-      plan = { fingerprint, art: byArt, ids, positions, at: 0 };
+      plan = { fingerprint, pass, ids, positions, at: 0 };
       await this.writePlan(slug, plan);
       await this.forgetPlanBuild(slug);
       // The plan is kept, so a call that spent its time choosing leaves the first window to the next.
@@ -719,7 +729,7 @@ export class Publisher {
       const at = Number((await this.host.kv.get(planAtKey(slug))) ?? 0);
       return {
         fingerprint,
-        art: typeof parsed.art === "string" ? parsed.art : "",
+        pass: typeof parsed.pass === "string" ? parsed.pass : "",
         ids: parsed.ids.filter((id): id is string => typeof id === "string"),
         positions: Array.isArray(parsed.positions) ? parsed.positions.filter((n): n is number => typeof n === "number") : null,
         at: Number.isFinite(at) && at >= 0 ? at : 0,
@@ -748,7 +758,7 @@ export class Publisher {
     await this.host.kv.delete(planAtKey(slug));
     await this.host.kv.delete(planKey(slug));
     try {
-      const ref = await new BlobStore(this.host, LIBRARY_KEY).putText(`publish-plan-${slug}.json`, JSON.stringify({ fingerprint: plan.fingerprint, art: plan.art, ids: plan.ids, positions: plan.positions }));
+      const ref = await new BlobStore(this.host, LIBRARY_KEY).putText(`publish-plan-${slug}.json`, JSON.stringify({ fingerprint: plan.fingerprint, pass: plan.pass, ids: plan.ids, positions: plan.positions }));
       await this.host.kv.put(planKey(slug), ref);
       await this.host.kv.put(planAtKey(slug), String(plan.at));
     } catch {
@@ -1257,8 +1267,8 @@ export const PUBLISH_WINDOW = 63 * UPSERT_BATCH_ITEMS;
 interface PublishPlan {
   /** What it was made from; a plan whose inputs moved is made again. */
   fingerprint: string;
-  /** The cover source its pass is writing; another one restarts the pass over the same plan. */
-  art: string;
+  /** The build and cover source its pass is writing; another one restarts the pass over the same plan. */
+  pass: string;
   /** The published items' ids, in order. */
   ids: string[];
   /** Each item's position in the stored games, or null when every stored game is published in order. */
