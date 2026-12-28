@@ -215,7 +215,7 @@ describe("reading flat settings", () => {
 
 describe("the 1G1R block", () => {
   it("shows its choices only while One release per game is on (visibleWhen, Ether v0.4.1)", () => {
-    for (const key of ["oneGameOneRomRegionOrder", "oneGameOneRomLanguages", "oneGameOneRomReadableOnly", "oneGameOneRomPreferOfficial"]) {
+    for (const key of ["oneGameOneRomRegionOrder", "oneGameOneRomLanguages", "oneGameOneRomReadableOnly", "oneGameOneRomPreferOfficial", "oneGameOneRomPreferComplete"]) {
       const field = FIELDS.find((candidate) => candidate.key === key) as { visibleWhen?: unknown } | undefined;
       assert.deepEqual(field?.visibleWhen, { key: "oneGameOneRomEnabled", equals: true }, key);
     }
@@ -231,7 +231,7 @@ describe("the 1G1R block", () => {
         oneGameOneRomRegionOrder: ["USA", " Japan ", ""],
         oneGameOneRomLanguages: ["En"],
       }),
-      { enabled: true, readableOnly: undefined, preferOfficial: undefined, regions: ["USA", "Japan"], languages: ["En"], listed: ["fix", "translation"] },
+      { enabled: true, readableOnly: undefined, preferOfficial: undefined, preferComplete: undefined, regions: ["USA", "Japan"], languages: ["En"], listed: ["fix", "translation"] },
     );
   });
 

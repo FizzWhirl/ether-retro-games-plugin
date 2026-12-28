@@ -11,20 +11,23 @@ import {
   DEFAULT_REGIONS,
   chooseOneGameOneRom,
   fanLanguage,
+  groupKeysOf,
   oneGameOneRom,
   oneGameOneRomFacts,
+  preferEditions,
   preferSourced,
   rankOf,
   revisionNumber,
   selectionFingerprint,
   translationLanguage,
-  type CloneGroups,
   selectionFrom,
   suitsSelection,
+  type OneGameOneRom,
   type OneGameOneRomCandidate,
 } from "../src/intake/one-game-one-rom.ts";
+import { HASHEOUS_GROUP } from "../src/sources/hasheous.ts";
 import { languagesIn } from "../src/sources/titles.ts";
-import { cloneMatcher, parseCloneList } from "../src/sources/clonelists.ts";
+import { cloneMatcher, parseCloneList, parseSupported, type CloneMatcher } from "../src/sources/clonelists.ts";
 
 const ON = { enabled: true, regions: DEFAULT_REGIONS, languages: [] };
 
@@ -69,7 +72,7 @@ describe("the 1G1R setting", () => {
     assert.equal(selectionFingerprint({ enabled: false, regions: DEFAULT_REGIONS, languages: [] }), "off:fw1:kinds=fix,translation");
     assert.equal(
       selectionFingerprint({ enabled: true, regions: ["USA", "Japan"], languages: [] }),
-      "on:r29:usa|japan:lang::fw1:kinds=fix,translation",
+      "on:r30:usa|japan:lang::fw1:kinds=fix,translation",
     );
     // The kinds of release listed are part of it, with 1G1R on or off (ADR-0076).
     assert.equal(
@@ -173,6 +176,120 @@ describe("a curated clone list", () => {
     const kept = oneGameOneRom(games, ON, groups);
     assert.equal(kept.length, 1, JSON.stringify(kept.map((only) => only.title)));
     assert.equal(kept[0]?.id, 1, "and the group's own name wins on region rank, then id");
+  });
+
+  it("puts a release the list makes an exception of with the game it is", () => {
+    const exception = (group: string, region: string, moved: string) => ({
+      group,
+      titles: [{ searchTerm: group, filters: [{ conditions: { matchRegions: [region] }, results: { group: moved } }] }],
+    });
+    const list = cloneMatcher(
+      parseCloneList({
+        variants: [
+          exception("Adventures of Lolo", "Japan", "Adventures of Lolo 2"),
+          exception("King's Field", "Japan", "King's Field (Japan)"),
+          exception("King's Field II", "Japan", "King's Field"),
+          exception("Donkey Kong Land", "Japan", "Donkey Kong Land 2"),
+          exception("Gadget Racers", "Europe", "Shifting Gears - Road Trip"),
+        ],
+      }),
+    );
+    const groupsOf = (...titles: string[]): string[][] => {
+      const games = titles.map((title, at) => game(at + 1, title));
+      const groups = new Map<number, number[]>();
+      const kept = chooseOneGameOneRom(games.map((one) => groupKeysOf(one, list)), () => null, (at) => rankOf(games[at]!, ON), undefined, undefined, groups);
+      return kept.map((at) => (groups.get(at) ?? [at]).map((member) => titles[member]!).sort());
+    };
+    assert.deepEqual(groupsOf("Adventures of Lolo (USA)", "Adventures of Lolo (Japan) (En)", "Adventures of Lolo 2 (USA)"), [
+      ["Adventures of Lolo (USA)"],
+      ["Adventures of Lolo (Japan) (En)", "Adventures of Lolo 2 (USA)"],
+    ]);
+    assert.deepEqual(groupsOf("King's Field (USA)", "King's Field (Japan)", "King's Field II (Japan)", "King's Field II (USA)"), [
+      ["King's Field (USA)", "King's Field II (Japan)"],
+      ["King's Field (Japan)"],
+      ["King's Field II (USA)"],
+    ]);
+    assert.deepEqual(groupsOf("Donkey Kong Land (USA, Europe)", "Donkey Kong Land (Japan)"), [["Donkey Kong Land (USA, Europe)"], ["Donkey Kong Land (Japan)"]]);
+    assert.deepEqual(groupsOf("Gadget Racers (USA)", "Gadget Racers (Europe)"), [["Gadget Racers (USA)"], ["Gadget Racers (Europe)"]]);
+    // Nothing that went by the name joins it back: a set filed under it, or its own file's name.
+    const filed = { ...game(9, "Donkey Kong Land (Japan)"), setName: `${HASHEOUS_GROUP}Donkey Kong Land`, parts: [{ rom: "Donkey Kong Land (Japan).gb", size: 1 }] };
+    assert.deepEqual(groupKeysOf(filed, list), groupKeysOf(game(9, "Donkey Kong Land (Japan)"), list));
+    assert.deepEqual(groupKeysOf({ ...filed, title: "Donkey Kong Land" }, list), groupKeysOf(filed, list), "its file says the region its title does not");
+  });
+
+  it("reads an exception's languages from the file's name when the title leaves them out", () => {
+    const filters = [{ conditions: { matchLanguages: ["Fr", "Nl"] }, results: { group: "Trainer - Math Edition" } }];
+    const list = cloneMatcher(parseCloneList({ variants: [{ group: "Trainer", titles: [{ searchTerm: "Trainer", filters }] }] }));
+    const release = (file: string) => groupKeysOf({ ...game(1, "Trainer (Europe)"), parts: [{ rom: file, size: 1 }] }, list)[0];
+    assert.equal(release("Trainer (Europe) (Fr,Nl,Sv).nds"), "group:trainer math edition");
+    assert.notEqual(release("Trainer (Europe) (En,De).nds"), "group:trainer math edition");
+  });
+
+  it("knows a supported release by a file's checksum, or by its file's name", () => {
+    const sha1 = "ab".repeat(20);
+    const list = cloneMatcher({ ...parseCloneList({ variants: [] }), supported: parseSupported({ retroachievements: [{ name: "x", sha1 }, { name: "Discs (USA) (Rev 1) (Disc 1)", sha1: "" }] }) });
+    const kept = (...parts: Array<{ rom: string; sha1?: string }>) =>
+      oneGameOneRom(parts.map((part, at) => ({ ...game(at + 1, "Game (USA)"), parts: [{ size: 1, ...part }] })), ON, list).map((one) => one.id);
+    assert.deepEqual(kept({ rom: "a.gb" }, { rom: "b.gb", sha1 }), [2]);
+    assert.deepEqual(kept({ rom: "Discs (USA) (Disc 1).cue" }, { rom: "Discs (USA) (Rev 1) (Disc 1).cue" }), [2]);
+  });
+
+  it("prefers the release RetroAchievements supports, but never over language or region", () => {
+    const list = cloneMatcher({ ...parseCloneList({ variants: [] }), supported: ["Game (USA)", "Other (Japan)", "Third (Europe)"] });
+    const keptOf = (...titles: string[]) => oneGameOneRom(titles.map((title, at) => game(at + 1, title)), ON, list).map((one) => one.title);
+    assert.deepEqual(keptOf("Game (USA) (Rev 2)", "Game (USA)"), ["Game (USA)"], "not the newest revision");
+    assert.deepEqual(keptOf("Other (USA)", "Other (Japan)"), ["Other (USA)"]);
+    assert.deepEqual(keptOf("Third (USA)", "Third (Europe)"), ["Third (USA)"]);
+  });
+
+  describe("a complete edition", () => {
+    const list = cloneMatcher(
+      parseCloneList({
+        variants: [
+          { group: "Sun", titles: [{ searchTerm: "Sun" }], supersets: [{ searchTerm: "Ultra Sun" }] },
+          { group: "Moon", titles: [{ searchTerm: "Moon" }], supersets: [{ searchTerm: "Ultra Sun" }] },
+          { group: "Toy", titles: [{ searchTerm: "Toy" }], supersets: [{ searchTerm: "Toy (Special Edition)" }] },
+          { group: "Quest", titles: [{ searchTerm: "Quest" }], supersets: [{ searchTerm: "Quest Gold" }, { searchTerm: "Quest Silver", priority: 2 }] },
+          // Two that hold each other, which no list should say.
+          { group: "Yin", titles: [{ searchTerm: "Yin" }], supersets: [{ searchTerm: "Yang" }] },
+          { group: "Yang", titles: [{ searchTerm: "Yang" }], supersets: [{ searchTerm: "Yin" }] },
+        ],
+      }),
+    );
+    const complete = selectionFrom({ oneGameOneRom: { enabled: true, languages: ["En"], preferComplete: true } });
+    const keptOf = (selection: OneGameOneRom, ...titles: string[]) => oneGameOneRom(titles.map((title, at) => game(at + 1, title)), selection, list).map((one) => one.title);
+
+    it("is another game unless the owner prefers it", () => {
+      const off = selectionFrom({ oneGameOneRom: { enabled: true, languages: ["En"] } });
+      assert.deepEqual(keptOf(off, "Sun (USA)", "Moon (USA)", "Ultra Sun (USA)"), ["Sun (USA)", "Moon (USA)", "Ultra Sun (USA)"]);
+      assert.deepEqual(keptOf(off, "Toy (USA)", "Toy (USA) (Special Edition)"), ["Toy (USA)"]);
+      assert.notEqual(selectionFingerprint(off), selectionFingerprint(complete), "so a change republishes");
+    });
+
+    it("stands for every game it holds", () => {
+      assert.deepEqual(keptOf(complete, "Sun (USA)", "Moon (USA)", "Ultra Sun (USA)", "Star (USA)"), ["Ultra Sun (USA)", "Star (USA)"]);
+      assert.deepEqual(keptOf(complete, "Toy (USA)", "Toy (USA) (Special Edition)"), ["Toy (USA) (Special Edition)"]);
+      assert.deepEqual(keptOf(complete, "Quest (USA)", "Quest Gold (Europe)", "Quest Silver (USA)"), ["Quest Gold (Europe)"], "the curator's first choice, from any region");
+    });
+
+    it("never costs the owner a game they can read, nor both of a pair", () => {
+      assert.deepEqual(keptOf(complete, "Sun (USA)", "Moon (USA)", "Ultra Sun (Japan)"), ["Sun (USA)", "Moon (USA)", "Ultra Sun (Japan)"]);
+      assert.deepEqual(keptOf(complete, "Sun (USA)", "Ultra Sun (USA) (Beta)"), ["Sun (USA)", "Ultra Sun (USA) (Beta)"]);
+      assert.equal(keptOf(complete, "Yin (USA)", "Yang (USA)").length, 1);
+    });
+
+    it("is compared in each thing by itself: an edition nobody can read never stands for a prototype they can", () => {
+      const readable = selectionFrom({ oneGameOneRom: { enabled: true, languages: ["En"], preferComplete: true, readableOnly: true } });
+      assert.deepEqual(keptOf(readable, "Sun (USA) (Proto)", "Ultra Sun (Japan)"), ["Sun (USA) (Proto)"]);
+    });
+
+    it("replaces nothing when no source holds it, or when only the game is known to be held", () => {
+      const facts = ["Sun (USA)", "Ultra Sun (USA)"].map((title, at) => oneGameOneRomFacts(game(at + 1, title), complete, list));
+      assert.deepEqual(preferEditions([0, 1], new Map(), (at) => facts[at]!, () => true), [1]);
+      assert.deepEqual(preferEditions([0, 1], new Map(), (at) => facts[at]!, () => false), [0, 1]);
+      assert.deepEqual(preferEditions([0, 1], new Map(), (at) => facts[at]!, () => null), [1], "not known to be missing");
+      assert.deepEqual(preferEditions([0, 1], new Map(), (at) => facts[at]!, (at) => (at === 0 ? true : null)), [0, 1]);
+    });
   });
 
   it("loses to the DAT's own parent field", () => {
@@ -838,7 +955,7 @@ describe("1G1R from stored facts (a publish's plan in pieces)", () => {
 
 describe("a fan translation", () => {
   const games = (...titles: string[]) => titles.map((title, id) => ({ id, title }));
-  const kept = (selection: ReturnType<typeof selectionFrom>, titles: string[], groups?: CloneGroups) =>
+  const kept = (selection: ReturnType<typeof selectionFrom>, titles: string[], groups?: CloneMatcher) =>
     oneGameOneRom(games(...titles), selection, groups).map((game) => game.title);
   const usaEurope = selectionFrom({ oneGameOneRom: { enabled: true, regions: ["USA", "Europe"] } });
 
@@ -854,7 +971,7 @@ describe("a fan translation", () => {
 
   it("does not stand for a release the metadata says is already in the owner's language", () => {
     const english = selectionFrom({ oneGameOneRom: { enabled: true, regions: ["USA"], languages: ["En"] } });
-    const groups: CloneGroups = Object.assign(() => null, {
+    const groups: CloneMatcher = Object.assign(() => null, {
       languagesOf: (title: string) => (title === "Pooyan (Japan)" ? ["En"] : title === "Mother (Japan)" ? ["Ja"] : []),
     });
     assert.deepEqual(kept(english, ["Pooyan (Japan)", "Pooyan (Japan) [T+Eng]"], groups), ["Pooyan (Japan)"]);
@@ -931,7 +1048,7 @@ describe("a fan translation", () => {
 describe("only games the owner can read", () => {
   const titles = (...names: string[]) => names.map((title, id) => ({ id, title }));
   const readableOnly = selectionFrom({ oneGameOneRom: { enabled: true, regions: ["USA", "Europe"], readableOnly: true } });
-  const kept = (selection: ReturnType<typeof selectionFrom>, names: string[], groups?: CloneGroups) =>
+  const kept = (selection: ReturnType<typeof selectionFrom>, names: string[], groups?: CloneMatcher) =>
     oneGameOneRom(titles(...names), selection, groups).map((game) => game.title);
 
   it("leaves out a game with no release or translation in the owner's regions or languages", () => {
@@ -943,7 +1060,7 @@ describe("only games the owner can read", () => {
   });
 
   it("keeps a release the metadata says is in the owner's language", () => {
-    const groups: CloneGroups = Object.assign(() => null, { languagesOf: (title: string) => (title === "Pooyan (Japan)" ? ["En"] : []) });
+    const groups: CloneMatcher = Object.assign(() => null, { languagesOf: (title: string) => (title === "Pooyan (Japan)" ? ["En"] : []) });
     assert.deepEqual(kept(readableOnly, ["Pooyan (Japan)"], groups), ["Pooyan (Japan)"]);
   });
 

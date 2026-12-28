@@ -15,7 +15,7 @@ on:
         required: false
         default: ""
       accept_drop:
-        description: "Let a held platform take its new build although games, files or names fall (slugs or slug:field, comma-separated)."
+        description: "Let a held platform take its new build although games, files or names fall (slugs or slug:field, comma-separated). `clone-lists` takes clone lists that were refused."
         required: false
         default: ""
       restore:
@@ -199,11 +199,17 @@ jobs:
           node --max-old-space-size=6144 scripts/catalogue-review.ts ../previous ../catalogue ../review
           # A platform whose games, files or names fall too far keeps its last build (ADR-0116).
           accepted=()
+          lists=()
           IFS=, read -ra drops <<<"$ACCEPT"
-          for drop in "${drops[@]}"; do accepted+=(--accept-drop "$(xargs <<<"$drop")"); done
+          for drop in "${drops[@]}"; do
+            drop="$(xargs <<<"$drop")"
+            if [ "$drop" = clone-lists ]; then lists=(--accept); else accepted+=(--accept-drop "$drop"); fi
+          done
           node --max-old-space-size=6144 scripts/catalogue-guard.ts ../previous ../catalogue --hold --notes ../guard.md "${accepted[@]}"
           # Then the ids games had in it (ADR-0112).
           node --max-old-space-size=6144 scripts/catalogue-former-ids.ts ../previous ../catalogue
+          # Then the commit of retool's clone lists installs group releases by (ADR-0124).
+          node --max-old-space-size=6144 scripts/catalogue-clone-lists.ts ../previous ../catalogue --notes ../guard.md "${lists[@]}"
 
       # Claude Code looks at it in catalogue-review.yml (ADR-0117), which this run's end starts.
       - name: Keep what moved
@@ -236,6 +242,12 @@ jobs:
             scripts/issue-state.sh open "Catalogue: platforms held at their last build" held.md
           else
             scripts/issue-state.sh close "Catalogue: platforms held at their last build" "The last build held none."
+          fi
+          # Whole, since the reasons follow it: it is the last thing in the notes.
+          if sed -n '/^\*\*Clone lists not/,$p' guard.md > lists.md && [ -s lists.md ]; then
+            scripts/issue-state.sh open "Catalogue: newer clone lists not taken" lists.md
+          else
+            scripts/issue-state.sh close "Catalogue: newer clone lists not taken" "The last build took the newest, or was not due to look."
           fi
           scripts/issue-state.sh close "Catalogue: the build failed" "A later build succeeded."
 

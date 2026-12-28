@@ -24,6 +24,7 @@
 
 import { lately } from "../remembered.ts";
 import * as titles from "../sources/titles.ts";
+import type { CloneMatcher, MovedRelease } from "../sources/clonelists.ts";
 import { HASHEOUS_GROUP } from "../sources/hasheous.ts";
 import { FIRMWARE_RULE_REVISION } from "./firmware.ts";
 import { DEFAULT_LISTED, EVERY_KIND, listedFingerprint, type ReleaseKind } from "../sources/release-kinds.ts";
@@ -110,6 +111,12 @@ export interface OneGameOneRom {
    */
   preferOfficial?: boolean;
   /**
+   * **A complete edition stands for the games it holds** (`preferEditions`): a release retool's list says
+   * has all of a game and more replaces it. Off by default, since the two are sold as different games and
+   * an owner looking for the original would find it gone.
+   */
+  preferComplete?: boolean;
+  /**
    * The kinds of release the owner lists (`release-kinds.ts`). The catalogue holds every kind; a game
    * of another kind is left out of the publish before 1G1R chooses, with 1G1R on or off (ADR-0076).
    * Absent means a fresh install's choice.
@@ -124,6 +131,8 @@ export function listedOf(selection: OneGameOneRom): ReadonlySet<ReleaseKind> {
 
 /** Where `rankOf` puts `translationRank`, which `readable` reads. */
 const SUITS_AT = 2;
+/** Where `rankOf` puts whether a release is a complete edition; what comes before it, an edition must match. */
+const EDITION_AT = 4;
 
 /** Whether a kept release, by its rank, may stay listed when the owner keeps only what they can read. */
 export function readable(rank: readonly number[]): boolean {
@@ -138,12 +147,13 @@ export function selectionFrom(value: unknown): OneGameOneRom {
   const raw = block.oneGameOneRom;
   if (typeof raw !== "object" || raw === null) return off;
 
-  const { enabled, regions, languages, readableOnly, preferOfficial, listed } = raw as {
+  const { enabled, regions, languages, readableOnly, preferOfficial, preferComplete, listed } = raw as {
     enabled?: unknown;
     regions?: unknown;
     languages?: unknown;
     readableOnly?: unknown;
     preferOfficial?: unknown;
+    preferComplete?: unknown;
     listed?: unknown;
   };
   // The kinds listed hold whether or not 1G1R is on: they say which games exist for the owner at all.
@@ -177,7 +187,15 @@ export function selectionFrom(value: unknown): OneGameOneRom {
       }
     }
   }
-  return { enabled: true, regions: list, languages: langs, readableOnly: readableOnly === true, preferOfficial: preferOfficial !== false, listed: kinds };
+  return {
+    enabled: true,
+    regions: list,
+    languages: langs,
+    readableOnly: readableOnly === true,
+    preferOfficial: preferOfficial !== false,
+    preferComplete: preferComplete === true,
+    listed: kinds,
+  };
 }
 
 /** A stable fingerprint of the selection, for the "nothing changed" check in publish. */
@@ -191,7 +209,7 @@ export function selectionFingerprint(selection: OneGameOneRom): string {
   // Part of the fingerprint or changing it would not republish: the publisher skips a platform
   // whose selection fingerprint is unchanged, so an added input that is not hashed here is an input
   // that silently does nothing.
-  return `on:r${RANKING_REVISION}:${regions}:lang:${languages}${selection.readableOnly === true ? ":readable" : ""}${selection.preferOfficial === false ? ":fan" : ""}:fw${FIRMWARE_RULE_REVISION}${kinds}`;
+  return `on:r${RANKING_REVISION}:${regions}:lang:${languages}${selection.readableOnly === true ? ":readable" : ""}${selection.preferOfficial === false ? ":fan" : ""}${selection.preferComplete === true ? ":complete" : ""}:fw${FIRMWARE_RULE_REVISION}${kinds}`;
 }
 
 /**
@@ -247,8 +265,11 @@ export function selectionFingerprint(selection: OneGameOneRom): string {
  * |    | (`ownName` in `trusted.ts`): 39 more 32X games held by name |
  * | 28 | 2026-12-24: a dated build with no `(Beta)` ranks as one (`DATED_BUILD`): `Doom (1994-09-09)` |
  * | 29 | 2026-12-25: a disc whose files are fewer than its tracks ranks behind every whole one (`lacksTracks`) |
+ * | 30 | 2026-12-28: a release the curated list makes an exception of joins the game it is, not the one it |
+ * |    | is named for (`movedTo`); among equals in language and region, the release RetroAchievements |
+ * |    | supports ranks first (`supports`) |
  */
-export const RANKING_REVISION = 29;
+export const RANKING_REVISION = 30;
 
 /**
  * The group a candidate belongs to: the DAT's own set name when it has one, else the title.
@@ -260,7 +281,7 @@ export const RANKING_REVISION = 29;
  *
  * Titles remain the fallback because No-Intro and Redump publish no set names at all.
  */
-export function groupKeysOf(candidate: OneGameOneRomCandidate, cloneGroups?: CloneGroups, parsed?: Parsed): string[] {
+export function groupKeysOf(candidate: OneGameOneRomCandidate, cloneGroups?: CloneMatcher, parsed?: Parsed): string[] {
   const set = candidate.cloneOf !== undefined && candidate.cloneOf !== "" ? candidate.cloneOf : candidate.setName;
   const fromDat = set !== undefined && set !== "" && !set.startsWith(HASHEOUS_GROUP);
 
@@ -274,6 +295,13 @@ export function groupKeysOf(candidate: OneGameOneRomCandidate, cloneGroups?: Clo
   // of the curated list, as an authority, split `Super Mario Land 2 - 6 Golden Coins` from
   // `6-tsu no Kinka`, which Hasheous keeps as two games and retool's list joins. The list is given
   // the full title, because its non-`short` name types compare against exactly that.
+  //
+  // **Except where the curated list says a release is another game than its name** (`movedTo`): `Adventures of
+  // Lolo (Japan)` is the game sold elsewhere as `Adventures of Lolo 2`. Everything below reads the name, or
+  // comes from a source that did, so none of it may join the release back to the game it is not.
+  const moved = cloneGroups?.movedTo?.(candidate.title) ?? movedByFile(candidate, cloneGroups);
+  if (moved !== null && moved !== undefined) return [`group:${moved.group}`, ...(moved.name === null ? [] : [groupKey(parseQualifiers(moved.name).base)])];
+
   const base = (parsed ?? parseQualifiers(candidate.title)).base;
   const keys = [groupKey(base)];
   // **A possessive is written with and without its apostrophe**: `Brian Clough's Football Fortunes`
@@ -308,6 +336,16 @@ export function groupKeysOf(candidate: OneGameOneRomCandidate, cloneGroups?: Clo
     if (POSSESSIVE.test(romBase)) keys.push(sized(groupKey(romBase, true)));
   }
   return keys;
+}
+
+/**
+ * `movedTo` by its file's name, for a release whose title names no language: a record's title can leave the tags
+ * out that its file carries (`Junior Brain Trainer (Europe)`, whose file says `(Fr,Nl,Sv,No,Da,Fi)`).
+ */
+function movedByFile(candidate: OneGameOneRomCandidate, cloneGroups?: CloneMatcher): MovedRelease | null {
+  const rom = candidate.parts?.[0]?.rom;
+  if (rom === undefined || languagesIn(candidate.title).length > 0) return null;
+  return cloneGroups?.movedTo?.(stripExtension(rom)) ?? null;
 }
 
 /** The smallest file one disc of a game is: below it, sizes repeat across games (cartridges are powers of two). */
@@ -614,19 +652,6 @@ function isLanguageGroup(group: string): boolean {
   return tokens.every((token) => languagesIn(`(${token})`).length === 1);
 }
 
-/**
- * A curated grouping: a full title in, that title's canonical group key out (or null).
- *
- * Produced by `sources/clonelists.ts::cloneMatcher`. A function rather than a map because retool's
- * `regex` and `regionFree` name types compare against the **full** title, not a folded key — a map
- * could only ever serve the `short` tier. Kept structural here so the selector has no dependency on
- * how the list was fetched or stored.
- */
-export type CloneGroups = ((fullName: string) => string | null) & {
-  /** A release's languages from retool's metadata, by its full name (`sources/clonelists.ts`). */
-  languagesOf?: (fullName: string) => string[];
-};
-
 /** A fan translation's language, as a DAT writes it in a 1G1R language list (`En`), or null. */
 const TRANSLATION = /\[T[+-]([A-Za-z]{2,3})[^\]]*\]|\[tr\s+([a-z]{2})\b[^\]]*\]/;
 export function translationLanguage(title: string): string | null {
@@ -747,7 +772,7 @@ export interface OneGameOneRomCandidate {
   /** The DAT's quality marker for the file that would be served: `verified`, `good`, `baddump`. */
   status?: string;
   /** The game's files, the first being the one served: its name and size join the dump lists' names. */
-  parts?: readonly { rom: string; size: number | null }[];
+  parts?: readonly { rom: string; size: number | null; sha1?: string; altSha1?: readonly string[] }[];
 }
 
 /**
@@ -795,7 +820,7 @@ export function suitsSelection(title: string, selection: OneGameOneRom): boolean
  * looks: without it a rebuild could pick a different winner from an unordered set and the
  * published id would change on every pass.
  */
-export function rankOf(candidate: OneGameOneRomCandidate, selection: OneGameOneRom, parsed?: Parsed, languagesOf?: (fullName: string) => string[]): number[] {
+export function rankOf(candidate: OneGameOneRomCandidate, selection: OneGameOneRom, parsed?: Parsed, cloneGroups?: CloneMatcher): number[] {
   // Parsed once per game by the caller: a plan ranks tens of thousands of titles in one call.
   const { base, region, revision } = parsed ?? parseQualifiers(candidate.title);
   // **Every region the title declares, not just the first.** `parseQualifiers` answers one name,
@@ -837,10 +862,16 @@ export function rankOf(candidate: OneGameOneRomCandidate, selection: OneGameOneR
     // A bad, hacked or cracked dump never stands for a game a sound one exists of.
     // Nor does a disc the catalogue has only some tracks of.
     lacksTracks(candidate) ? LACKS_TRACKS : dumpFlagRank(candidate.title),
-    translationRank(candidate, selection, languagesOf),
+    translationRank(candidate, selection, cloneGroups?.languagesOf),
     reissueRank(candidate.title),
+    // An edition named as its game with a tag is in the game's own group; one with a name of its own
+    // stands for it in `preferEditions`.
+    selection.preferComplete === true && (cloneGroups?.completes?.(candidate.title) ?? null) === null ? 1 : 0,
     regionRank,
     languageRank,
+    // **The release RetroAchievements supports, among equals in language and region**: achievements work
+    // only with the files it lists, often a game's first pressing and not its newest revision.
+    cloneGroups?.supports === undefined || supported(candidate, cloneGroups.supports) ? 0 : 1,
     editionTags(base),
     statusRank(candidate.status),
     -version,
@@ -850,6 +881,13 @@ export function rankOf(candidate: OneGameOneRomCandidate, selection: OneGameOneR
     namedAsFile(candidate, base) ? 0 : 1,
     candidate.id,
   ];
+}
+
+/** Whether RetroAchievements supports a release, by its title, its first file's name or any file's SHA-1. */
+function supported(candidate: OneGameOneRomCandidate, supports: NonNullable<CloneMatcher["supports"]>): boolean {
+  const parts = candidate.parts ?? [];
+  const names = [candidate.title, ...(parts[0] === undefined ? [] : [stripExtension(parts[0].rom)])];
+  return supports(names, parts.flatMap((part) => [...(part.sha1 ? [part.sha1] : []), ...(part.altSha1 ?? [])]));
 }
 
 /** Whether a candidate's title names the same game as its served file, or it has no file to compare. */
@@ -879,13 +917,17 @@ export function better(left: readonly number[], right: readonly number[]): boole
 export function oneGameOneRom<T extends OneGameOneRomCandidate>(
   games: readonly T[],
   selection: OneGameOneRom,
-  cloneGroups?: CloneGroups,
+  cloneGroups?: CloneMatcher,
 ): T[] {
   if (!selection.enabled) return [...games];
   const parsedOf = games.map((game) => parseQualifiers(game.title));
   const keysOf = games.map((game, at) => groupKeysOf(game, cloneGroups, parsedOf[at]));
-  const rankAt = (at: number) => rankOf(games[at]!, selection, parsedOf[at], cloneGroups?.languagesOf);
-  const chosen = chooseOneGameOneRom(keysOf, (at) => discOf(games[at]!), rankAt, (at) => discsOf(games[at]!) ?? undefined, (at) => fanLanguage(games[at]!.title) !== null);
+  const rankAt = (at: number) => rankOf(games[at]!, selection, parsedOf[at], cloneGroups);
+  const groups = selection.preferComplete === true ? new Map<number, number[]>() : undefined;
+  let chosen = chooseOneGameOneRom(keysOf, (at) => discOf(games[at]!), rankAt, (at) => discsOf(games[at]!) ?? undefined, (at) => fanLanguage(games[at]!.title) !== null, groups);
+  if (groups !== undefined) {
+    chosen = preferEditions(chosen, groups, (at) => ({ keys: keysOf[at]!, rank: rankAt(at), ...completesOf(games[at]!, selection, cloneGroups) }), () => null);
+  }
   return (selection.readableOnly === true ? chosen.filter((at) => readable(rankAt(at))) : chosen).map((at) => games[at]!);
 }
 
@@ -904,6 +946,8 @@ export interface OneGameOneRomFacts {
   discs?: number;
   /** A fan work: a translation or an undub (`fanLanguage`). */
   fan?: true;
+  /** The group keys of the games a complete edition holds, for an owner who prefers those (`preferEditions`). */
+  completes?: string[];
 }
 
 /** A one-file game of a disc's size, as the same-disc join reads it. */
@@ -914,17 +958,25 @@ export interface DiscFacts {
 }
 
 /** {@link OneGameOneRomFacts} for one game; ranked whether or not its group turns out to need it. */
-export function oneGameOneRomFacts(game: OneGameOneRomCandidate, selection: OneGameOneRom, cloneGroups?: CloneGroups): OneGameOneRomFacts {
+export function oneGameOneRomFacts(game: OneGameOneRomCandidate, selection: OneGameOneRom, cloneGroups?: CloneMatcher): OneGameOneRomFacts {
   const parsed = parseQualifiers(game.title);
   const disc = discOf(game);
   const discs = discsOf(game);
   return {
     keys: groupKeysOf(game, cloneGroups, parsed),
-    rank: rankOf(game, selection, parsed, cloneGroups?.languagesOf),
+    rank: rankOf(game, selection, parsed, cloneGroups),
     ...(disc === null ? {} : { disc }),
     ...(discs === null ? {} : { discs }),
     ...(fanLanguage(game.title) === null ? {} : { fan: true as const }),
+    ...completesOf(game, selection, cloneGroups),
   };
+}
+
+/** {@link OneGameOneRomFacts.completes} for one game; nothing when the owner has not asked for editions. */
+function completesOf(game: OneGameOneRomCandidate, selection: OneGameOneRom, cloneGroups?: CloneMatcher): Pick<OneGameOneRomFacts, "completes"> {
+  const held = selection.preferComplete === true ? (cloneGroups?.completes?.(game.title) ?? null) : null;
+  if (held === null) return {};
+  return { completes: [...held.groups.map((group) => `group:${group}`), ...held.names.map((name) => groupKey(parseQualifiers(name).base))] };
 }
 
 /** A disc number a file's name gives (`(Disc 2)`, `(CD 1)`). */
@@ -1080,6 +1132,53 @@ export async function preferSourced(
     }
   }
   return [...out].sort((a, b) => a - b);
+}
+
+/**
+ * **A kept complete edition takes the place of the games it holds** (`preferComplete`). Decided after every
+ * game has its release, not by joining the two: an edition often holds several games, and joined, one
+ * that does not suit the owner would leave only one of them.
+ *
+ * The edition must be no worse than the game it replaces in anything that comes before region (a sound release, in
+ * a language the owner reads). `hasSource` must not say that nothing holds it, nor be unsure of it while it
+ * knows of a copy of the game.
+ */
+export function preferEditions(
+  kept: readonly number[],
+  groups: ReadonlyMap<number, readonly number[]>,
+  factsAt: (at: number) => Pick<OneGameOneRomFacts, "keys" | "rank" | "completes">,
+  hasSource: (at: number) => boolean | null,
+): number[] {
+  const facts = new Map(kept.map((at) => [at, factsAt(at)]));
+  const editions = kept.filter((at) => (facts.get(at)!.completes?.length ?? 0) > 0 && hasSource(at) !== false);
+  if (editions.length === 0) return [...kept];
+
+  const groupOf = new Map<number, readonly number[]>();
+  for (const group of groups.values()) for (const at of group) groupOf.set(at, group);
+  const byKey = new Map<string, Set<number>>();
+  for (const at of kept) {
+    for (const member of groupOf.get(at) ?? [at]) {
+      for (const key of (facts.get(member) ?? factsAt(member)).keys) byKey.set(key, (byKey.get(key) ?? new Set()).add(at));
+    }
+  }
+
+  /** Each game replaced, and the edition standing for it. */
+  const replacedBy = new Map<number, number>();
+  for (const edition of editions) {
+    const { rank, completes = [] } = facts.get(edition)!;
+    for (const game of completes.flatMap((key) => [...(byKey.get(key) ?? [])])) {
+      if (game === edition || replacedBy.has(game) || (groupOf.has(game) && groupOf.get(game) === groupOf.get(edition))) continue;
+      const replaced = facts.get(game)!.rank;
+      // Each by itself: compared in order, an unreadable edition stood for a prototype the owner could read.
+      if (rank.slice(0, EDITION_AT).some((value, index) => value > replaced[index]!)) continue;
+      if (hasSource(game) === true && hasSource(edition) !== true) continue;
+      // Two lists' editions that hold each other must not both go.
+      let standing: number | undefined = edition;
+      while (standing !== undefined && standing !== game) standing = replacedBy.get(standing);
+      if (standing === undefined) replacedBy.set(game, edition);
+    }
+  }
+  return kept.filter((at) => !replacedBy.has(at));
 }
 
 /**
