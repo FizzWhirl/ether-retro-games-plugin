@@ -10,6 +10,7 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 - **A newer catalogue starts arriving within 15 minutes, not up to a day later.** The plugin asks for it every 15 minutes, with one small request, then brings the platforms up to date one after another.
 - **An update of a platform whose games did not change is much quicker.** With one release per game on, every update chose each game's release again, eight minutes for PlayStation 2. The choice is now kept until the games, your choices or the known copies change, so the first update after installing this version still takes the time.
+- **The setup's Connect a device step says you can approve the device there**, with no code to type. It already worked in Argosy and Grout, but the step only mentioned the one-time code.
 
 ### Fixed
 

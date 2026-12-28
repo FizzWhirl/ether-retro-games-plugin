@@ -151,9 +151,13 @@ stays empty. Each client first asks
 `/api/heartbeat` with no token, at every launch too; the adapter declares it a public path, so Ether
 relays it and the plugin answers RomM's version without touching anything.
 
-- **Device pairing** (each client's default): the client shows a six-character code. A signed-in
-  person approves it on Ether, at `/ether/me` (the client's link climbs out of `/romm` to it), or the
-  owner under the viewer on Connect apps. The client then holds an Ether token for that viewer.
+- **Device pairing** (each client's default): the client asks, and someone approves it on Ether: the
+  owner in the setup's *Connect a device* step or under the viewer on Connect apps, or a signed-in
+  person at `/ether/me` (the client's link climbs out of `/romm` to it). Argosy also shows the
+  six-character code, which the owner can type into *Approve a TV code* on the viewer's page; Grout
+  shows only the QR code of the link (`ui/device_pairing.go`). The client then holds an Ether token
+  for that viewer. Both ways seen on the test instance (Ether 0.4.2, 2026-12-28), with requests like
+  Argosy's: the step's data listed each one, and each approval signed the device in.
 - **Pairing code**: on Connect apps, *Create one-time code* for the RomM app (eight characters, the
   length Argosy's field takes; five minutes, good once); type it into the client.
 
