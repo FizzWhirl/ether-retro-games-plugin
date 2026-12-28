@@ -17,8 +17,11 @@ import {
   cloneListUrl,
   cloneMatcher,
   groupingKey,
+  cloneListRef,
+  keepCloneListRef,
   loadCloneGroups,
   parseCloneList,
+  parseSupported,
   shortName,
   saveCloneList,
 } from "../src/sources/clonelists.ts";
@@ -53,11 +56,12 @@ describe("reading a clone list", () => {
     assert.ok(marked.length > 0, "the fixture does contain priorities");
   });
 
-  it("drops a group of one, which states nothing", () => {
-    // A single-title group would add a mapping to itself and inflate every count.
+  it("drops a group of one that says nothing more", () => {
+    // It would add a mapping to itself and inflate every count.
     for (const group of [...ATARI.groups, ...AMIGA.groups]) {
-      assert.ok(group.titles.length > 1, `${group.group} has ${group.titles.length}`);
+      assert.ok(group.titles.length > 1 || group.editions !== undefined || group.titles[0]!.rules !== undefined, `${group.group} has ${group.titles.length}`);
     }
+    assert.ok(ATARI.groups.some((group) => group.titles.length === 1), "one with a complete edition is kept");
   });
 
   it("refuses a document it does not recognise instead of returning nothing", () => {
@@ -101,6 +105,82 @@ describe("the grouping lookup", () => {
     assert.equal(AMIGA.name, "Commodore - Amiga (No-Intro)");
     assert.equal(AMIGA.groups.length, 0, "two entries, no multi-title groups");
     assert.equal(cloneMatcher(AMIGA)("Anything (USA)"), null);
+  });
+});
+
+describe("what a list says beside its groups", () => {
+  const variant = (group: string, titles: unknown[], more: object = {}) => ({ group, titles, ...more });
+  const matcherOf = (variants: unknown[], extra: object = {}) => cloneMatcher({ ...parseCloneList({ variants }), ...extra });
+
+  it("reads the filters that move a release, and drops those with a condition it does not know", () => {
+    const filters = [
+      { conditions: { matchRegions: ["Japan"] }, results: { group: "Two" } },
+      { conditions: { matchRegions: ["Japan"], regionOrder: { higherRegions: ["Japan"], lowerRegions: ["USA"] } }, results: { group: "Three" } },
+      { conditions: { matchString: "Beta" }, results: { categories: ["Preproduction"] } },
+      { conditions: {}, results: { group: "Everything" } },
+    ];
+    const list = parseCloneList({ variants: [variant("One", [{ searchTerm: "One", filters }])] });
+    assert.deepEqual(list.groups, [{ group: "One", titles: [{ term: "One", priority: null, nameType: "short", rules: [{ regions: ["Japan"], group: "Two" }] }] }]);
+  });
+
+  it("moves a release only when every condition is met", () => {
+    const filters = [{ conditions: { matchRegions: ["Europe"], matchLanguages: ["De", "En"], matchString: "\\(Beta" }, results: { group: "Other Game" } }];
+    const match = matcherOf([variant("Game", [{ searchTerm: "Game", filters }])], { languages: { "Game (Europe) (Beta)": "En,De" } });
+    assert.deepEqual(match.movedTo!("Game (Europe) (En,De) (Beta 1)"), { group: "other game", name: "Other Game" });
+    assert.deepEqual(match.movedTo!("Game (Europe) (Beta)"), { group: "other game", name: "Other Game" }, "languages from the metadata");
+    assert.equal(match.movedTo!("Game (USA) (En,De) (Beta 1)"), null);
+    assert.equal(match.movedTo!("Game (Europe) (En) (Beta 1)"), null, "all of the languages, as retool reads it");
+    assert.equal(match.movedTo!("Game (Europe) (En,De)"), null);
+    assert.equal(match.movedTo!("Another (Europe) (En,De) (Beta 1)"), null);
+  });
+
+  it("moves a translation with the release it is of, and keeps a tagged group a game of its own", () => {
+    const filters = [{ conditions: { matchRegions: ["Japan"] }, results: { group: "King's Field (Japan)" } }];
+    const match = matcherOf([variant("King's Field", [{ searchTerm: "King's Field", filters }])]);
+    const alone = { group: "king s field japan", name: null };
+    assert.deepEqual(match.movedTo!("King's Field (Japan)"), alone);
+    assert.deepEqual(match.movedTo!("King's Field (Japan) [T-En by Somebody v1.0]"), alone);
+  });
+
+  it("knows a complete edition, and by its tag where only that tells it apart", () => {
+    const match = matcherOf([
+      variant("Toy", [{ searchTerm: "Toy" }], { supersets: [{ searchTerm: "Toy (Special Edition)" }, { searchTerm: "Toy Deluxe (Disc 1)", priority: 2 }] }),
+      variant("Toy Two", [], { supersets: [{ searchTerm: "Toy Deluxe" }] }),
+    ]);
+    assert.equal(match.completes!("Toy (USA)"), null);
+    assert.deepEqual(match.completes!("Toy (USA) (Special Edition)"), { groups: ["toy"], names: ["Toy Deluxe (Disc 1)"] });
+    assert.deepEqual(match.completes!("Toy Deluxe (Europe)"), { groups: ["toy", "toy two"], names: [] });
+    assert.equal(match("Toy Two (USA)"), "toy two", "a variant that names no title is the game it is named for");
+  });
+
+  it("knows a supported release by its file, or by its name without the disc", () => {
+    const supported = parseSupported({ retroachievements: [{ name: "Cart (USA)", sha1: "A".repeat(40) }, { name: "Discs (USA) (Disc 1)", sha1: "" }, null] });
+    const match = matcherOf([], { supported });
+    assert.ok(match.supports!([], ["a".repeat(40)]));
+    assert.ok(match.supports!(["Discs (USA)"], []));
+    assert.ok(match.supports!(["Discs (USA) (Disc 2)"], []));
+    assert.ok(!match.supports!(["Cart (Europe)"], ["b".repeat(40)]));
+    assert.deepEqual(parseSupported(null), []);
+  });
+});
+
+describe("the commit the lists are read from", () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+
+  it("is this plugin's own until a catalogue names one", async () => {
+    const { kv } = new MemoryHost();
+    assert.match(CLONE_LIST_SOURCE.ref, /^[0-9a-f]{40}$/, "a commit, not a branch");
+    assert.equal(await cloneListRef(kv), CLONE_LIST_SOURCE.ref);
+    await keepCloneListRef(kv, commit);
+    assert.equal(await cloneListRef(kv), commit);
+    await keepCloneListRef(kv, undefined);
+    assert.equal(await cloneListRef(kv), commit, "an older build, which names none, changes nothing");
+  });
+
+  it("is only ever a commit", async () => {
+    const { kv } = new MemoryHost();
+    for (const bad of ["main", `${commit}/../..`, "", 7, null]) await keepCloneListRef(kv, bad);
+    assert.equal(await cloneListRef(kv), CLONE_LIST_SOURCE.ref);
   });
 });
 

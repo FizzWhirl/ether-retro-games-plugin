@@ -434,6 +434,17 @@
             "key": "oneGameOneRomEnabled",
             "equals": true
           }
+        },
+        {
+          "key": "oneGameOneRomPreferComplete",
+          "kind": "bool",
+          "label": "Prefer complete editions",
+          "description": "When a later edition has all of a game and more, such as a game of the year edition, list it and leave out the original.",
+          "default": false,
+          "visibleWhen": {
+            "key": "oneGameOneRomEnabled",
+            "equals": true
+          }
         }
       ]
     },

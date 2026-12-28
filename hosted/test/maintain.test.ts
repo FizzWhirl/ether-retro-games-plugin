@@ -31,7 +31,7 @@ import { BlobStore } from "../src/sources/blob.ts";
 import { INGEST_FORMAT, Ingest } from "../src/sources/ingest.ts";
 import { IndexStore, KEY_PREFIX } from "../src/sources/store.ts";
 import { KIND_KEY, LIBRARY_KEY } from "../src/library.ts";
-import { CLONE_LISTS, cloneListKey, cloneListUrl } from "../src/sources/clonelists.ts";
+import { CLONE_LIST_SOURCE, CLONE_LISTS, cloneListKey, cloneListUrl, keepCloneListRef } from "../src/sources/clonelists.ts";
 import { utf8Encode } from "../src/sources/bytes.ts";
 import { zipBuild } from "../src/testing/digest.ts";
 import { PINNED_PLATFORMS } from "../src/sources/pinned.ts";
@@ -1034,6 +1034,26 @@ describe("curated clone lists", () => {
     assert.deepEqual(first.cloneLists, [PS2]);
     const second = await maintain(host, options);
     assert.equal(second.cloneLists, undefined, "a list fetched seconds ago is not fetched again");
+    const later = await maintain(host, { ...options, now: () => Date.now() + 60 * 24 * 60 * 60 * 1000 });
+    assert.equal(later.cloneLists, undefined, "nor ever: a commit's files do not change");
+  });
+
+  it("fetches the lists again from the commit a newer catalogue names, and drops the earlier version's keys", async () => {
+    const host = hostWithList();
+    await new Ingest({ blobs: new BlobStore(host, LIBRARY_KEY), store: new IndexStore(host.kv, host), kv: host.kv }).platform(PS2);
+    for (const part of ["", ":due", ":fetched"]) await host.kv.put(`clonelists:v1:${PS2}${part}`, "x");
+    const commit = "0123456789abcdef0123456789abcdef01234567";
+    await keepCloneListRef(host.kv, commit);
+    const asked: string[] = [];
+    const fetch = host.http.fetch.bind(host.http);
+    host.http.fetch = async (request) => {
+      asked.push(request.url);
+      return await fetch({ ...request, url: request.url.replace(commit, CLONE_LIST_SOURCE.ref) });
+    };
+    const slice = await maintain(host, { budgetMs: 120_000, sources: [pinned(PS2)], dumps: false, buildIndex: false, now: () => Date.now() });
+    assert.deepEqual(slice.cloneLists, [PS2], slice.detail);
+    assert.ok(asked.includes(cloneListUrl(CLONE_LISTS[PS2]!, commit)));
+    assert.deepEqual(await host.kv.list("clonelists:v1:"), []);
   });
 
   it("waits six hours after a list that could not be fetched, then asks again", async () => {

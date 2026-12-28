@@ -1281,6 +1281,7 @@
   var LANGUAGES_KEY = "oneGameOneRomLanguages";
   var READABLE_ONLY_KEY = "oneGameOneRomReadableOnly";
   var PREFER_OFFICIAL_KEY = "oneGameOneRomPreferOfficial";
+  var PREFER_COMPLETE_KEY = "oneGameOneRomPreferComplete";
   var LISTED_KINDS_KEY = "listedKinds";
   var PLATFORMS_LEFT_OUT_KEY = "platformsLeftOut";
   var INDEXER_SKIP_KEY = "indexerSkip";
@@ -1300,6 +1301,7 @@
     "oneGameOneRomEnabled",
     READABLE_ONLY_KEY,
     PREFER_OFFICIAL_KEY,
+    PREFER_COMPLETE_KEY,
     REGION_ORDER_KEY,
     LANGUAGES_KEY,
     AI_COLLECTIONS_KEY,
@@ -1345,6 +1347,7 @@
       listed: [...listedKinds(document)],
       readableOnly: document[READABLE_ONLY_KEY],
       preferOfficial: document[PREFER_OFFICIAL_KEY],
+      preferComplete: document[PREFER_COMPLETE_KEY],
       regions: entriesOf(document[REGION_ORDER_KEY]),
       languages: entriesOf(document[LANGUAGES_KEY])
     };
@@ -1417,7 +1420,7 @@
   }
   function settingsErrors(document) {
     const errors = {};
-    const booleans = [...SOURCE_TOGGLES.map((toggle) => toggle.flat), "oneGameOneRomEnabled", READABLE_ONLY_KEY, PREFER_OFFICIAL_KEY];
+    const booleans = [...SOURCE_TOGGLES.map((toggle) => toggle.flat), "oneGameOneRomEnabled", READABLE_ONLY_KEY, PREFER_OFFICIAL_KEY, PREFER_COMPLETE_KEY];
     const rawEssentials = document[AI_ESSENTIALS_KEY];
     if (rawEssentials !== void 0 && rawEssentials !== null && rawEssentials !== "none" && rawEssentials !== "main" && rawEssentials !== "custom") {
       errors[AI_ESSENTIALS_KEY] = "Choose None, Main platforms or Choose platforms.";
@@ -9606,6 +9609,461 @@ ${credentials.password}`;
     return out.subarray(0, at);
   }
 
+  // src/sources/clonelists.ts
+  var CLONE_LIST_SOURCE = {
+    repo: "unexpectedpanda/retool-clonelists-metadata",
+    licence: "BSD-3-Clause",
+    /**
+     * The commit read when the built catalogue names none ({@link cloneListRef}). **Never `main`**: a list
+     * decides which releases are one game, so an upstream edit must not reorganise every install's games
+     * overnight. The catalogue build tries a newer commit on the games it just built, and names it once it
+     * passes (`scripts/catalogue-clone-lists.ts`, ADR-0124).
+     */
+    ref: "28a2f0da4e615fd7daa541b5cff346f5d1daefc2"
+  };
+  function pinnedUrl(folder, name, ref2) {
+    const encoded = encodeURIComponent(name).replace(/%2F/g, "/");
+    return `https://raw.githubusercontent.com/${CLONE_LIST_SOURCE.repo}/${ref2}/${folder}/${encoded}.json`;
+  }
+  function metadataUrl(name, ref2 = CLONE_LIST_SOURCE.ref) {
+    return pinnedUrl("metadata", name, ref2);
+  }
+  function supportedUrl(name, ref2 = CLONE_LIST_SOURCE.ref) {
+    return pinnedUrl("retroachievements", name, ref2);
+  }
+  function parseLanguageMetadata(json2) {
+    const out = {};
+    if (typeof json2 !== "object" || json2 === null) return out;
+    for (const [title, entry2] of Object.entries(json2)) {
+      const languages = entry2?.languages;
+      if (!Array.isArray(languages)) continue;
+      const codes = languages.filter((code) => typeof code === "string" && code !== "");
+      if (codes.length > 0) out[title] = codes.join(",");
+    }
+    return out;
+  }
+  var SHA1_KEPT = 16;
+  var DISC_TAG2 = /\s*\((?:disc|disk|cd|dvd)\b[^()]*\)/gi;
+  function parseSupported(json2) {
+    const entries = json2?.retroachievements;
+    if (!Array.isArray(entries)) return [];
+    const out = /* @__PURE__ */ new Set();
+    for (const entry2 of entries) {
+      if (typeof entry2?.sha1 === "string" && /^[0-9a-f]{40}$/i.test(entry2.sha1)) out.add(entry2.sha1.slice(0, SHA1_KEPT).toLowerCase());
+      if (typeof entry2?.name === "string" && entry2.name !== "") out.add(entry2.name.replace(DISC_TAG2, ""));
+    }
+    return [...out];
+  }
+  function parseCloneList(json2) {
+    if (typeof json2 !== "object" || json2 === null) throw new Error("a clone list must be an object");
+    const root = json2;
+    const description = root.description ?? {};
+    if (!Array.isArray(root.variants)) throw new Error("a clone list must have a `variants` array");
+    const groups = [];
+    for (const entry2 of root.variants) {
+      if (typeof entry2 !== "object" || entry2 === null) continue;
+      const variant = entry2;
+      const group = typeof variant.group === "string" ? variant.group.trim() : "";
+      if (group === "") continue;
+      const titles = termsIn(variant.titles).map(({ term, nameType, priority, filters }) => {
+        const rules = rulesIn(filters);
+        return { term, priority, nameType, ...rules.length > 0 ? { rules } : {} };
+      });
+      const editions = termsIn(variant.supersets).map(({ term, nameType, priority }) => ({ term, nameType, priority: priority ?? 1 }));
+      if (titles.length === 0 && editions.length > 0) titles.push({ term: group, priority: null, nameType: "short" });
+      if (titles.length > 1 || editions.length > 0 || titles.some((title) => title.rules !== void 0)) {
+        groups.push({ group, titles, ...editions.length > 0 ? { editions } : {} });
+      }
+    }
+    return {
+      name: typeof description.name === "string" ? description.name : "",
+      lastUpdated: typeof description.lastUpdated === "string" ? description.lastUpdated : "",
+      groups
+    };
+  }
+  function termsIn(value) {
+    if (!Array.isArray(value)) return [];
+    return value.flatMap((item) => {
+      const term = typeof item?.searchTerm === "string" ? item.searchTerm.trim() : "";
+      if (term === "") return [];
+      const priority = typeof item.priority === "number" && Number.isFinite(item.priority) ? item.priority : null;
+      return [{ term, nameType: nameTypeOf(item.nameType), priority, filters: item.filters }];
+    });
+  }
+  function rulesIn(filters) {
+    if (!Array.isArray(filters)) return [];
+    const rules = [];
+    for (const filter of filters) {
+      const conditions = filter?.conditions ?? {};
+      if (Object.keys(conditions).some((name) => name !== "matchRegions" && name !== "matchLanguages" && name !== "matchString")) continue;
+      const regions = stringsIn(conditions.matchRegions);
+      const languages = stringsIn(conditions.matchLanguages);
+      const pattern = typeof conditions.matchString === "string" ? conditions.matchString : "";
+      if (regions.length === 0 && languages.length === 0 && pattern === "") continue;
+      const group = typeof filter?.results?.group === "string" ? filter.results.group.trim() : "";
+      const superset = filter?.results?.superset === true;
+      if (group === "" && !superset) continue;
+      rules.push({
+        ...regions.length > 0 ? { regions } : {},
+        ...languages.length > 0 ? { languages } : {},
+        ...pattern !== "" ? { pattern } : {},
+        ...group !== "" ? { group } : {},
+        ...superset ? { superset: true } : {}
+      });
+    }
+    return rules;
+  }
+  function stringsIn(value) {
+    return Array.isArray(value) ? value.filter((entry2) => typeof entry2 === "string" && entry2 !== "") : [];
+  }
+  function nameTypeOf(value) {
+    if (value === "full" || value === "regex" || value === "regionFree" || value === "short") return value;
+    return "short";
+  }
+  function groupLookup(list) {
+    const lookup = /* @__PURE__ */ new Map();
+    for (const group of list.groups) {
+      const key = shortName(group.group);
+      lookup.set(key, key);
+      for (const title of group.titles) {
+        if (title.nameType !== "short") continue;
+        lookup.set(shortName(title.term), key);
+      }
+    }
+    return lookup;
+  }
+  function shortName(name) {
+    return groupingKey(name.replace(/\([^()]*\)/g, " "));
+  }
+  function cloneMatcher(list) {
+    const shortKeys = groupLookup(list);
+    const literal = /* @__PURE__ */ new Map();
+    const regionFree = /* @__PURE__ */ new Map();
+    const patterns2 = [];
+    let order = 0;
+    const add = (map, key, entry2) => {
+      const list2 = map.get(key);
+      if (list2 === void 0) map.set(key, [entry2]);
+      else list2.push(entry2);
+    };
+    for (const group of list.groups) {
+      const key = groupingKey(group.group);
+      for (const title of group.titles) {
+        if (title.nameType === "short") continue;
+        const entry2 = { group: key, term: title.term, rank: title.nameType === "regionFree" ? 1 : title.nameType === "regex" ? 2 : 0, order: order++ };
+        if (title.nameType !== "regex") add(literal, title.term, { ...entry2, rank: 0 });
+        if (title.nameType === "regionFree") add(regionFree, title.term, entry2);
+        if (title.nameType === "regex") {
+          try {
+            patterns2.push({ ...entry2, pattern: new RegExp(`^(?:${title.term})$`) });
+          } catch {
+          }
+        }
+      }
+    }
+    const matcher = (fullName) => {
+      let best3 = null;
+      const consider = (entry2, rank) => {
+        const length = entry2.term.length;
+        if (best3 === null || rank < best3.rank || rank === best3.rank && (length > best3.length || length === best3.length && entry2.order < best3.order)) {
+          best3 = { group: entry2.group, rank, length, order: entry2.order };
+        }
+      };
+      for (const entry2 of literal.get(fullName) ?? []) consider(entry2, 0);
+      if (regionFree.size > 0) for (const entry2 of regionFree.get(regionFreeName(fullName)) ?? []) consider(entry2, entry2.rank);
+      for (const entry2 of patterns2) if (entry2.pattern.test(fullName)) consider(entry2, fullName === entry2.term ? 0 : entry2.rank);
+      const shortKey = shortKeys.get(shortName(fullName));
+      if (shortKey !== void 0 && (best3 === null || best3.rank > 3)) best3 = { group: shortKey, rank: 3, length: 0, order: Number.MAX_SAFE_INTEGER };
+      return best3 === null ? null : best3.group;
+    };
+    if (list.languages !== void 0) {
+      const known = new Map(Object.entries(list.languages));
+      matcher.languagesOf = (fullName) => known.get(fullName)?.split(",") ?? [];
+    }
+    if (list.supported !== void 0 && list.supported.length > 0) {
+      const known = new Set(list.supported);
+      matcher.supports = (names2, sha1s) => names2.some((name) => known.has(name.replace(DISC_TAG2, ""))) || sha1s.some((sha1) => known.has(sha1.slice(0, SHA1_KEPT).toLowerCase()));
+    }
+    const rules = new TermIndex();
+    const editions = new TermIndex();
+    for (const { group, titles, editions: named2 = [] } of list.groups) {
+      for (const title of titles) for (const rule of title.rules ?? []) rules.add(title, rule);
+      for (const edition of named2) {
+        editions.add(edition, { group: shortName(group), lesser: named2.filter((other) => other.priority > edition.priority).map((other) => other.term) });
+      }
+    }
+    const met = (fullName) => rules.of(fullName).filter((rule) => meets(fullName, rule, matcher.languagesOf));
+    if (rules.size > 0) {
+      matcher.movedTo = (fullName) => {
+        const name = met(fullName).find((rule) => rule.group !== void 0)?.group;
+        if (name === void 0) return null;
+        const tagged = name.includes("(");
+        return { group: tagged ? groupingKey(name) : shortName(name), name: tagged ? null : name };
+      };
+    }
+    if (editions.size > 0 || rules.size > 0) {
+      matcher.completes = (fullName) => {
+        const found = editions.of(fullName);
+        if (found.length === 0 && !met(fullName).some((rule) => rule.superset === true)) return null;
+        return { groups: [...new Set(found.map((entry2) => entry2.group))], names: [...new Set(found.flatMap((entry2) => entry2.lesser))] };
+      };
+    }
+    return matcher;
+  }
+  var TRANSLATION_TAG3 = /\[(?:T[+-]|Undub)[^\]]*\]/gi;
+  function tagsOf(name) {
+    return [...name.matchAll(/\(([^()]*)\)/g)].map((tag) => tag[1]).filter((tag) => !/\b(?:disc|disk|cd|dvd)\b/i.test(tag)).map(groupingKey);
+  }
+  var TermIndex = class {
+    constructor() {
+      this.byShort = /* @__PURE__ */ new Map();
+      this.others = [];
+    }
+    get size() {
+      return this.byShort.size + this.others.length;
+    }
+    add({ term, nameType }, value) {
+      if (nameType === "short") {
+        const key = shortName(term);
+        const held2 = this.byShort.get(key) ?? [];
+        held2.push({ tags: tagsOf(term), value });
+        this.byShort.set(key, held2);
+      } else if (nameType === "regex") {
+        const pattern = patternOf(`^(?:${term})$`);
+        if (pattern !== null) this.others.push({ matches: (fullName) => pattern.test(fullName), value });
+      } else {
+        const strip = nameType === "regionFree" ? regionFreeName : (name) => name;
+        this.others.push({ matches: (fullName) => fullName === term || strip(fullName) === term, value });
+      }
+    }
+    of(fullName) {
+      const name = fullName.replace(TRANSLATION_TAG3, " ").trim();
+      const named2 = this.byShort.get(shortName(name)) ?? [];
+      const tags = named2.some((entry2) => entry2.tags.length > 0) ? tagsOf(name) : [];
+      const found = named2.filter((entry2) => entry2.tags.every((tag) => tags.includes(tag))).map((entry2) => entry2.value);
+      for (const entry2 of this.others) if (entry2.matches(name)) found.push(entry2.value);
+      return found;
+    }
+  };
+  function meets(fullName, rule, languagesOf2) {
+    if (rule.regions !== void 0) {
+      const named2 = regionsIn(fullName).map((region) => region.toLowerCase());
+      if (!rule.regions.every((region) => named2.includes(region.toLowerCase()))) return false;
+    }
+    if (rule.languages !== void 0) {
+      const tagged = languagesIn(fullName);
+      const known = (tagged.length > 0 ? tagged : languagesOf2?.(fullName) ?? []).map((code) => code.toLowerCase());
+      if (!rule.languages.every((code) => known.includes(code.toLowerCase()))) return false;
+    }
+    return rule.pattern === void 0 || patternOf(rule.pattern)?.test(fullName) === true;
+  }
+  var patterns = /* @__PURE__ */ new Map();
+  function patternOf(source) {
+    let pattern = patterns.get(source);
+    if (pattern === void 0) {
+      try {
+        pattern = new RegExp(source);
+      } catch {
+        pattern = null;
+      }
+      patterns.set(source, pattern);
+    }
+    return pattern;
+  }
+  var regionOrLanguage = /* @__PURE__ */ new Map();
+  function isRegionOrLanguage(token2) {
+    let known = regionOrLanguage.get(token2);
+    if (known === void 0) {
+      known = languagesIn(`(${token2})`).length === 1 || regionsIn(`(${token2})`).length === 1;
+      if (regionOrLanguage.size < 1e4) regionOrLanguage.set(token2, known);
+    }
+    return known;
+  }
+  function regionFreeName(name) {
+    return name.replace(/\(([^()]*)\)/g, (whole, group) => {
+      const tokens = group.split(",").map((token2) => token2.trim()).filter((token2) => token2 !== "");
+      if (tokens.length === 0) return whole;
+      const onlyRegionOrLanguage = tokens.every(isRegionOrLanguage);
+      return onlyRegionOrLanguage ? " " : whole;
+    }).replace(/\s+/g, " ").trim();
+  }
+  function groupingKey(title) {
+    return title.toLowerCase().replace(/[^0-9a-z]+/g, " ").trim().replace(/\s+/g, " ");
+  }
+  function cloneListUrl(name, ref2 = CLONE_LIST_SOURCE.ref) {
+    return pinnedUrl("clonelists", name, ref2);
+  }
+  var CLONE_LISTS = {
+    "3do": "Panasonic - 3DO Interactive Multiplayer (Redump)",
+    "3ds": "Nintendo - Nintendo 3DS (No-Intro)",
+    "64dd": "Nintendo - Nintendo 64DD (No-Intro)",
+    amiga: "Commodore - Amiga (No-Intro)",
+    atari2600: "Atari - Atari 2600 (No-Intro)",
+    atari5200: "Atari - Atari 5200 (No-Intro)",
+    atari7800: "Atari - Atari 7800 (No-Intro)",
+    c64: "Commodore - 64 (PP) (No-Intro)",
+    colecovision: "Coleco - ColecoVision (No-Intro)",
+    dc: "Sega - Dreamcast (Redump)",
+    "fairchild-channel-f": "Fairchild - Channel F (No-Intro)",
+    famicom: "Nintendo - Nintendo Entertainment System (No-Intro)",
+    fds: "Nintendo - Family Computer Disk System (No-Intro)",
+    "g-and-w": "Nintendo - Game & Watch (No-Intro)",
+    gamegear: "Sega - Game Gear (No-Intro)",
+    gb: "Nintendo - Game Boy (No-Intro)",
+    gba: "Nintendo - Game Boy Advance (No-Intro)",
+    gbc: "Nintendo - Game Boy Color (No-Intro)",
+    genesis: "Sega - Mega Drive - Genesis (No-Intro)",
+    intellivision: "Mattel - Intellivision (No-Intro)",
+    jaguar: "Atari - Atari Jaguar (No-Intro)",
+    lynx: "Atari - Atari Lynx (No-Intro)",
+    mac: "Apple - Macintosh (Redump)",
+    msx: "Microsoft - MSX (No-Intro)",
+    n64: "Nintendo - Nintendo 64 (No-Intro)",
+    nds: "Nintendo - Nintendo DS (No-Intro)",
+    "neo-geo-pocket-color": "SNK - NeoGeo Pocket Color (No-Intro)",
+    nes: "Nintendo - Nintendo Entertainment System (No-Intro)",
+    ngc: "Nintendo - GameCube (Redump)",
+    odyssey: "Magnavox - Odyssey 2 (No-Intro)",
+    "pc-9800-series": "NEC - PC-98 series (Redump)",
+    "pc-fx": "NEC - PC-FX & PC-FXGA (Redump)",
+    "philips-cd-i": "Philips - CD-i (Redump)",
+    "pokemon-mini": "Nintendo - Pokemon Mini (No-Intro)",
+    ps2: "Sony - PlayStation 2 (Redump)",
+    ps3: "Sony - PlayStation 3 (Redump)",
+    psp: "Sony - PlayStation Portable (Redump)",
+    psx: "Sony - PlayStation (Redump)",
+    saturn: "Sega - Saturn (Redump)",
+    sega32: "Sega - 32X (No-Intro)",
+    segacd: "Sega - Mega CD & Sega CD (Redump)",
+    sfam: "Nintendo - Super Nintendo Entertainment System (No-Intro)",
+    sg1000: "Sega - SG-1000 (No-Intro)",
+    sms: "Sega - Master System - Mark III (No-Intro)",
+    snes: "Nintendo - Super Nintendo Entertainment System (No-Intro)",
+    supervision: "Watara - SuperVision (No-Intro)",
+    tg16: "NEC - PC Engine - TurboGrafx-16 (No-Intro)",
+    "turbografx-cd": "NEC - PC Engine CD & TurboGrafx CD (Redump)",
+    vectrex: "GCE - Vectrex (No-Intro)",
+    videopac: "Magnavox - Odyssey 2 (No-Intro)",
+    virtualboy: "Nintendo - Virtual Boy (No-Intro)",
+    wii: "Nintendo - Wii (Redump)",
+    wiiu: "Nintendo - Wii U (Redump)",
+    "videopac-g7400": "Philips - Videopac+ (No-Intro)",
+    wonderswan: "Bandai - WonderSwan (No-Intro)",
+    "wonderswan-color": "Bandai - WonderSwan Color (No-Intro)",
+    xbox: "Microsoft - Xbox (Redump)"
+  };
+  var MORE_CLONE_LISTS = {
+    "3ds": ["Nintendo - New Nintendo 3DS (No-Intro)", "Nintendo - Nintendo 3DS (Digital) (No-Intro)"],
+    amiga: ["Commodore - Amiga CD (Redump)", "Commodore - Amiga CD32 (Redump)"],
+    gba: ["Nintendo - Game Boy Advance (Multiboot) (No-Intro)"],
+    msx: ["Microsoft - MSX2 (No-Intro)"],
+    n64: ["iQue - iQue (No-Intro)"],
+    nds: ["Nintendo - Nintendo DSi (No-Intro)"],
+    psp: ["Non-Redump - Sony - PlayStation Portable (No-Intro)"]
+  };
+  function cloneListsFor(slug) {
+    const own = CLONE_LISTS[slug];
+    return own === void 0 ? [] : [own, ...MORE_CLONE_LISTS[slug] ?? []];
+  }
+  var SUPPORTED_LISTS = {
+    "3do": ["Panasonic - 3DO Interactive Multiplayer"],
+    atari2600: ["Atari - Atari 2600"],
+    atari7800: ["Atari - Atari 7800"],
+    colecovision: ["ColecoVision"],
+    dc: ["Sega - Dreamcast"],
+    "fairchild-channel-f": ["Fairchild - Channel F"],
+    famicom: ["Nintendo - Nintendo Entertainment System"],
+    fds: ["Nintendo Famicom Disk System"],
+    gamegear: ["Sega - Game Gear"],
+    gb: ["Nintendo - Game Boy"],
+    gba: ["Nintendo - Game Boy Advance"],
+    gbc: ["Nintendo - Game Boy Color"],
+    genesis: ["Sega - Mega Drive - Genesis"],
+    intellivision: ["Mattel - Intellivision"],
+    jaguar: ["Atari - Atari Jaguar"],
+    lynx: ["Atari - Atari Lynx"],
+    msx: ["Microsoft - MSX", "Microsoft - MSX2"],
+    n64: ["Nintendo - Nintendo 64"],
+    nds: ["Nintendo - Nintendo DS", "Nintendo - Nintendo DSi"],
+    "neo-geo-pocket-color": ["SNK - NeoGeo Pocket"],
+    nes: ["Nintendo - Nintendo Entertainment System"],
+    ngc: ["Nintendo - GameCube"],
+    odyssey: ["Magnavox - Odyssey 2"],
+    "pc-fx": ["NEC - PC-FX & PC-FXGA"],
+    "pokemon-mini": ["Nintendo - Pokemon Mini"],
+    ps2: ["Sony PlayStation 2"],
+    psp: ["Sony PlayStation Portable"],
+    psx: ["Sony PlayStation"],
+    saturn: ["Sega - Saturn"],
+    sega32: ["Sega - 32X"],
+    segacd: ["Sega - Mega CD & Sega CD"],
+    sfam: ["Nintendo - Super Nintendo Entertainment System"],
+    sg1000: ["Sega - SG-1000"],
+    sms: ["Sega - Master System - Mark III"],
+    snes: ["Nintendo - Super Nintendo Entertainment System"],
+    supervision: ["Watara - Supervision"],
+    tg16: ["NEC - PC Engine - TurboGrafx-16", "NEC - PC Engine SuperGrafx"],
+    "turbografx-cd": ["NEC - PC Engine CD & TurboGrafx CD"],
+    vectrex: ["GCE - Vectrex"],
+    videopac: ["Magnavox - Odyssey 2"],
+    virtualboy: ["Nintendo - Virtual Boy"],
+    wii: ["Nintendo Wii"],
+    wonderswan: ["Bandai WonderSwan"],
+    "wonderswan-color": ["Bandai WonderSwan"]
+  };
+  function joinCloneLists(lists) {
+    const languages = {};
+    for (const list of lists) Object.assign(languages, list.languages ?? {});
+    const supported2 = [...new Set(lists.flatMap((list) => list.supported ?? []))];
+    return {
+      name: lists.map((list) => list.name).join(" + "),
+      lastUpdated: lists.map((list) => list.lastUpdated).sort().slice(-1)[0] ?? "",
+      groups: lists.flatMap((list) => list.groups),
+      ...Object.keys(languages).length > 0 ? { languages } : {},
+      ...supported2.length > 0 ? { supported: supported2 } : {}
+    };
+  }
+  function cloneListKey(slug) {
+    return `clonelists:v2:${slug}`;
+  }
+  async function loadCloneGroups(kv, blobs, slug) {
+    const ref2 = await Promise.resolve(kv.get(cloneListKey(slug)));
+    if (ref2 === null || ref2 === "" || blobs === void 0) return null;
+    try {
+      const stored = JSON.parse(utf8Decode(await blobs.read(ref2)));
+      return Array.isArray(stored.groups) ? cloneMatcher(stored) : null;
+    } catch {
+      return null;
+    }
+  }
+  async function saveCloneList(kv, blobs, slug, list) {
+    const ref2 = await blobs.put(`clonelist-${slug}.json`, utf8Encode(JSON.stringify(list)));
+    await Promise.resolve(kv.put(cloneListKey(slug), ref2));
+    return ref2;
+  }
+  function cloneListDueKey(slug) {
+    return `clonelists:v2:${slug}:due`;
+  }
+  function cloneListFetchedKey(slug) {
+    return `clonelists:v2:${slug}:fetched`;
+  }
+  function cloneListVersion(slug, ref2) {
+    return `${ref2} ${cloneListsFor(slug).join("|")}`;
+  }
+  var CLONE_LIST_REF_KEY = "clonelist-ref:v1";
+  var COMMIT = /^[0-9a-f]{40}$/;
+  async function cloneListRef(kv) {
+    const named2 = await kv.get(CLONE_LIST_REF_KEY);
+    return named2 !== null && COMMIT.test(named2) ? named2 : CLONE_LIST_SOURCE.ref;
+  }
+  async function keepCloneListRef(kv, published) {
+    if (typeof published !== "string" || !COMMIT.test(published) || await kv.get(CLONE_LIST_REF_KEY) === published) return;
+    await kv.put(CLONE_LIST_REF_KEY, published);
+  }
+  function formerCloneListKeys(slug) {
+    return ["", ":due", ":fetched"].map((part) => `clonelists:v1:${slug}${part}`);
+  }
+
   // src/sources/refresh.ts
   function fingerprintKey(slug) {
     return `refresh:v1:print:${slug}`;
@@ -9793,6 +10251,7 @@ ${credentials.password}`;
     const entry2 = index.platforms[slug];
     if (entry2 === void 0) throw new NotPrebuilt(`the built catalogue has no ${slug}`);
     await keepFormerIds(host.kv, index.builtAt, index.former);
+    await keepCloneListRef(host.kv, index.cloneLists?.ref);
     const ref2 = `blob:${entry2.sha256}`;
     const metadataRef = `blob:${entry2.metadata.sha256}`;
     const installed = await store.platform(slug);
@@ -10227,11 +10686,11 @@ ${credentials.password}`;
     const labelAt = (index) => rows.find((row) => row.start <= index && index < row.end)?.label ?? "";
     const pageSlug = PAGE_SLUGS[page];
     const out = [];
-    const patterns = [
+    const patterns2 = [
       ["archive_org", /https?:\/\/archive\.org\/(?:download|details|compress)\/([^/"'\s<>)+]+)/g],
       ["minerva", /https?:\/\/minerva-archive\.org\/browse\/([^"'\s<>]+)/g]
     ];
-    for (const [host, pattern] of patterns) {
+    for (const [host, pattern] of patterns2) {
       for (const match of source.matchAll(pattern)) {
         const raw = match[1] ?? "";
         const label = labelAt(match.index);
@@ -17161,6 +17620,7 @@ ${zip}`;
     return selection.listed ?? DEFAULT_LISTED;
   }
   var SUITS_AT = 2;
+  var EDITION_AT = 4;
   function readable2(rank) {
     return (rank[SUITS_AT] ?? 0) < 2;
   }
@@ -17170,7 +17630,7 @@ ${zip}`;
     const block = value;
     const raw = block.oneGameOneRom;
     if (typeof raw !== "object" || raw === null) return off;
-    const { enabled, regions, languages, readableOnly, preferOfficial, listed } = raw;
+    const { enabled, regions, languages, readableOnly, preferOfficial, preferComplete, listed } = raw;
     const kinds = Array.isArray(listed) ? new Set(listed.filter((kind) => typeof kind === "string" && EVERY_KIND.has(kind))) : DEFAULT_LISTED;
     if (enabled !== true) return { ...off, listed: kinds };
     const list = [];
@@ -17194,19 +17654,29 @@ ${zip}`;
         }
       }
     }
-    return { enabled: true, regions: list, languages: langs, readableOnly: readableOnly === true, preferOfficial: preferOfficial !== false, listed: kinds };
+    return {
+      enabled: true,
+      regions: list,
+      languages: langs,
+      readableOnly: readableOnly === true,
+      preferOfficial: preferOfficial !== false,
+      preferComplete: preferComplete === true,
+      listed: kinds
+    };
   }
   function selectionFingerprint(selection) {
     const kinds = `:kinds=${listedFingerprint(listedOf(selection))}`;
     if (!selection.enabled) return `off:fw${FIRMWARE_RULE_REVISION}${kinds}`;
     const regions = selection.regions.map((region) => region.toLowerCase()).join("|");
     const languages = selection.languages.map((code) => code.toLowerCase()).join("|");
-    return `on:r${RANKING_REVISION}:${regions}:lang:${languages}${selection.readableOnly === true ? ":readable" : ""}${selection.preferOfficial === false ? ":fan" : ""}:fw${FIRMWARE_RULE_REVISION}${kinds}`;
+    return `on:r${RANKING_REVISION}:${regions}:lang:${languages}${selection.readableOnly === true ? ":readable" : ""}${selection.preferOfficial === false ? ":fan" : ""}${selection.preferComplete === true ? ":complete" : ""}:fw${FIRMWARE_RULE_REVISION}${kinds}`;
   }
-  var RANKING_REVISION = 29;
+  var RANKING_REVISION = 30;
   function groupKeysOf(candidate, cloneGroups, parsed2) {
     const set = candidate.cloneOf !== void 0 && candidate.cloneOf !== "" ? candidate.cloneOf : candidate.setName;
     const fromDat = set !== void 0 && set !== "" && !set.startsWith(HASHEOUS_GROUP);
+    const moved = cloneGroups?.movedTo?.(candidate.title) ?? movedByFile(candidate, cloneGroups);
+    if (moved !== null && moved !== void 0) return [`group:${moved.group}`, ...moved.name === null ? [] : [groupKey(parseQualifiers2(moved.name).base)]];
     const base2 = (parsed2 ?? parseQualifiers2(candidate.title)).base;
     const keys = [groupKey(base2)];
     if (POSSESSIVE.test(base2)) keys.push(groupKey(base2, true));
@@ -17224,6 +17694,11 @@ ${zip}`;
       if (POSSESSIVE.test(romBase)) keys.push(sized(groupKey(romBase, true)));
     }
     return keys;
+  }
+  function movedByFile(candidate, cloneGroups) {
+    if (cloneGroups?.movedTo === void 0) return null;
+    const file = languageTitle(candidate);
+    return file === candidate.title ? null : cloneGroups.movedTo(file);
   }
   var DISC_BYTES = 64 * 1024 * 1024;
   var SEQUEL = /^(?:[0-9]+|i{1,3}|iv|vi{0,3}|ix|x)$/;
@@ -17463,7 +17938,7 @@ ${zip}`;
     if (regions.length === 0) return true;
     return regions.some((name) => ANY_REGION.has(name) || REGION_LANGUAGE[name] !== void 0 && reads.includes(REGION_LANGUAGE[name].toLowerCase()));
   }
-  function rankOf(candidate, selection, parsed2, languagesOf2) {
+  function rankOf(candidate, selection, parsed2, cloneGroups) {
     const { base: base2, region, revision } = parsed2 ?? parseQualifiers2(candidate.title);
     const named2 = regionsNamed(candidate.title, region);
     let regionRank = selection.regions.length;
@@ -17481,10 +17956,16 @@ ${zip}`;
       // A bad, hacked or cracked dump never stands for a game a sound one exists of.
       // Nor does a disc the catalogue has only some tracks of.
       lacksTracks(candidate) ? LACKS_TRACKS : dumpFlagRank(candidate.title),
-      translationRank(candidate, selection, languagesOf2),
+      translationRank(candidate, selection, cloneGroups?.languagesOf),
       reissueRank(candidate.title),
+      // An edition named as its game with a tag is in the game's own group; one with a name of its own
+      // stands for it in `preferEditions`.
+      selection.preferComplete === true && (cloneGroups?.completes?.(candidate.title) ?? null) === null ? 1 : 0,
       regionRank,
       languageRank,
+      // **The release RetroAchievements supports, among equals in language and region**: achievements work
+      // only with the files it lists, often a game's first pressing and not its newest revision.
+      cloneGroups?.supports === void 0 || supported(candidate, cloneGroups.supports) ? 0 : 1,
       editionTags(base2),
       statusRank(candidate.status),
       -version,
@@ -17494,6 +17975,11 @@ ${zip}`;
       namedAsFile(candidate, base2) ? 0 : 1,
       candidate.id
     ];
+  }
+  function supported(candidate, supports) {
+    const parts = candidate.parts ?? [];
+    const names2 = [candidate.title, ...parts[0] === void 0 ? [] : [stripExtension(parts[0].rom)]];
+    return supports(names2, parts.flatMap((part) => [...part.sha1 ? [part.sha1] : [], ...part.altSha1 ?? []]));
   }
   function namedAsFile(candidate, base2) {
     const rom2 = candidate.parts?.[0]?.rom;
@@ -17514,11 +18000,17 @@ ${zip}`;
     const discs = discsOf(game);
     return {
       keys: groupKeysOf(game, cloneGroups, parsed2),
-      rank: rankOf(game, selection, parsed2, cloneGroups?.languagesOf),
+      rank: rankOf(game, selection, parsed2, cloneGroups),
       ...disc2 === null ? {} : { disc: disc2 },
       ...discs === null ? {} : { discs },
-      ...fanLanguage(game.title) === null ? {} : { fan: true }
+      ...fanLanguage(game.title) === null ? {} : { fan: true },
+      ...completesOf(game, selection, cloneGroups)
     };
+  }
+  function completesOf(game, selection, cloneGroups) {
+    const held2 = selection.preferComplete === true ? cloneGroups?.completes?.(game.title) ?? null : null;
+    if (held2 === null) return {};
+    return { completes: [...held2.groups.map((group) => `group:${group}`), ...held2.names.map((name) => groupKey(parseQualifiers2(name).base))] };
   }
   var NUMBERED_DISC = /\((?:disc|disk|cd)\s*([0-9]+)/i;
   function discsOf(game) {
@@ -17628,6 +18120,31 @@ ${zip}`;
     }
     return [...out].sort((a, b) => a - b);
   }
+  function preferEditions(kept3, groups, factsAt, hasSource) {
+    const facts = new Map(kept3.map((at) => [at, factsAt(at)]));
+    const editions = kept3.filter((at) => (facts.get(at).completes?.length ?? 0) > 0 && hasSource(at) !== false);
+    if (editions.length === 0) return [...kept3];
+    const groupOf2 = /* @__PURE__ */ new Map();
+    for (const group of groups.values()) for (const at of group) groupOf2.set(at, group);
+    const byKey = /* @__PURE__ */ new Map();
+    for (const at of kept3) {
+      for (const member of groupOf2.get(at) ?? [at]) {
+        for (const key of (facts.get(member) ?? factsAt(member)).keys) byKey.set(key, (byKey.get(key) ?? /* @__PURE__ */ new Set()).add(at));
+      }
+    }
+    const replacedBy = /* @__PURE__ */ new Map();
+    for (const edition of editions) {
+      const { rank, completes = [] } = facts.get(edition);
+      for (const game of completes.flatMap((key) => [...byKey.get(key) ?? []])) {
+        if (game === edition || replacedBy.has(game) || groupOf2.has(game) && groupOf2.get(game) === groupOf2.get(edition)) continue;
+        if (better(facts.get(game).rank.slice(0, EDITION_AT), rank.slice(0, EDITION_AT))) continue;
+        let standing = edition;
+        while (standing !== void 0 && standing !== game) standing = replacedBy.get(standing);
+        if (standing === void 0) replacedBy.set(game, edition);
+      }
+    }
+    return kept3.filter((at) => !replacedBy.has(at));
+  }
   function fullerTranslations(groupOf2, winners, rankAt, discsAt, fanAt) {
     const fuller = /* @__PURE__ */ new Map();
     for (let at = 0; at < groupOf2.length; at += 1) {
@@ -17643,279 +18160,6 @@ ${zip}`;
       if (held2 === void 0 || better(rank, held2.rank)) fuller.set(key, { rank, at });
     }
     return [...fuller.values()].map((entry2) => entry2.at);
-  }
-
-  // src/sources/clonelists.ts
-  var CLONE_LIST_SOURCE = {
-    repo: "unexpectedpanda/retool-clonelists-metadata",
-    licence: "BSD-3-Clause",
-    /**
-     * Pinned to a commit, not to `main`.
-     *
-     * A list is data the catalogue's grouping depends on, so an upstream edit must arrive as a
-     * deliberate bump rather than as a catalogue that reorganises itself overnight. Retool rewrites
-     * these files when a DAT rebuilds, which is often enough that `main` would be pure churn.
-     */
-    ref: "main"
-  };
-  function metadataUrl(name) {
-    const encoded = encodeURIComponent(name).replace(/%2F/g, "/");
-    return `https://raw.githubusercontent.com/${CLONE_LIST_SOURCE.repo}/${CLONE_LIST_SOURCE.ref}/metadata/${encoded}.json`;
-  }
-  function parseLanguageMetadata(json2) {
-    const out = {};
-    if (typeof json2 !== "object" || json2 === null) return out;
-    for (const [title, entry2] of Object.entries(json2)) {
-      const languages = entry2?.languages;
-      if (!Array.isArray(languages)) continue;
-      const codes = languages.filter((code) => typeof code === "string" && code !== "");
-      if (codes.length > 0) out[title] = codes.join(",");
-    }
-    return out;
-  }
-  function parseCloneList(json2) {
-    if (typeof json2 !== "object" || json2 === null) throw new Error("a clone list must be an object");
-    const root = json2;
-    const description = root.description ?? {};
-    if (!Array.isArray(root.variants)) throw new Error("a clone list must have a `variants` array");
-    const groups = [];
-    for (const entry2 of root.variants) {
-      if (typeof entry2 !== "object" || entry2 === null) continue;
-      const variant = entry2;
-      const group = typeof variant.group === "string" ? variant.group.trim() : "";
-      if (group === "" || !Array.isArray(variant.titles)) continue;
-      const titles = [];
-      for (const item of variant.titles) {
-        if (typeof item !== "object" || item === null) continue;
-        const title = item;
-        const term = typeof title.searchTerm === "string" ? title.searchTerm.trim() : "";
-        if (term === "") continue;
-        const priority = typeof title.priority === "number" && Number.isFinite(title.priority) ? title.priority : null;
-        titles.push({ term, priority, nameType: nameTypeOf(title.nameType) });
-      }
-      if (titles.length > 1) groups.push({ group, titles });
-    }
-    return {
-      name: typeof description.name === "string" ? description.name : "",
-      lastUpdated: typeof description.lastUpdated === "string" ? description.lastUpdated : "",
-      groups
-    };
-  }
-  function nameTypeOf(value) {
-    if (value === "full" || value === "regex" || value === "regionFree" || value === "short") return value;
-    return "short";
-  }
-  function groupLookup(list) {
-    const lookup = /* @__PURE__ */ new Map();
-    for (const group of list.groups) {
-      const key = shortName(group.group);
-      lookup.set(key, key);
-      for (const title of group.titles) {
-        if (title.nameType !== "short") continue;
-        lookup.set(shortName(title.term), key);
-      }
-    }
-    return lookup;
-  }
-  function shortName(name) {
-    return groupingKey(name.replace(/\([^()]*\)/g, " "));
-  }
-  function cloneMatcher(list) {
-    const shortKeys = groupLookup(list);
-    const literal = /* @__PURE__ */ new Map();
-    const regionFree = /* @__PURE__ */ new Map();
-    const patterns = [];
-    let order = 0;
-    const add = (map, key, entry2) => {
-      const list2 = map.get(key);
-      if (list2 === void 0) map.set(key, [entry2]);
-      else list2.push(entry2);
-    };
-    for (const group of list.groups) {
-      const key = groupingKey(group.group);
-      for (const title of group.titles) {
-        if (title.nameType === "short") continue;
-        const entry2 = { group: key, term: title.term, rank: title.nameType === "regionFree" ? 1 : title.nameType === "regex" ? 2 : 0, order: order++ };
-        if (title.nameType !== "regex") add(literal, title.term, { ...entry2, rank: 0 });
-        if (title.nameType === "regionFree") add(regionFree, title.term, entry2);
-        if (title.nameType === "regex") {
-          try {
-            patterns.push({ ...entry2, pattern: new RegExp(`^(?:${title.term})$`) });
-          } catch {
-          }
-        }
-      }
-    }
-    return (fullName) => {
-      let best3 = null;
-      const consider = (entry2, rank) => {
-        const length = entry2.term.length;
-        if (best3 === null || rank < best3.rank || rank === best3.rank && (length > best3.length || length === best3.length && entry2.order < best3.order)) {
-          best3 = { group: entry2.group, rank, length, order: entry2.order };
-        }
-      };
-      for (const entry2 of literal.get(fullName) ?? []) consider(entry2, 0);
-      if (regionFree.size > 0) for (const entry2 of regionFree.get(regionFreeName(fullName)) ?? []) consider(entry2, entry2.rank);
-      for (const entry2 of patterns) if (entry2.pattern.test(fullName)) consider(entry2, fullName === entry2.term ? 0 : entry2.rank);
-      const shortKey = shortKeys.get(shortName(fullName));
-      if (shortKey !== void 0 && (best3 === null || best3.rank > 3)) best3 = { group: shortKey, rank: 3, length: 0, order: Number.MAX_SAFE_INTEGER };
-      return best3 === null ? null : best3.group;
-    };
-  }
-  var regionOrLanguage = /* @__PURE__ */ new Map();
-  function isRegionOrLanguage(token2) {
-    let known = regionOrLanguage.get(token2);
-    if (known === void 0) {
-      known = languagesIn(`(${token2})`).length === 1 || regionsIn(`(${token2})`).length === 1;
-      if (regionOrLanguage.size < 1e4) regionOrLanguage.set(token2, known);
-    }
-    return known;
-  }
-  function regionFreeName(name) {
-    return name.replace(/\(([^()]*)\)/g, (whole, group) => {
-      const tokens = group.split(",").map((token2) => token2.trim()).filter((token2) => token2 !== "");
-      if (tokens.length === 0) return whole;
-      const onlyRegionOrLanguage = tokens.every(isRegionOrLanguage);
-      return onlyRegionOrLanguage ? " " : whole;
-    }).replace(/\s+/g, " ").trim();
-  }
-  function groupingKey(title) {
-    return title.toLowerCase().replace(/[^0-9a-z]+/g, " ").trim().replace(/\s+/g, " ");
-  }
-  function cloneListUrl(name) {
-    const encoded = encodeURIComponent(name).replace(/%2F/g, "/");
-    return `https://raw.githubusercontent.com/${CLONE_LIST_SOURCE.repo}/${CLONE_LIST_SOURCE.ref}/clonelists/${encoded}.json`;
-  }
-  var CLONE_LISTS = {
-    "3do": "Panasonic - 3DO Interactive Multiplayer (Redump)",
-    "3ds": "Nintendo - Nintendo 3DS (No-Intro)",
-    "64dd": "Nintendo - Nintendo 64DD (No-Intro)",
-    amiga: "Commodore - Amiga (No-Intro)",
-    atari2600: "Atari - Atari 2600 (No-Intro)",
-    atari5200: "Atari - Atari 5200 (No-Intro)",
-    atari7800: "Atari - Atari 7800 (No-Intro)",
-    c64: "Commodore - 64 (PP) (No-Intro)",
-    colecovision: "Coleco - ColecoVision (No-Intro)",
-    dc: "Sega - Dreamcast (Redump)",
-    "fairchild-channel-f": "Fairchild - Channel F (No-Intro)",
-    famicom: "Nintendo - Nintendo Entertainment System (No-Intro)",
-    fds: "Nintendo - Family Computer Disk System (No-Intro)",
-    "g-and-w": "Nintendo - Game & Watch (No-Intro)",
-    gamegear: "Sega - Game Gear (No-Intro)",
-    gb: "Nintendo - Game Boy (No-Intro)",
-    gba: "Nintendo - Game Boy Advance (No-Intro)",
-    gbc: "Nintendo - Game Boy Color (No-Intro)",
-    genesis: "Sega - Mega Drive - Genesis (No-Intro)",
-    intellivision: "Mattel - Intellivision (No-Intro)",
-    jaguar: "Atari - Atari Jaguar (No-Intro)",
-    lynx: "Atari - Atari Lynx (No-Intro)",
-    mac: "Apple - Macintosh (Redump)",
-    msx: "Microsoft - MSX (No-Intro)",
-    n64: "Nintendo - Nintendo 64 (No-Intro)",
-    nds: "Nintendo - Nintendo DS (No-Intro)",
-    "neo-geo-pocket-color": "SNK - NeoGeo Pocket Color (No-Intro)",
-    nes: "Nintendo - Nintendo Entertainment System (No-Intro)",
-    ngc: "Nintendo - GameCube (Redump)",
-    odyssey: "Magnavox - Odyssey 2 (No-Intro)",
-    "pc-9800-series": "NEC - PC-98 series (Redump)",
-    "pc-fx": "NEC - PC-FX & PC-FXGA (Redump)",
-    "philips-cd-i": "Philips - CD-i (Redump)",
-    "pokemon-mini": "Nintendo - Pokemon Mini (No-Intro)",
-    ps2: "Sony - PlayStation 2 (Redump)",
-    ps3: "Sony - PlayStation 3 (Redump)",
-    psp: "Sony - PlayStation Portable (Redump)",
-    psx: "Sony - PlayStation (Redump)",
-    saturn: "Sega - Saturn (Redump)",
-    sega32: "Sega - 32X (No-Intro)",
-    segacd: "Sega - Mega CD & Sega CD (Redump)",
-    sfam: "Nintendo - Super Nintendo Entertainment System (No-Intro)",
-    sg1000: "Sega - SG-1000 (No-Intro)",
-    sms: "Sega - Master System - Mark III (No-Intro)",
-    snes: "Nintendo - Super Nintendo Entertainment System (No-Intro)",
-    supervision: "Watara - SuperVision (No-Intro)",
-    tg16: "NEC - PC Engine - TurboGrafx-16 (No-Intro)",
-    "turbografx-cd": "NEC - PC Engine CD & TurboGrafx CD (Redump)",
-    vectrex: "GCE - Vectrex (No-Intro)",
-    videopac: "Magnavox - Odyssey 2 (No-Intro)",
-    virtualboy: "Nintendo - Virtual Boy (No-Intro)",
-    wii: "Nintendo - Wii (Redump)",
-    wiiu: "Nintendo - Wii U (Redump)",
-    "videopac-g7400": "Philips - Videopac+ (No-Intro)",
-    wonderswan: "Bandai - WonderSwan (No-Intro)",
-    "wonderswan-color": "Bandai - WonderSwan Color (No-Intro)",
-    xbox: "Microsoft - Xbox (Redump)"
-  };
-  var MORE_CLONE_LISTS = {
-    "3ds": ["Nintendo - New Nintendo 3DS (No-Intro)", "Nintendo - Nintendo 3DS (Digital) (No-Intro)"],
-    amiga: ["Commodore - Amiga CD (Redump)", "Commodore - Amiga CD32 (Redump)"],
-    gba: ["Nintendo - Game Boy Advance (Multiboot) (No-Intro)"],
-    msx: ["Microsoft - MSX2 (No-Intro)"],
-    n64: ["iQue - iQue (No-Intro)"],
-    nds: ["Nintendo - Nintendo DSi (No-Intro)"],
-    psp: ["Non-Redump - Sony - PlayStation Portable (No-Intro)"]
-  };
-  function cloneListsFor(slug) {
-    const own = CLONE_LISTS[slug];
-    return own === void 0 ? [] : [own, ...MORE_CLONE_LISTS[slug] ?? []];
-  }
-  function joinCloneLists(lists) {
-    const languages = {};
-    for (const list of lists) Object.assign(languages, list.languages ?? {});
-    return {
-      name: lists.map((list) => list.name).join(" + "),
-      lastUpdated: lists.map((list) => list.lastUpdated).sort().slice(-1)[0] ?? "",
-      groups: lists.flatMap((list) => list.groups),
-      ...Object.keys(languages).length > 0 ? { languages } : {}
-    };
-  }
-  function cloneListKey(slug) {
-    return `clonelists:v1:${slug}`;
-  }
-  async function loadCloneGroups(kv, blobs, slug) {
-    const ref2 = await Promise.resolve(kv.get(cloneListKey(slug)));
-    if (ref2 === null || ref2 === "" || blobs === void 0) return null;
-    try {
-      const stored = JSON.parse(utf8Decode(await blobs.read(ref2)));
-      if (!Array.isArray(stored.groups)) return null;
-      const groups = [];
-      for (const entry2 of stored.groups) {
-        if (typeof entry2.group !== "string" || !Array.isArray(entry2.titles)) continue;
-        const titles = [];
-        for (const title of entry2.titles) {
-          if (typeof title?.term !== "string" || title.term === "") continue;
-          titles.push({
-            term: title.term,
-            priority: typeof title.priority === "number" ? title.priority : null,
-            nameType: nameTypeOf(title.nameType)
-          });
-        }
-        if (titles.length > 1) groups.push({ group: entry2.group, titles });
-      }
-      const matcher = cloneMatcher({
-        name: typeof stored.name === "string" ? stored.name : "",
-        lastUpdated: typeof stored.lastUpdated === "string" ? stored.lastUpdated : "",
-        groups
-      });
-      const languages = typeof stored.languages === "object" && stored.languages !== null ? stored.languages : null;
-      if (languages !== null) {
-        const known = new Map(Object.entries(languages));
-        matcher.languagesOf = (fullName) => known.get(fullName)?.split(",") ?? [];
-      }
-      return matcher;
-    } catch {
-      return null;
-    }
-  }
-  async function saveCloneList(kv, blobs, slug, list) {
-    const ref2 = await blobs.put(`clonelist-${slug}.json`, utf8Encode(JSON.stringify(list)));
-    await Promise.resolve(kv.put(cloneListKey(slug), ref2));
-    return ref2;
-  }
-  function cloneListDueKey(slug) {
-    return `clonelists:v1:${slug}:due`;
-  }
-  function cloneListFetchedKey(slug) {
-    return `clonelists:v1:${slug}:fetched`;
   }
 
   // src/sources/artwork.ts
@@ -18463,7 +18707,7 @@ ${zip}`;
         await this.forgetPlanBuild(slug);
         return null;
       }
-      const groups = withSources ? /* @__PURE__ */ new Map() : void 0;
+      const groups = withSources || selection.preferComplete === true ? /* @__PURE__ */ new Map() : void 0;
       let kept3 = chooseOneGameOneRom(
         facts.map((fact) => fact[2].keys),
         (at2) => facts[at2][2].disc,
@@ -18472,7 +18716,11 @@ ${zip}`;
         (at2) => facts[at2][2].fan === true,
         groups
       );
-      if (groups !== void 0 && groups.size > 0) {
+      let held2 = /* @__PURE__ */ new Map();
+      if (groups !== void 0) {
+        for (const at2 of kept3) if (facts[at2][2].completes !== void 0 && !groups.has(at2)) groups.set(at2, [at2]);
+      }
+      if (withSources && groups !== void 0 && groups.size > 0) {
         const ranks = /* @__PURE__ */ new Map();
         const games2 = /* @__PURE__ */ new Map();
         for (const group of groups.values()) {
@@ -18496,7 +18744,9 @@ ${zip}`;
           `[publish] ${slug}: ${swapped2.length} of ${groups.size} chosen releases with siblings swapped for one the set index holds (${swapped2.slice(0, 3).map((at2) => facts[at2][1]).join(", ")}), ${work.held.size} answered, this call ${this.now() - asking} ms`
         );
         kept3 = sourced;
+        held2 = work.held;
       }
+      if (selection.preferComplete === true) kept3 = preferEditions(kept3, groups, (at2) => facts[at2][2], (at2) => held2.get(at2) ?? null);
       const chosen = selection.readableOnly === true ? kept3.filter((at2) => readable2(facts[at2][2].rank)) : kept3;
       const positions = chosen.map((at2) => facts[at2][0]);
       return {
@@ -24420,7 +24670,6 @@ ${zip}`;
     return `maintain:v1:publish-failed:${slug}`;
   }
   var COLLECTION_REFRESH_MS = 7 * 24 * 60 * 60 * 1e3;
-  var CLONELIST_REFRESH_MS = 7 * 24 * 60 * 60 * 1e3;
   var CLONELIST_RETRY_MS = 6 * 60 * 60 * 1e3;
   async function blobExists(host, ref2) {
     try {
@@ -24430,36 +24679,38 @@ ${zip}`;
       return false;
     }
   }
-  async function refreshCloneList(host, slug, now) {
+  async function refreshCloneList(host, slug, commit, now) {
     const names2 = cloneListsFor(slug);
     if (names2.length === 0) return "none";
     const blobs = new BlobStore(host, LIBRARY_KEY);
+    const version = cloneListVersion(slug, commit);
     const ref2 = await Promise.resolve(host.kv.get(cloneListKey(slug)));
     if (ref2 !== null && ref2 !== "") {
-      const at = await Promise.resolve(host.kv.get(cloneListFetchedKey(slug)));
-      const fetchedAt = at === null ? Number.NaN : Number.parseInt(at, 10);
-      const sameLists = (at ?? "").slice(String(fetchedAt).length + 1) === names2.join("|");
-      if (Number.isFinite(fetchedAt) && sameLists && now() - fetchedAt < CLONELIST_REFRESH_MS && await blobExists(host, ref2)) return "fresh";
+      if (await host.kv.get(cloneListFetchedKey(slug)) === version && await blobExists(host, ref2)) return "fresh";
     }
     if (now() < Number(await host.kv.get(cloneListDueKey(slug)) ?? "0")) return "waiting";
-    const failed = async () => {
-      await host.kv.put(cloneListDueKey(slug), String(now() + CLONELIST_RETRY_MS));
-      return "failed";
+    const read2 = async (url) => {
+      const response = await host.http.fetch({ url, headers: { accept: "application/json" } });
+      if (response.status === 404) return null;
+      if (response.status !== 200) throw new Error(`${url} answered ${response.status}`);
+      return JSON.parse(response.body);
     };
     try {
       const lists = [];
       for (const name of names2) {
-        const response = await host.http.fetch({ url: cloneListUrl(name), headers: { accept: "application/json" } });
-        if (response.status !== 200) return await failed();
-        const list = parseCloneList(JSON.parse(response.body));
-        const metadata = await host.http.fetch({ url: metadataUrl(name), headers: { accept: "application/json" } });
-        lists.push(metadata.status === 200 ? { ...list, languages: parseLanguageMetadata(JSON.parse(metadata.body)) } : list);
+        const list = parseCloneList(await read2(cloneListUrl(name, commit)));
+        const metadata = await read2(metadataUrl(name, commit));
+        lists.push(metadata === null ? list : { ...list, languages: parseLanguageMetadata(metadata) });
       }
-      await saveCloneList(host.kv, blobs, slug, joinCloneLists(lists));
-      await Promise.resolve(host.kv.put(cloneListFetchedKey(slug), `${now()} ${names2.join("|")}`));
+      const supported2 = [];
+      for (const name of SUPPORTED_LISTS[slug] ?? []) for (const release of parseSupported(await read2(supportedUrl(name, commit)))) supported2.push(release);
+      await saveCloneList(host.kv, blobs, slug, joinCloneLists([{ ...lists[0], supported: supported2 }, ...lists.slice(1)]));
+      await Promise.resolve(host.kv.put(cloneListFetchedKey(slug), version));
+      for (const key of formerCloneListKeys(slug)) await host.kv.delete(key);
       return "fetched";
     } catch {
-      return await failed();
+      await host.kv.put(cloneListDueKey(slug), String(now() + CLONELIST_RETRY_MS));
+      return "failed";
     }
   }
   var INDEX_ESTIMATE_MS = 1e4;
@@ -25199,9 +25450,10 @@ ${zip}`;
         run: async () => {
           const before2 = fetchedLists.length;
           if (options.cloneLists !== false && (!wanted.selection.startsWith("off:") || !await listingLeft())) {
+            const commit = await cloneListRef(host.kv);
             for (const source of sources) {
               if (CLONE_LISTS[source.slug] === void 0) continue;
-              const outcome = await refreshCloneList(host, source.slug, now);
+              const outcome = await refreshCloneList(host, source.slug, commit, now);
               if (outcome === "fetched") {
                 fetchedLists.push(source.slug);
                 break;
@@ -34968,7 +35220,7 @@ ${zip}`;
     "files:v2:",
     // archive.org file listings
     "rroms:v2:index",
-    "clonelists:v1:",
+    "clonelists:v2:",
     "pubplan:v1:",
     // the 1G1R choice of each platform, kept for the next build of the same games
     "minerva-list:v3:",

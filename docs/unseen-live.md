@@ -4,6 +4,13 @@
 measurements: search it for the feature or platform you are working on rather than reading it through.
 Move an entry to status.md's "Working" list once it has been seen on a device, and delete it here.*
 
+- **The clone lists' exceptions, complete editions and RetroAchievements' releases** (2026-12-28, ranking revision 30,
+  [ADR-0012](adr/0012-one-game-one-rom.md)). Measured offline on the built catalogue: 78,838 games listed before and 78,866
+  after, 361 releases swapped for the one RetroAchievements supports; 78,688 with complete editions on. Choosing takes about
+  20% longer, and 2.5 times as long with editions on. Not yet seen: the choice of every platform made again on an install.
+- **The catalogue names the clone lists' commit** (2026-12-28, [ADR-0124](adr/0124-the-catalogue-names-the-clone-lists-commit.md)).
+  The step was run by hand on the published catalogue, from two earlier commits. Not yet seen: a build on GitHub naming one,
+  and an install moving to it.
 - **Listed file names are ones a device can save, and a download is found by the name Argosy cleans** (2026-12-28,
   `fileSafe`, `sameFileName`). Found by comparing the plugin with RomM 5.5.2: of 91,337 listed games, 112 answered 404 to
   the name Argosy 3.13.0 asks and 12 held a `%`. On the test instance all 167 games with such a name, or one shared with

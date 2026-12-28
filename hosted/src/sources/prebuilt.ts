@@ -34,6 +34,7 @@ import { intoTemporary, normaliseRef } from "./blob.ts";
 import { utf8Decode, base64Decode } from "./bytes.ts";
 import { IndexStore, type PlatformMeta } from "./store.ts";
 import { metadataFileName } from "./catalogue-metadata.ts";
+import { keepCloneListRef } from "./clonelists.ts";
 import { keepFormerIds, type FormerId } from "./former-ids.ts";
 import { compare, fingerprintOf, type Fingerprint } from "./refresh.ts";
 
@@ -62,6 +63,8 @@ export interface PrebuiltIndex {
   platforms: Record<string, PrebuiltEntry>;
   /** The ids games had in earlier builds (`former-ids.ts`), absent from a build older than the list. */
   former?: readonly FormerId[];
+  /** The commit of retool's lists to group releases by (`keepCloneListRef`), and when a build moved to it. */
+  cloneLists?: { ref: string; since: string };
 }
 
 export interface PrebuiltEntry {
@@ -211,6 +214,7 @@ async function adoptWithHolders(
   if (entry === undefined) throw new NotPrebuilt(`the built catalogue has no ${slug}`);
   // Before the platform's ids move, so a record filed under an old one is never out of sight.
   await keepFormerIds(host.kv, index.builtAt, index.former);
+  await keepCloneListRef(host.kv, index.cloneLists?.ref);
   const ref = `blob:${entry.sha256}`;
   const metadataRef = `blob:${entry.metadata.sha256}`;
   const installed = await store.platform(slug);

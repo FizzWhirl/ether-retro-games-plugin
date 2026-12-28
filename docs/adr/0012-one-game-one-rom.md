@@ -501,3 +501,28 @@ left listed twice but different products (`Réserve` and `Réserve ½`).
 Argosy's library is smaller than the server's by design and not because of this: its sync
 excludes betas, prototypes and demos by default (`SyncFilterPreferences`), and skips `[b]`, `[o]`
 and `[p]` dumps.
+
+## 2026-12-28: exceptions, complete editions and RetroAchievements (ranking revision 30)
+
+Measured over the 54 platforms with a clone list, 156,864 releases, for an owner who reads English.
+
+1. **The list's exceptions are followed.** A title's `filters` say that a release of that name is another game: released
+   in Japan, `Adventures of Lolo` is `Adventures of Lolo 2`, and `King's Field II` is the USA `King's Field`. They were
+   dropped, so 36 releases were hidden behind a game they are not, and 8 listed beside the game they are. Where one
+   applies, **the list alone decides the group** (`movedTo`): the title, the file's name and Hasheous's game all
+   repeat the name that misleads. A group named with a tag (`King's Field (Japan)`) is a game of its own. Read:
+   region, language and name conditions that move a release or mark an edition. Not read: conditions on the owner's
+   region order, which only set a `priority` or number a disc, and a filter with a condition the plugin does not know.
+2. **The release RetroAchievements supports wins a tie**, after language and region and before the newest revision:
+   achievements work only with the files it lists. 361 choices change, mostly a first pressing over a later revision.
+   Its lists come from retool's copy, a cartridge by SHA-1 and a disc by name, since the SHA-1s there for discs match no
+   dump list. The catalogue's own achievement counts are a game's, not a release's, so they cannot say this.
+3. **Complete editions, off by default** (`oneGameOneRomPreferComplete`). A list's `supersets` name them. On, 258 releases
+   give way to 80 editions not listed before and others that already were. The edition is chosen after every game has
+   its release (`preferEditions`), not joined to its games: an edition often holds several, and joined, one the owner
+   cannot read would leave only one of them. It is off because an owner looking for the original finds it gone.
+4. **Not adopted**: hiding compilations, ranking by the curator's `priority`, and detecting trimmed files.
+
+Also measured, and not built: looking for a missing file in other platforms' sets. Of 8,912 games with no known copy, 37
+have one there, 18 of them in two sets that two platforms could simply read as their own. The loose files of a game of
+several files are looked up by name and not by checksum, which hides 22 games, 21 of them demos.

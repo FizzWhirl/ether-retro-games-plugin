@@ -6,7 +6,14 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ## [Unreleased]
 
+### Added
+
+- **Prefer complete editions**, a setting beside one version per game, off by default. On, a game gives way to an edition that has all of it and more, such as a Game of the Year edition, if you can read it and a source has it.
+
 ### Changed
+
+- **With one version per game on, the release RetroAchievements supports is kept** when several suit your languages and regions equally.
+- **The lists that say which releases are one game are now checked before your games are grouped by them.** The weekly catalogue build tries new ones first, where every install used to take them untested.
 
 - **A newer catalogue starts arriving within 15 minutes, not up to a day later.** The plugin asks for it every 15 minutes, with one small request, then brings the platforms up to date one after another.
 - **An update of a platform whose games did not change is much quicker.** With one release per game on, every update chose each game's release again, eight minutes for PlayStation 2. The choice is now kept until the games, your choices or the known copies change, so the first update after installing this version still takes the time.
@@ -14,6 +21,7 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ### Fixed
 
+- **With one version per game on, about 36 more games are listed.** Some games were released in Japan under another game's name, such as Adventures of Lolo, and were hidden as copies of it.
 - **About 120 games no longer fail in Argosy with "not found".** Their names held a character a device cannot save, such as `:`, `/`, `?` or `%`, or ended in a full stop. Argosy asks for the name without it, and the plugin refused. They are now listed under a name every device can save, and a download is found by either name.
 - **PC-98 games whose file was only called `main.fdi` or `boot.fdi` are named after the game**, so one no longer replaces another on the device.
 - **More games show their languages and revision**, read from the file's name when the title leaves them out, and from a fan translation's tag.

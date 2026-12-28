@@ -40,9 +40,15 @@ import {
   cloneListDueKey,
   cloneListFetchedKey,
   cloneListKey,
+  cloneListRef,
   cloneListUrl,
+  cloneListVersion,
+  formerCloneListKeys,
   parseCloneList,
+  parseSupported,
   saveCloneList,
+  SUPPORTED_LISTS,
+  supportedUrl,
 } from "../sources/clonelists.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { accountConfigured } from "../sources/archive-account.ts";
@@ -146,14 +152,6 @@ export function publishFailedKey(slug: string): string {
  */
 export const COLLECTION_REFRESH_MS = 7 * 24 * 60 * 60 * 1000;
 
-/**
- * How long a fetched clone list is trusted before it is re-checked.
- *
- * Retool rewrites these files when a DAT rebuilds, which is monthly-ish, and each is a single small
- * JSON on `raw.githubusercontent.com` — so a week is generous without being wasteful, and the
- * request is cheap enough that staleness is the only thing to worry about.
- */
-export const CLONELIST_REFRESH_MS = 7 * 24 * 60 * 60 * 1000;
 /** How long a list that could not be fetched waits; it was asked for again in every slice. */
 export const CLONELIST_RETRY_MS = 6 * 60 * 60 * 1000;
 
@@ -168,50 +166,52 @@ async function blobExists(host: Host, ref: string): Promise<boolean> {
 }
 
 /**
- * Fetch one platform's curated clone list, if it is due.
+ * Fetch one platform's curated clone list, unless it is stored.
  *
  * **One per slice, like the set index**, and for the same reason: it is network work inside a
  * budgeted tick. The list is small, so the cost is the round trip rather than the bytes.
  *
  * A platform with no list upstream (`CLONE_LISTS`) is skipped before any fetch, so it costs no 404.
  */
-async function refreshCloneList(host: Host, slug: string, now: () => number): Promise<"fetched" | "fresh" | "none" | "waiting" | "failed"> {
+async function refreshCloneList(host: Host, slug: string, commit: string, now: () => number): Promise<"fetched" | "fresh" | "none" | "waiting" | "failed"> {
   const names = cloneListsFor(slug);
   if (names.length === 0) return "none";
   const blobs = new BlobStore(host, LIBRARY_KEY);
+  const version = cloneListVersion(slug, commit);
 
   const ref = await Promise.resolve(host.kv.get(cloneListKey(slug)));
   if (ref !== null && ref !== "") {
-    // **The date first, then one byte.** This runs in every slice for each platform with a list, and
+    // **What it was made from, then one byte.** This runs in every slice for each platform with a list, and
     // loaded and parsed the whole stored list just to learn it was still there: measured live, 6.4–7.0 s
-    // of every 20 s slice. A fresh list only needs to exist.
-    const at = await Promise.resolve(host.kv.get(cloneListFetchedKey(slug)));
-    const fetchedAt = at === null ? Number.NaN : Number.parseInt(at, 10);
-    // The lists read are recorded with the time, so a platform that gains one fetches again at once.
-    const sameLists = (at ?? "").slice(String(fetchedAt).length + 1) === names.join("|");
-    if (Number.isFinite(fetchedAt) && sameLists && now() - fetchedAt < CLONELIST_REFRESH_MS && (await blobExists(host, ref))) return "fresh";
+    // of every 20 s slice. A list of the same commit only needs to exist.
+    if ((await host.kv.get(cloneListFetchedKey(slug))) === version && (await blobExists(host, ref))) return "fresh";
   }
 
   if (now() < Number((await host.kv.get(cloneListDueKey(slug))) ?? "0")) return "waiting";
-  const failed = async (): Promise<"failed"> => {
-    await host.kv.put(cloneListDueKey(slug), String(now() + CLONELIST_RETRY_MS));
-    return "failed";
+  /** The file, or null when the commit has none; any other answer is a failed fetch, asked again. */
+  const read = async (url: string): Promise<unknown> => {
+    const response = await host.http.fetch({ url, headers: { accept: "application/json" } });
+    if (response.status === 404) return null;
+    if (response.status !== 200) throw new Error(`${url} answered ${response.status}`);
+    return JSON.parse(response.body) as unknown;
   };
   try {
     const lists = [];
     for (const name of names) {
-      const response = await host.http.fetch({ url: cloneListUrl(name), headers: { accept: "application/json" } });
-      if (response.status !== 200) return await failed();
-      const list = parseCloneList(JSON.parse(response.body) as unknown);
+      const list = parseCloneList(await read(cloneListUrl(name, commit)));
       // The languages are an addition: a list without metadata upstream is still a list.
-      const metadata = await host.http.fetch({ url: metadataUrl(name), headers: { accept: "application/json" } });
-      lists.push(metadata.status === 200 ? { ...list, languages: parseLanguageMetadata(JSON.parse(metadata.body) as unknown) } : list);
+      const metadata = await read(metadataUrl(name, commit));
+      lists.push(metadata === null ? list : { ...list, languages: parseLanguageMetadata(metadata) });
     }
-    await saveCloneList(host.kv, blobs, slug, joinCloneLists(lists));
-    await Promise.resolve(host.kv.put(cloneListFetchedKey(slug), `${now()} ${names.join("|")}`));
+    const supported: string[] = [];
+    for (const name of SUPPORTED_LISTS[slug] ?? []) for (const release of parseSupported(await read(supportedUrl(name, commit)))) supported.push(release);
+    await saveCloneList(host.kv, blobs, slug, joinCloneLists([{ ...lists[0]!, supported }, ...lists.slice(1)]));
+    await Promise.resolve(host.kv.put(cloneListFetchedKey(slug), version));
+    for (const key of formerCloneListKeys(slug)) await host.kv.delete(key);
     return "fetched";
   } catch {
-    return await failed();
+    await host.kv.put(cloneListDueKey(slug), String(now() + CLONELIST_RETRY_MS));
+    return "failed";
   }
 }
 
@@ -1511,9 +1511,10 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         // ---------------------------------------------------------------------------
         //    With 1G1R off nothing reads a list, so it waits until every game is listed.
         if (options.cloneLists !== false && (!wanted.selection.startsWith("off:") || !(await listingLeft()))) {
+          const commit = await cloneListRef(host.kv);
           for (const source of sources) {
             if (CLONE_LISTS[source.slug] === undefined) continue;
-            const outcome = await refreshCloneList(host, source.slug, now);
+            const outcome = await refreshCloneList(host, source.slug, commit, now);
             if (outcome === "fetched") {
               fetchedLists.push(source.slug);
               break;

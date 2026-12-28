@@ -12,6 +12,7 @@ setting indexerSkip
 setting listedKinds
 setting oneGameOneRomEnabled
 setting oneGameOneRomLanguages
+setting oneGameOneRomPreferComplete
 setting oneGameOneRomPreferOfficial
 setting oneGameOneRomReadableOnly
 setting oneGameOneRomRegionOrder

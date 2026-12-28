@@ -1,3 +1,4 @@
+import type { KvService } from "../host.ts";
 import { utf8Decode, utf8Encode } from "./bytes.ts";
 import { languagesIn, regionsIn } from "./titles.ts";
 
@@ -25,19 +26,27 @@ import { languagesIn, regionsIn } from "./titles.ts";
 //
 // A `group` is the canonical name; every `searchTerm` in it names the same game. `priority` is
 // retool's own ordering hint, kept because it says which of several names the curator prefers.
+//
+// Two more parts of a list are read (retool's `docs/contribute-clone-lists-variants-filters.md`):
+//
+// - A title's `filters` state exceptions: `Adventures of Lolo` released in Japan is `Adventures of
+//   Lolo 2` elsewhere ({@link CloneRule}).
+// - A variant's `supersets` name the releases that hold all of the game and more, such as a complete
+//   edition ({@link CloneEdition}). They are other games unless the owner prefers them (`preferComplete`).
+//
+// Its `compilations` are not read: a collection never stands for the games in it.
 
 /** Attribution and provenance, rendered where the plugin states its sources. */
 export const CLONE_LIST_SOURCE = {
   repo: "unexpectedpanda/retool-clonelists-metadata",
   licence: "BSD-3-Clause",
   /**
-   * Pinned to a commit, not to `main`.
-   *
-   * A list is data the catalogue's grouping depends on, so an upstream edit must arrive as a
-   * deliberate bump rather than as a catalogue that reorganises itself overnight. Retool rewrites
-   * these files when a DAT rebuilds, which is often enough that `main` would be pure churn.
+   * The commit read when the built catalogue names none ({@link cloneListRef}). **Never `main`**: a list
+   * decides which releases are one game, so an upstream edit must not reorganise every install's games
+   * overnight. The catalogue build tries a newer commit on the games it just built, and names it once it
+   * passes (`scripts/catalogue-clone-lists.ts`, ADR-0124).
    */
-  ref: "main",
+  ref: "28a2f0da4e615fd7daa541b5cff346f5d1daefc2",
 } as const;
 
 /**
@@ -54,7 +63,44 @@ export interface CloneVariant {
   /** The canonical name every member of the group belongs to. */
   group: string;
   /** The names that mean this game, with the curator's priority and name type where given. */
-  titles: ReadonlyArray<{ term: string; priority: number | null; nameType: NameType }>;
+  titles: readonly CloneTitle[];
+  /** The releases that hold all of this game and more (retool's `supersets`). */
+  editions?: readonly CloneEdition[];
+}
+
+/** One name of a game, and the exceptions stated for it. */
+export interface CloneTitle {
+  term: string;
+  priority: number | null;
+  nameType: NameType;
+  rules?: readonly CloneRule[];
+}
+
+/**
+ * An exception to a title's group (retool's `filters`): a release of this name that meets **every**
+ * condition given is another game, or this game's complete edition.
+ *
+ * Only what grouping needs is read. A filter on the owner's region order only moves a `priority` or a
+ * disc number, and local names and categories are not used here, so those filters are dropped whole.
+ */
+export interface CloneRule {
+  /** The release names all of these regions. */
+  regions?: readonly string[];
+  /** The release is in all of these languages. */
+  languages?: readonly string[];
+  /** Its full name matches this pattern somewhere. */
+  pattern?: string;
+  /** The group it belongs to instead. */
+  group?: string;
+  /** It holds all of its group's other releases and more. */
+  superset?: true;
+}
+
+/** A complete edition: 1 is the curator's first choice among a game's editions. */
+export interface CloneEdition {
+  term: string;
+  nameType: NameType;
+  priority: number;
 }
 
 export interface CloneList {
@@ -67,12 +113,24 @@ export interface CloneList {
    * release already carries a preferred language its name does not tag (ADR-0075, the translation rule).
    */
   languages?: Readonly<Record<string, string>>;
+  /** The releases RetroAchievements supports, as {@link parseSupported} writes them. */
+  supported?: readonly string[];
+}
+
+/** Where one file of the pinned commit lives. One GET, no session. */
+function pinnedUrl(folder: string, name: string, ref: string): string {
+  const encoded = encodeURIComponent(name).replace(/%2F/g, "/");
+  return `https://raw.githubusercontent.com/${CLONE_LIST_SOURCE.repo}/${ref}/${folder}/${encoded}.json`;
 }
 
 /** Where a list's language metadata lives. */
-export function metadataUrl(name: string): string {
-  const encoded = encodeURIComponent(name).replace(/%2F/g, "/");
-  return `https://raw.githubusercontent.com/${CLONE_LIST_SOURCE.repo}/${CLONE_LIST_SOURCE.ref}/metadata/${encoded}.json`;
+export function metadataUrl(name: string, ref: string = CLONE_LIST_SOURCE.ref): string {
+  return pinnedUrl("metadata", name, ref);
+}
+
+/** Where the releases RetroAchievements supports on one system are listed. */
+export function supportedUrl(name: string, ref: string = CLONE_LIST_SOURCE.ref): string {
+  return pinnedUrl("retroachievements", name, ref);
 }
 
 /**
@@ -91,6 +149,28 @@ export function parseLanguageMetadata(json: unknown): Record<string, string> {
   return out;
 }
 
+/** How much of a SHA-1 is kept to tell a supported file: 64 bits, over at most a few thousand files. */
+const SHA1_KEPT = 16;
+/** A disc's own tag. The catalogue lists a game's discs as one release. */
+const DISC_TAG = /\s*\((?:disc|disk|cd|dvd)\b[^()]*\)/gi;
+
+/**
+ * The releases RetroAchievements supports, from retool's copy of its lists: `{ "retroachievements":
+ * [ { "name": "7th Saga, The (USA)", "crc", "md5", "sha1" } ] }`, read 2026-12-28. Each is kept as its
+ * file's SHA-1, shortened, and as its name without a disc number: a disc's SHA-1 there is of a form no
+ * dump list publishes (none of PlayStation's match), so a disc is known by its name.
+ */
+export function parseSupported(json: unknown): string[] {
+  const entries = (json as { retroachievements?: unknown } | null)?.retroachievements;
+  if (!Array.isArray(entries)) return [];
+  const out = new Set<string>();
+  for (const entry of entries as Array<{ name?: unknown; sha1?: unknown } | null>) {
+    if (typeof entry?.sha1 === "string" && /^[0-9a-f]{40}$/i.test(entry.sha1)) out.add(entry.sha1.slice(0, SHA1_KEPT).toLowerCase());
+    if (typeof entry?.name === "string" && entry.name !== "") out.add(entry.name.replace(DISC_TAG, ""));
+  }
+  return [...out];
+}
+
 /** A release's languages from its list's metadata, by its full name; empty when unknown. */
 export type ReleaseLanguages = (fullName: string) => string[];
 
@@ -104,21 +184,22 @@ export function parseCloneList(json: unknown): CloneList {
   const groups: CloneVariant[] = [];
   for (const entry of root.variants) {
     if (typeof entry !== "object" || entry === null) continue;
-    const variant = entry as { group?: unknown; titles?: unknown };
+    const variant = entry as { group?: unknown; titles?: unknown; supersets?: unknown };
     const group = typeof variant.group === "string" ? variant.group.trim() : "";
-    if (group === "" || !Array.isArray(variant.titles)) continue;
+    if (group === "") continue;
 
-    const titles: Array<{ term: string; priority: number | null; nameType: NameType }> = [];
-    for (const item of variant.titles) {
-      if (typeof item !== "object" || item === null) continue;
-      const title = item as { searchTerm?: unknown; priority?: unknown; nameType?: unknown };
-      const term = typeof title.searchTerm === "string" ? title.searchTerm.trim() : "";
-      if (term === "") continue;
-      const priority = typeof title.priority === "number" && Number.isFinite(title.priority) ? title.priority : null;
-      titles.push({ term, priority, nameType: nameTypeOf(title.nameType) });
+    const titles = termsIn(variant.titles).map(({ term, nameType, priority, filters }): CloneTitle => {
+      const rules = rulesIn(filters);
+      return { term, priority, nameType, ...(rules.length > 0 ? { rules } : {}) };
+    });
+    const editions = termsIn(variant.supersets).map(({ term, nameType, priority }): CloneEdition => ({ term, nameType, priority: priority ?? 1 }));
+    // A variant that names no title is the game its group is named for.
+    if (titles.length === 0 && editions.length > 0) titles.push({ term: group, priority: null, nameType: "short" });
+    // A group of one, with no exception and no edition, states nothing a title comparison would not
+    // already find.
+    if (titles.length > 1 || editions.length > 0 || titles.some((title) => title.rules !== undefined)) {
+      groups.push({ group, titles, ...(editions.length > 0 ? { editions } : {}) });
     }
-    // A group of one states nothing a title comparison would not already find.
-    if (titles.length > 1) groups.push({ group, titles });
   }
 
   return {
@@ -126,6 +207,47 @@ export function parseCloneList(json: unknown): CloneList {
     lastUpdated: typeof description.lastUpdated === "string" ? description.lastUpdated : "",
     groups,
   };
+}
+
+/** The named releases of a variant's `titles` or `supersets`. */
+function termsIn(value: unknown): Array<{ term: string; nameType: NameType; priority: number | null; filters: unknown }> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item: { searchTerm?: unknown; priority?: unknown; nameType?: unknown; filters?: unknown } | null) => {
+    const term = typeof item?.searchTerm === "string" ? item.searchTerm.trim() : "";
+    if (term === "") return [];
+    const priority = typeof item!.priority === "number" && Number.isFinite(item!.priority) ? item!.priority : null;
+    return [{ term, nameType: nameTypeOf(item!.nameType), priority, filters: item!.filters }];
+  });
+}
+
+/** A title's filters that move a release to another group or mark an edition ({@link CloneRule}). */
+function rulesIn(filters: unknown): CloneRule[] {
+  if (!Array.isArray(filters)) return [];
+  const rules: CloneRule[] = [];
+  for (const filter of filters as Array<{ conditions?: Record<string, unknown>; results?: Record<string, unknown> } | null>) {
+    const conditions = filter?.conditions ?? {};
+    // A condition not known here can't be taken as met, so its filter is not read.
+    if (Object.keys(conditions).some((name) => name !== "matchRegions" && name !== "matchLanguages" && name !== "matchString")) continue;
+    const regions = stringsIn(conditions.matchRegions);
+    const languages = stringsIn(conditions.matchLanguages);
+    const pattern = typeof conditions.matchString === "string" ? conditions.matchString : "";
+    if (regions.length === 0 && languages.length === 0 && pattern === "") continue;
+    const group = typeof filter?.results?.group === "string" ? filter.results.group.trim() : "";
+    const superset = filter?.results?.superset === true;
+    if (group === "" && !superset) continue;
+    rules.push({
+      ...(regions.length > 0 ? { regions } : {}),
+      ...(languages.length > 0 ? { languages } : {}),
+      ...(pattern !== "" ? { pattern } : {}),
+      ...(group !== "" ? { group } : {}),
+      ...(superset ? { superset: true as const } : {}),
+    });
+  }
+  return rules;
+}
+
+function stringsIn(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string" && entry !== "") : [];
 }
 
 /** Retool writes `nameType` in camelCase; anything unrecognised is the default, `short`. */
@@ -182,7 +304,7 @@ export function shortName(name: string): string {
  * the first place, so anything more precise deserves to win. Ties prefer the longer term, then file
  * order, which makes the result deterministic without depending on object key order.
  */
-export function cloneMatcher(list: CloneList): (fullName: string) => string | null {
+export function cloneMatcher(list: CloneList): CloneMatcher {
   const shortKeys = groupLookup(list);
   // **Prepared once, not per title.** Each title used to walk every non-`short` term, compiling a
   // `regex` term and stripping the title's region tags (`regionFreeName`) again for each one: Ether
@@ -218,7 +340,7 @@ export function cloneMatcher(list: CloneList): (fullName: string) => string | nu
     }
   }
 
-  return (fullName: string): string | null => {
+  const matcher: CloneMatcher = (fullName: string): string | null => {
     let best: { group: string; rank: number; length: number; order: number } | null = null;
     const consider = (entry: Entry, rank: number): void => {
       const length = entry.term.length;
@@ -240,6 +362,116 @@ export function cloneMatcher(list: CloneList): (fullName: string) => string | nu
 
     return best === null ? null : (best as { group: string }).group;
   };
+  if (list.languages !== undefined) {
+    const known = new Map(Object.entries(list.languages));
+    matcher.languagesOf = (fullName) => known.get(fullName)?.split(",") ?? [];
+  }
+  if (list.supported !== undefined && list.supported.length > 0) {
+    const known = new Set(list.supported);
+    matcher.supports = (names, sha1s) => names.some((name) => known.has(name.replace(DISC_TAG, ""))) || sha1s.some((sha1) => known.has(sha1.slice(0, SHA1_KEPT).toLowerCase()));
+  }
+  const rules = new TermIndex<CloneRule>();
+  const editions = new TermIndex<{ group: string; lesser: string[] }>();
+  for (const { group, titles, editions: named = [] } of list.groups) {
+    for (const title of titles) for (const rule of title.rules ?? []) rules.add(title, rule);
+    for (const edition of named) {
+      editions.add(edition, { group: shortName(group), lesser: named.filter((other) => other.priority > edition.priority).map((other) => other.term) });
+    }
+  }
+  const met = (fullName: string): CloneRule[] => rules.of(fullName).filter((rule) => meets(fullName, rule, matcher.languagesOf));
+  if (rules.size > 0) {
+    matcher.movedTo = (fullName) => {
+      const name = met(fullName).find((rule) => rule.group !== undefined)?.group;
+      if (name === undefined) return null;
+      // **A group named with a tag is not the game of that name**: `King's Field (Japan)` is the game
+      // released there alone, and shares nothing with the `King's Field` other regions had.
+      const tagged = name.includes("(");
+      return { group: tagged ? groupingKey(name) : shortName(name), name: tagged ? null : name };
+    };
+  }
+  if (editions.size > 0 || rules.size > 0) {
+    matcher.completes = (fullName) => {
+      const found = editions.of(fullName);
+      if (found.length === 0 && !met(fullName).some((rule) => rule.superset === true)) return null;
+      return { groups: [...new Set(found.map((entry) => entry.group))], names: [...new Set(found.flatMap((entry) => entry.lesser))] };
+    };
+  }
+  return matcher;
+}
+
+/** A translation's own tag (`[T+Eng]`): the release it is of is the one a list names. */
+const TRANSLATION_TAG = /\[(?:T[+-]|Undub)[^\]]*\]/gi;
+
+/** The tags a name carries, folded, without the disc numbers a merged game does not. */
+function tagsOf(name: string): string[] {
+  return [...name.matchAll(/\(([^()]*)\)/g)].map((tag) => tag[1]!).filter((tag) => !/\b(?:disc|disk|cd|dvd)\b/i.test(tag)).map(groupingKey);
+}
+
+/**
+ * What a list says of some of its names, found by a release's full name. A `short` term that carries a
+ * tag (`Toy Story 3 (Toy Box Special Edition)`) names only the releases that carry it too: stripped of
+ * it, the edition and the plain release are one name.
+ */
+class TermIndex<T> {
+  private readonly byShort = new Map<string, Array<{ tags: string[]; value: T }>>();
+  private readonly others: Array<{ matches: (fullName: string) => boolean; value: T }> = [];
+
+  get size(): number {
+    return this.byShort.size + this.others.length;
+  }
+
+  add({ term, nameType }: { term: string; nameType: NameType }, value: T): void {
+    if (nameType === "short") {
+      const key = shortName(term);
+      const held = this.byShort.get(key) ?? [];
+      held.push({ tags: tagsOf(term), value });
+      this.byShort.set(key, held);
+    } else if (nameType === "regex") {
+      const pattern = patternOf(`^(?:${term})$`);
+      if (pattern !== null) this.others.push({ matches: (fullName) => pattern.test(fullName), value });
+    } else {
+      const strip = nameType === "regionFree" ? regionFreeName : (name: string) => name;
+      this.others.push({ matches: (fullName) => fullName === term || strip(fullName) === term, value });
+    }
+  }
+
+  of(fullName: string): T[] {
+    const name = fullName.replace(TRANSLATION_TAG, " ").trim();
+    const named = this.byShort.get(shortName(name)) ?? [];
+    const tags = named.some((entry) => entry.tags.length > 0) ? tagsOf(name) : [];
+    const found = named.filter((entry) => entry.tags.every((tag) => tags.includes(tag))).map((entry) => entry.value);
+    for (const entry of this.others) if (entry.matches(name)) found.push(entry.value);
+    return found;
+  }
+}
+
+/** Whether a release meets every condition of a rule. */
+function meets(fullName: string, rule: CloneRule, languagesOf?: ReleaseLanguages): boolean {
+  if (rule.regions !== undefined) {
+    const named = regionsIn(fullName).map((region) => region.toLowerCase());
+    if (!rule.regions.every((region) => named.includes(region.toLowerCase()))) return false;
+  }
+  if (rule.languages !== undefined) {
+    const tagged = languagesIn(fullName);
+    const known = (tagged.length > 0 ? tagged : (languagesOf?.(fullName) ?? [])).map((code) => code.toLowerCase());
+    if (!rule.languages.every((code) => known.includes(code.toLowerCase()))) return false;
+  }
+  return rule.pattern === undefined || patternOf(rule.pattern)?.test(fullName) === true;
+}
+
+const patterns = new Map<string, RegExp | null>();
+/** A list's pattern, compiled once; null for a malformed one, which matches nothing. */
+function patternOf(source: string): RegExp | null {
+  let pattern = patterns.get(source);
+  if (pattern === undefined) {
+    try {
+      pattern = new RegExp(source);
+    } catch {
+      pattern = null;
+    }
+    patterns.set(source, pattern);
+  }
+  return pattern;
 }
 
 /**
@@ -289,10 +521,9 @@ export function groupingKey(title: string): string {
     .replace(/\s+/g, " ");
 }
 
-/** Where one list lives. One GET, no session. */
-export function cloneListUrl(name: string): string {
-  const encoded = encodeURIComponent(name).replace(/%2F/g, "/");
-  return `https://raw.githubusercontent.com/${CLONE_LIST_SOURCE.repo}/${CLONE_LIST_SOURCE.ref}/clonelists/${encoded}.json`;
+/** Where one list lives. */
+export function cloneListUrl(name: string, ref: string = CLONE_LIST_SOURCE.ref): string {
+  return pinnedUrl("clonelists", name, ref);
 }
 
 /**
@@ -389,15 +620,68 @@ export function cloneListsFor(slug: string): string[] {
   return own === undefined ? [] : [own, ...(MORE_CLONE_LISTS[slug] ?? [])];
 }
 
+/**
+ * Retool's copy of RetroAchievements' lists that covers each platform with a clone list. They are named by
+ * system, not by dump list, so by hand; read from the repository's `retroachievements/` folder.
+ */
+export const SUPPORTED_LISTS: Readonly<Record<string, readonly string[]>> = {
+  "3do": ["Panasonic - 3DO Interactive Multiplayer"],
+  atari2600: ["Atari - Atari 2600"],
+  atari7800: ["Atari - Atari 7800"],
+  colecovision: ["ColecoVision"],
+  dc: ["Sega - Dreamcast"],
+  "fairchild-channel-f": ["Fairchild - Channel F"],
+  famicom: ["Nintendo - Nintendo Entertainment System"],
+  fds: ["Nintendo Famicom Disk System"],
+  gamegear: ["Sega - Game Gear"],
+  gb: ["Nintendo - Game Boy"],
+  gba: ["Nintendo - Game Boy Advance"],
+  gbc: ["Nintendo - Game Boy Color"],
+  genesis: ["Sega - Mega Drive - Genesis"],
+  intellivision: ["Mattel - Intellivision"],
+  jaguar: ["Atari - Atari Jaguar"],
+  lynx: ["Atari - Atari Lynx"],
+  msx: ["Microsoft - MSX", "Microsoft - MSX2"],
+  n64: ["Nintendo - Nintendo 64"],
+  nds: ["Nintendo - Nintendo DS", "Nintendo - Nintendo DSi"],
+  "neo-geo-pocket-color": ["SNK - NeoGeo Pocket"],
+  nes: ["Nintendo - Nintendo Entertainment System"],
+  ngc: ["Nintendo - GameCube"],
+  odyssey: ["Magnavox - Odyssey 2"],
+  "pc-fx": ["NEC - PC-FX & PC-FXGA"],
+  "pokemon-mini": ["Nintendo - Pokemon Mini"],
+  ps2: ["Sony PlayStation 2"],
+  psp: ["Sony PlayStation Portable"],
+  psx: ["Sony PlayStation"],
+  saturn: ["Sega - Saturn"],
+  sega32: ["Sega - 32X"],
+  segacd: ["Sega - Mega CD & Sega CD"],
+  sfam: ["Nintendo - Super Nintendo Entertainment System"],
+  sg1000: ["Sega - SG-1000"],
+  sms: ["Sega - Master System - Mark III"],
+  snes: ["Nintendo - Super Nintendo Entertainment System"],
+  supervision: ["Watara - Supervision"],
+  tg16: ["NEC - PC Engine - TurboGrafx-16", "NEC - PC Engine SuperGrafx"],
+  "turbografx-cd": ["NEC - PC Engine CD & TurboGrafx CD"],
+  vectrex: ["GCE - Vectrex"],
+  videopac: ["Magnavox - Odyssey 2"],
+  virtualboy: ["Nintendo - Virtual Boy"],
+  wii: ["Nintendo Wii"],
+  wonderswan: ["Bandai WonderSwan"],
+  "wonderswan-color": ["Bandai WonderSwan"],
+};
+
 /** Several lists as one: their groups side by side, named by the first. */
 export function joinCloneLists(lists: readonly CloneList[]): CloneList {
   const languages: Record<string, string> = {};
   for (const list of lists) Object.assign(languages, list.languages ?? {});
+  const supported = [...new Set(lists.flatMap((list) => list.supported ?? []))];
   return {
     name: lists.map((list) => list.name).join(" + "),
     lastUpdated: lists.map((list) => list.lastUpdated).sort().slice(-1)[0] ?? "",
     groups: lists.flatMap((list) => list.groups),
     ...(Object.keys(languages).length > 0 ? { languages } : {}),
+    ...(supported.length > 0 ? { supported } : {}),
   };
 }
 
@@ -410,7 +694,7 @@ export function joinCloneLists(lists: readonly CloneList[]): CloneList {
  * index does.
  */
 export function cloneListKey(slug: string): string {
-  return `clonelists:v1:${slug}`;
+  return `clonelists:v2:${slug}`;
 }
 
 /**
@@ -432,33 +716,8 @@ export async function loadCloneGroups(
     // parsing, so this reads that shape directly — re-running `parseCloneList` on it would look for
     // `variants` and find `groups`, and return null for a list that saved perfectly. Found by the
     // round-trip test, which is why the round trip is the test rather than the fetch.
-    const stored = JSON.parse(utf8Decode(await blobs.read(ref))) as Partial<CloneList>;
-    if (!Array.isArray(stored.groups)) return null;
-    const groups: CloneVariant[] = [];
-    for (const entry of stored.groups as Array<{ group?: unknown; titles?: unknown }>) {
-      if (typeof entry.group !== "string" || !Array.isArray(entry.titles)) continue;
-      const titles: Array<{ term: string; priority: number | null; nameType: NameType }> = [];
-      for (const title of entry.titles as Array<{ term?: unknown; priority?: unknown; nameType?: unknown }>) {
-        if (typeof title?.term !== "string" || title.term === "") continue;
-        titles.push({
-          term: title.term,
-          priority: typeof title.priority === "number" ? title.priority : null,
-          nameType: nameTypeOf(title.nameType),
-        });
-      }
-      if (titles.length > 1) groups.push({ group: entry.group, titles });
-    }
-    const matcher: CloneMatcher = cloneMatcher({
-      name: typeof stored.name === "string" ? stored.name : "",
-      lastUpdated: typeof stored.lastUpdated === "string" ? stored.lastUpdated : "",
-      groups,
-    });
-    const languages = typeof stored.languages === "object" && stored.languages !== null ? (stored.languages as Record<string, string>) : null;
-    if (languages !== null) {
-      const known = new Map(Object.entries(languages));
-      matcher.languagesOf = (fullName) => known.get(fullName)?.split(",") ?? [];
-    }
-    return matcher;
+    const stored = JSON.parse(utf8Decode(await blobs.read(ref))) as CloneList;
+    return Array.isArray(stored.groups) ? cloneMatcher(stored) : null;
   } catch {
     return null;
   }
@@ -473,6 +732,20 @@ export async function loadCloneGroups(
 export type CloneMatcher = ((fullName: string) => string | null) & {
   /** The release's languages from retool's metadata, when the stored list carries them. */
   languagesOf?: ReleaseLanguages;
+  /**
+   * The group a rule moves this release to (`CloneRule.group`), or null when none does. `name` is the
+   * game that group is named for, which a release no list names is joined by; null when it is the
+   * release alone.
+   */
+  movedTo?: (fullName: string) => { group: string; name: string | null } | null;
+  /**
+   * What a complete edition holds: the groups of the games in it, and the names of the editions the
+   * curator puts behind it. Null for a release that is not one. Empty for one that only its own group's
+   * other releases are held by.
+   */
+  completes?: (fullName: string) => { groups: string[]; names: string[] } | null;
+  /** Whether RetroAchievements supports a release, by any of its names or its files' SHA-1s. */
+  supports?: (names: readonly string[], sha1s: readonly string[]) => boolean;
 };
 
 /** Store a fetched list and return the reference written. */
@@ -489,10 +762,39 @@ export async function saveCloneList(
 
 /** When a platform's list is next asked for (epoch ms), after a fetch that failed. */
 export function cloneListDueKey(slug: string): string {
-  return `clonelists:v1:${slug}:due`;
+  return `clonelists:v2:${slug}:due`;
 }
 
-/** When this platform's lists were last fetched, as epoch milliseconds, then a space and the lists read joined by `|`. */
+/** What was fetched for a platform: {@link cloneListVersion} at that time. */
 export function cloneListFetchedKey(slug: string): string {
-  return `clonelists:v1:${slug}:fetched`;
+  return `clonelists:v2:${slug}:fetched`;
+}
+
+/**
+ * What a platform's stored list is made from: the commit, then the lists read, joined by `|`. A commit's
+ * files never change, so a stored list of the same version is never asked for again.
+ */
+export function cloneListVersion(slug: string, ref: string): string {
+  return `${ref} ${cloneListsFor(slug).join("|")}`;
+}
+
+/** The commit of retool's lists the installed catalogue names. */
+const CLONE_LIST_REF_KEY = "clonelist-ref:v1";
+const COMMIT = /^[0-9a-f]{40}$/;
+
+/** The commit every list is read from: the installed catalogue's, or this plugin's own. */
+export async function cloneListRef(kv: KvService): Promise<string> {
+  const named = await kv.get(CLONE_LIST_REF_KEY);
+  return named !== null && COMMIT.test(named) ? named : CLONE_LIST_SOURCE.ref;
+}
+
+/** Keep the commit a built catalogue names. One that names none (an older build) leaves what is held. */
+export async function keepCloneListRef(kv: KvService, published: unknown): Promise<void> {
+  if (typeof published !== "string" || !COMMIT.test(published) || (await kv.get(CLONE_LIST_REF_KEY)) === published) return;
+  await kv.put(CLONE_LIST_REF_KEY, published);
+}
+
+/** The keys an earlier version kept a platform's list under, deleted once the list is stored again. */
+export function formerCloneListKeys(slug: string): string[] {
+  return ["", ":due", ":fetched"].map((part) => `clonelists:v1:${slug}${part}`);
 }

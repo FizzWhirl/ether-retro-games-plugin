@@ -42,6 +42,7 @@ import type { StoredGame } from "../sources/store.ts";
 import {
   chooseOneGameOneRom,
   oneGameOneRomFacts,
+  preferEditions,
   preferSourced,
   readable,
   listedOf,
@@ -872,7 +873,7 @@ export class Publisher {
       await this.forgetPlanBuild(slug);
       return null;
     }
-    const groups = withSources ? new Map<number, number[]>() : undefined;
+    const groups = withSources || selection.preferComplete === true ? new Map<number, number[]>() : undefined;
     let kept = chooseOneGameOneRom(
       facts.map((fact) => fact[2].keys),
       (at) => facts[at]![2].disc,
@@ -881,7 +882,11 @@ export class Publisher {
       (at) => facts[at]![2].fan === true,
       groups,
     );
-    if (groups !== undefined && groups.size > 0) {
+    /** What the set index says of the releases it was asked about. */
+    let held: ReadonlyMap<number, boolean | null> = new Map();
+    // An edition alone in its group is asked about too: one that no set holds replaces nothing.
+    if (groups !== undefined) for (const at of kept) if (facts[at]![2].completes !== undefined && !groups.has(at)) groups.set(at, [at]);
+    if (withSources && groups !== undefined && groups.size > 0) {
       const ranks = new Map<number, number[]>();
       const games = new Map<number, SourcedGame>();
       for (const group of groups.values()) {
@@ -909,7 +914,9 @@ export class Publisher {
           .join(", ")}), ${work.held.size} answered, this call ${this.now() - asking} ms`,
       );
       kept = sourced;
+      held = work.held;
     }
+    if (selection.preferComplete === true) kept = preferEditions(kept, groups!, (at) => facts[at]![2], (at) => held.get(at) ?? null);
     // An owner who keeps only what they can read loses the games whose best release they cannot.
     const chosen = selection.readableOnly === true ? kept.filter((at) => readable(facts[at]![2].rank)) : kept;
     const positions = chosen.map((at) => facts[at]![0]);

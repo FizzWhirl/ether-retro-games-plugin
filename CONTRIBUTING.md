@@ -183,6 +183,11 @@ files with the last build's, and with the source's own dump. If the source now n
 teach the import to read both and the next build passes by itself. If the source corrected itself, accept
 the drop. It is compared again at every build, so one the source puts right needs nothing.
 
+**The clone lists move by themselves** ([ADR-0124](docs/adr/0124-the-catalogue-names-the-clone-lists-commit.md)): every four
+weeks the build tries retool's newest commit, and names it in the catalogue when the checks pass. When it refuses one, the
+issue "Catalogue: newer clone lists refused" gives the reasons. If the lists are right, run the `catalogue` workflow with
+`accept_drop` set to `clone-lists`; if retool broke them, leave it, and the next build tries again.
+
 ## Versions and releases
 
 - Bump `version` in `manifest.json` for every change a running install should pick up: Ether replaces

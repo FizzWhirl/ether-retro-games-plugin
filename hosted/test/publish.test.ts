@@ -352,6 +352,28 @@ describe("a curated clone list arriving", () => {
   }
 });
 
+describe("preferring complete editions", () => {
+  it("lists the edition in place of the games it holds, and puts them back when turned off", async () => {
+    const list = parseCloneList({
+      variants: [
+        { group: "Alpha", titles: [{ searchTerm: "Alpha" }], supersets: [{ searchTerm: "Omega" }] },
+        { group: "Beta", titles: [{ searchTerm: "Beta" }], supersets: [{ searchTerm: "Omega" }] },
+      ],
+    });
+    const host = new MemoryHost();
+    let on = true;
+    host.settings.get = () => ({ oneGameOneRomEnabled: true, oneGameOneRomPreferComplete: on });
+    await saveCloneList(host.kv, new BlobStore(host, LIBRARY_KEY), "gb", list);
+    const publisher = new Publisher(host, fakeStore([stored(1, "Alpha"), stored(2, "Beta"), stored(3, "Gamma"), stored(4, "Omega")]));
+    const listed = () => host.storedItems(KIND_KEY).map((item) => item.id).sort();
+    await publisher.publish("gb");
+    assert.deepEqual(listed(), ["game.gb.3", "game.gb.4"]);
+    on = false;
+    await publisher.publish("gb");
+    assert.deepEqual(listed(), ["game.gb.1", "game.gb.2", "game.gb.3", "game.gb.4"]);
+  });
+});
+
 describe("moving the cover source (ADR-0029)", () => {
   const games = [stored(1, "Alpha"), stored(2, "Beta"), stored(3, "Gamma")];
 
