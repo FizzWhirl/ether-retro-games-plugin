@@ -6,15 +6,29 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The catalogue build reads the whole of Commodore 64's game list.** It stopped at 65,535 of 169,300 entries, so more than half
+  the games were missing, and which ones had cover art and details changed from build to build. The longer list is held back until it
+  has been tried on an install.
+
+## [1.0.4] - 2026-12-28
+
+### Added
+
+- **Prefer complete editions**, a setting beside one version per game, off by default. On, an edition that has all of a game and more, such as a Game of the Year edition, is shown instead of the original, unless you could not read it or no source has it.
+
 ### Changed
 
+- **With one version per game on, the release RetroAchievements supports is kept** when several suit your languages and regions equally.
+- **Updates to the lists that match up versions of the same game are now tested first.** Every four weeks the newest lists are tried on the whole catalogue. Before, they reached you untested.
 - **A newer catalogue starts arriving within 15 minutes, not up to a day later.** The plugin asks for it every 15 minutes, with one small request, then brings the platforms up to date one after another.
 - **An update of a platform whose games did not change is much quicker.** With one release per game on, every update chose each game's release again, eight minutes for PlayStation 2. The choice is now kept until the games, your choices or the known copies change, so the first update after installing this version still takes the time.
 - **The setup's Connect a device step says you can approve the device there**, with no code to type. It already worked in Argosy and Grout, but the step only mentioned the one-time code.
 
 ### Fixed
 
-- **Commodore 64 games and others from very large Hasheous lists keep their links to IGDB and the other databases.** The catalogue build read only the first 65,535 entries of a list with more, so which games had them depended on the order the list came in.
+- **With one version per game on, 36 games that were hidden by mistake are listed**, such as the Japanese Maniac Mansion. They share a name with a different game and were taken for copies of it. Eight duplicates are gone.
 - **About 120 games no longer fail in Argosy with "not found".** Their names held a character a device cannot save, such as `:`, `/`, `?` or `%`, or ended in a full stop. Argosy asks for the name without it, and the plugin refused. They are now listed under a name every device can save, and a download is found by either name.
 - **PC-98 games whose file was only called `main.fdi` or `boot.fdi` are named after the game**, so one no longer replaces another on the device.
 - **More games show their languages and revision**, read from the file's name when the title leaves them out, and from a fan translation's tag.

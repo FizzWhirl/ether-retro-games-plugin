@@ -19,6 +19,7 @@
 //     record would make the next removal pass delete the other half.
 
 import type { Host, KindItemInput, KindUpsertAnswer } from "../host.ts";
+import { refreshCloneList } from "./clone-list.ts";
 import { KIND_KEY } from "../library.ts";
 import {
   ITEM_SHAPE,
@@ -42,6 +43,7 @@ import type { StoredGame } from "../sources/store.ts";
 import {
   chooseOneGameOneRom,
   oneGameOneRomFacts,
+  preferEditions,
   preferSourced,
   readable,
   listedOf,
@@ -335,7 +337,13 @@ export class Publisher {
     const sourcesAt = selection.enabled ? await sourcesBuiltAt(this.host, slug) : null;
     const bySelection = publishedSelection(selectionFingerprint(selection), hidden.size > 0, sourcesAt, await chdSetsToken(this.host, slug));
     // Read only by 1G1R: with it off, a list arriving mid-publish started the pass again for nothing.
+    const previous = await this.readPublished(slug);
+    // **Its clone list first** (read only by 1G1R), else a platform is chosen without one and again once it
+    // arrives: an upgrade that reads new lists would list some 7,800 copies of other games until then.
+    if (selection.enabled) await refreshCloneList(this.host, slug, this.now);
     const byCloneList = selection.enabled ? ((await this.host.kv.get(cloneListKey(slug))) ?? "") : "";
+    // One chosen with a list is left as it is until there is one again; one never listed does without.
+    if (selection.enabled && byCloneList === "" && (previous?.cloneList ?? "") !== "") throw new Error("the list its games are matched up by could not be fetched; left as it is for now");
     // **The metadata services the owner has on** (ADR-0079) are part of the cover fingerprint: a switch
     // moved restarts the pass like a new cover source, and the hashes write only the items it changed.
     // The covers themselves come with the catalogue (ADR-0081), so there is no listing to wait on.
@@ -352,7 +360,6 @@ export class Publisher {
     // write 4 games. The build is part of the pass, so every item is still compared with what Ether holds.
     const fingerprint = [meta.blob?.ref ?? meta.builtAt, shape, bySelection, byCloneList, hidden.size === 0 ? "" : crc32(utf8Encode([...hidden].join(",")))].join("\n");
     const pass = [meta.builtAt, byArt].join("\n");
-    const previous = await this.readPublished(slug);
     const artCurrent = previous?.art === byArt;
     const hashes = new PublishedHashes(this.host);
 
@@ -872,7 +879,7 @@ export class Publisher {
       await this.forgetPlanBuild(slug);
       return null;
     }
-    const groups = withSources ? new Map<number, number[]>() : undefined;
+    const groups = withSources || selection.preferComplete === true ? new Map<number, number[]>() : undefined;
     let kept = chooseOneGameOneRom(
       facts.map((fact) => fact[2].keys),
       (at) => facts[at]![2].disc,
@@ -881,7 +888,17 @@ export class Publisher {
       (at) => facts[at]![2].fan === true,
       groups,
     );
-    if (groups !== undefined && groups.size > 0) {
+    /** What the set index says of the releases it was asked about. */
+    let held: ReadonlyMap<number, boolean | null> = new Map();
+    // An edition alone in its group is asked about too, and a game one holds (`preferEditions`).
+    if (groups !== undefined) {
+      const inEditions = new Set(kept.flatMap((at) => facts[at]![2].completes ?? []));
+      for (const at of kept) {
+        const { completes, keys } = facts[at]![2];
+        if (!groups.has(at) && (completes !== undefined || keys.some((key) => inEditions.has(key)))) groups.set(at, [at]);
+      }
+    }
+    if (withSources && groups !== undefined && groups.size > 0) {
       const ranks = new Map<number, number[]>();
       const games = new Map<number, SourcedGame>();
       for (const group of groups.values()) {
@@ -909,7 +926,9 @@ export class Publisher {
           .join(", ")}), ${work.held.size} answered, this call ${this.now() - asking} ms`,
       );
       kept = sourced;
+      held = work.held;
     }
+    if (selection.preferComplete === true) kept = preferEditions(kept, groups!, (at) => facts[at]![2], (at) => held.get(at) ?? null);
     // An owner who keeps only what they can read loses the games whose best release they cannot.
     const chosen = selection.readableOnly === true ? kept.filter((at) => readable(facts[at]![2].rank)) : kept;
     const positions = chosen.map((at) => facts[at]![0]);

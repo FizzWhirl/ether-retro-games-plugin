@@ -12,11 +12,13 @@ import { MemoryHost } from "../src/testing/memory-host.ts";
 import { ART_SOURCE } from "../src/sources/artwork.ts";
 import { withBoxArt, withMetadata } from "./covers.ts";
 import { PublishedHashes } from "../src/intake/published-hashes.ts";
-import { parseCloneList, saveCloneList } from "../src/sources/clonelists.ts";
+import { CLONE_LIST_SOURCE, CLONE_LISTS, cloneListDueKey, cloneListKey, cloneListUrl, parseCloneList, saveCloneList } from "../src/sources/clonelists.ts";
+import { utf8Encode } from "../src/sources/bytes.ts";
 import { Publisher, publishKey, publishRevKey } from "../src/intake/publish.ts";
 import { IndexStore } from "../src/sources/store.ts";
 import { KIND_KEY, LIBRARY_KEY } from "../src/library.ts";
 import { BlobStore } from "../src/sources/blob.ts";
+import { clearParsedBuckets, CollectionIndexer } from "../src/providers/collections.ts";
 import type { PlatformMeta, StoredGame } from "../src/sources/store.ts";
 
 const META: PlatformMeta = {
@@ -348,6 +350,93 @@ describe("a curated clone list arriving", () => {
       await saveCloneList(host.kv, new BlobStore(host, LIBRARY_KEY), "gb", list);
       assert.equal((await publisher.publish("gb")).unchanged, !enabled);
       assert.equal((await publisher.publish("gb")).unchanged, true, "and then it settles");
+    });
+  }
+});
+
+describe("a platform whose list is not stored yet", () => {
+  // As after an upgrade that reads new lists, or a new install.
+  const url = cloneListUrl({ folder: "clonelists", name: CLONE_LISTS.gb! }, CLONE_LIST_SOURCE.ref);
+  const list = { variants: [{ group: "Alpha", titles: [{ searchTerm: "Alpha" }, { searchTerm: "Beta" }] }] };
+  const hostOf = (enabled: boolean, network = { [url]: { bytes: utf8Encode(JSON.stringify(list)), contentType: "application/json" } }): MemoryHost => {
+    const host = new MemoryHost({ network });
+    host.settings.get = () => ({ oneGameOneRomEnabled: enabled });
+    return host;
+  };
+  const games = [stored(1, "Alpha"), stored(2, "Beta"), stored(3, "Gamma")];
+
+  it("fetches it before the first choice, so no copy is listed meanwhile", async () => {
+    const host = hostOf(true);
+    await new Publisher(host, fakeStore(games)).publish("gb");
+    assert.deepEqual(host.storedItems(KIND_KEY).map((item) => item.id).sort(), ["game.gb.1", "game.gb.3"]);
+  });
+
+  it("is left as it is while a list it was chosen with is gone and cannot be fetched", async () => {
+    const host = hostOf(true);
+    const ids = () => host.storedItems(KIND_KEY).map((item) => item.id).sort();
+    const publisher = new Publisher(host, fakeStore(games));
+    await publisher.publish("gb");
+    const fetch = host.http.fetch.bind(host.http);
+    host.http.fetch = async (request) => ({ ...(await fetch(request)), status: 503 });
+    // As an upgrade leaves it, and as the cache's sweep does.
+    const ref = (await host.kv.get(cloneListKey("gb")))!;
+    await host.kv.delete(cloneListKey("gb"));
+    await assert.rejects(publisher.publish("gb"), /could not be fetched/);
+    await host.kv.put(cloneListKey("gb"), ref);
+    await host.cache.delete!(ref);
+    await assert.rejects(publisher.publish("gb"), /could not be fetched/);
+    assert.deepEqual(ids(), ["game.gb.1", "game.gb.3"]);
+    host.http.fetch = fetch;
+    await host.kv.delete(cloneListDueKey("gb"));
+    assert.equal((await publisher.publish("gb")).unchanged, true);
+  });
+
+  it("is published without it when it cannot be fetched, and asks for none with 1G1R off", async () => {
+    const host = hostOf(true, {});
+    assert.equal((await new Publisher(host, fakeStore(games)).publish("gb")).unchanged, false);
+    assert.equal(host.storedItems(KIND_KEY).length, 3);
+    const off = hostOf(false);
+    await new Publisher(off, fakeStore(games)).publish("gb");
+    assert.equal(await off.kv.get(cloneListKey("gb")), null);
+  });
+});
+
+describe("preferring complete editions", () => {
+  it("lists the edition in place of the games it holds, and puts them back when turned off", async () => {
+    const list = parseCloneList({
+      variants: [
+        { group: "Alpha", titles: [{ searchTerm: "Alpha" }], supersets: [{ searchTerm: "Omega" }] },
+        { group: "Beta", titles: [{ searchTerm: "Beta" }], supersets: [{ searchTerm: "Omega" }] },
+      ],
+    });
+    const host = new MemoryHost();
+    let on = true;
+    host.settings.get = () => ({ oneGameOneRomEnabled: true, oneGameOneRomPreferComplete: on });
+    await saveCloneList(host.kv, new BlobStore(host, LIBRARY_KEY), "gb", list);
+    const publisher = new Publisher(host, fakeStore([stored(1, "Alpha"), stored(2, "Beta"), stored(3, "Gamma"), stored(4, "Omega")]));
+    const listed = () => host.storedItems(KIND_KEY).map((item) => item.id).sort();
+    await publisher.publish("gb");
+    assert.deepEqual(listed(), ["game.gb.3", "game.gb.4"]);
+    on = false;
+    await publisher.publish("gb");
+    assert.deepEqual(listed(), ["game.gb.1", "game.gb.2", "game.gb.3", "game.gb.4"]);
+  });
+
+  // Each game alone in its group, so nothing but the edition makes either worth asking about.
+  for (const [name, inSets, expected] of [
+    ["an edition the sets hold", ["Alpha", "Omega"], ["game.gb.4"]],
+    ["no edition the sets do not hold", ["Alpha"], ["game.gb.1", "game.gb.4"]],
+  ] as const) {
+    it(`lists ${name} in the game's place, by the set index`, async () => {
+      const host = new MemoryHost();
+      host.settings.get = () => ({ oneGameOneRomEnabled: true, oneGameOneRomPreferComplete: true });
+      const list = parseCloneList({ variants: [{ group: "Alpha", titles: [{ searchTerm: "Alpha" }], supersets: [{ searchTerm: "Omega" }] }] });
+      await saveCloneList(host.kv, new BlobStore(host, LIBRARY_KEY), "gb", list);
+      clearParsedBuckets();
+      const files = ["Other", ...inSets].map((title) => ({ name: `${title}.zip`, size: 5 }));
+      await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).build("gb", [{ identifier: "nointro-gb", files }] as never);
+      await new Publisher(host, fakeStore([stored(1, "Alpha"), stored(4, "Omega")])).publish("gb");
+      assert.deepEqual(host.storedItems(KIND_KEY).map((item) => item.id).sort(), expected);
     });
   }
 });

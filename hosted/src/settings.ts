@@ -76,6 +76,8 @@ export const LANGUAGES_KEY = "oneGameOneRomLanguages";
 export const READABLE_ONLY_KEY = "oneGameOneRomReadableOnly";
 /** Prefer an official release to a fan translation in a preferred language (`OneGameOneRom.preferOfficial`). */
 export const PREFER_OFFICIAL_KEY = "oneGameOneRomPreferOfficial";
+/** Let a complete edition stand for the games it holds (`OneGameOneRom.preferComplete`). */
+export const PREFER_COMPLETE_KEY = "oneGameOneRomPreferComplete";
 
 
 /** The kinds of release listed beyond plain games: a `multiSelect` of `ReleaseKind`s (`LISTED_KINDS`). */
@@ -114,6 +116,7 @@ export const SETTINGS_KEYS: readonly string[] = [
   "oneGameOneRomEnabled",
   READABLE_ONLY_KEY,
   PREFER_OFFICIAL_KEY,
+  PREFER_COMPLETE_KEY,
   REGION_ORDER_KEY,
   LANGUAGES_KEY,
   AI_COLLECTIONS_KEY,
@@ -192,6 +195,7 @@ export function oneGameOneRomSettings(document: SettingsDocument): {
   enabled: unknown;
   readableOnly: unknown;
   preferOfficial: unknown;
+  preferComplete: unknown;
   regions: string[];
   languages: string[];
   listed: ReleaseKind[];
@@ -202,6 +206,7 @@ export function oneGameOneRomSettings(document: SettingsDocument): {
     listed: [...listedKinds(document)],
     readableOnly: document[READABLE_ONLY_KEY],
     preferOfficial: document[PREFER_OFFICIAL_KEY],
+    preferComplete: document[PREFER_COMPLETE_KEY],
     regions: entriesOf(document[REGION_ORDER_KEY]),
     languages: entriesOf(document[LANGUAGES_KEY]),
   };
@@ -331,7 +336,7 @@ function isListValue(value: unknown): boolean {
  */
 export function settingsErrors(document: SettingsDocument): Record<string, string> {
   const errors: Record<string, string> = {};
-  const booleans = [...SOURCE_TOGGLES.map((toggle) => toggle.flat), "oneGameOneRomEnabled", READABLE_ONLY_KEY, PREFER_OFFICIAL_KEY];
+  const booleans = [...SOURCE_TOGGLES.map((toggle) => toggle.flat), "oneGameOneRomEnabled", READABLE_ONLY_KEY, PREFER_OFFICIAL_KEY, PREFER_COMPLETE_KEY];
   const rawEssentials = document[AI_ESSENTIALS_KEY];
   if (rawEssentials !== undefined && rawEssentials !== null && rawEssentials !== "none" && rawEssentials !== "main" && rawEssentials !== "custom") {
     errors[AI_ESSENTIALS_KEY] = "Choose None, Main platforms or Choose platforms.";

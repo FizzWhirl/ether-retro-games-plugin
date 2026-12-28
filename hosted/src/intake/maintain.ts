@@ -27,23 +27,11 @@
 // There is deliberately no new storage layer. The 24 h window is one timestamp per
 // platform, and the other two keys already existed for the same reasons.
 
+import { refreshCloneList } from "./clone-list.ts";
 import { keptBytes } from "./keepsakes.ts";
 import { aiBudget, aiCallsToday, countedHost } from "./ai.ts";
 import type { Host, KvService } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
-import {
-  CLONE_LISTS,
-  cloneListsFor,
-  joinCloneLists,
-  metadataUrl,
-  parseLanguageMetadata,
-  cloneListDueKey,
-  cloneListFetchedKey,
-  cloneListKey,
-  cloneListUrl,
-  parseCloneList,
-  saveCloneList,
-} from "../sources/clonelists.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { accountConfigured } from "../sources/archive-account.ts";
 import { CollectionIndexer } from "../providers/collections.ts";
@@ -145,75 +133,6 @@ export function publishFailedKey(slug: string): string {
  * and short enough that a moved set is noticed within a week.
  */
 export const COLLECTION_REFRESH_MS = 7 * 24 * 60 * 60 * 1000;
-
-/**
- * How long a fetched clone list is trusted before it is re-checked.
- *
- * Retool rewrites these files when a DAT rebuilds, which is monthly-ish, and each is a single small
- * JSON on `raw.githubusercontent.com` — so a week is generous without being wasteful, and the
- * request is cheap enough that staleness is the only thing to worry about.
- */
-export const CLONELIST_REFRESH_MS = 7 * 24 * 60 * 60 * 1000;
-/** How long a list that could not be fetched waits; it was asked for again in every slice. */
-export const CLONELIST_RETRY_MS = 6 * 60 * 60 * 1000;
-
-/** Whether a cached blob is still there: one byte, read as bytes. */
-async function blobExists(host: Host, ref: string): Promise<boolean> {
-  try {
-    const bytes = await host.cache.read(ref, { offset: 0, length: 1 });
-    return (bytes as { length?: number; byteLength?: number }).length !== 0 && (bytes as { byteLength?: number }).byteLength !== 0;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Fetch one platform's curated clone list, if it is due.
- *
- * **One per slice, like the set index**, and for the same reason: it is network work inside a
- * budgeted tick. The list is small, so the cost is the round trip rather than the bytes.
- *
- * A platform with no list upstream (`CLONE_LISTS`) is skipped before any fetch, so it costs no 404.
- */
-async function refreshCloneList(host: Host, slug: string, now: () => number): Promise<"fetched" | "fresh" | "none" | "waiting" | "failed"> {
-  const names = cloneListsFor(slug);
-  if (names.length === 0) return "none";
-  const blobs = new BlobStore(host, LIBRARY_KEY);
-
-  const ref = await Promise.resolve(host.kv.get(cloneListKey(slug)));
-  if (ref !== null && ref !== "") {
-    // **The date first, then one byte.** This runs in every slice for each platform with a list, and
-    // loaded and parsed the whole stored list just to learn it was still there: measured live, 6.4–7.0 s
-    // of every 20 s slice. A fresh list only needs to exist.
-    const at = await Promise.resolve(host.kv.get(cloneListFetchedKey(slug)));
-    const fetchedAt = at === null ? Number.NaN : Number.parseInt(at, 10);
-    // The lists read are recorded with the time, so a platform that gains one fetches again at once.
-    const sameLists = (at ?? "").slice(String(fetchedAt).length + 1) === names.join("|");
-    if (Number.isFinite(fetchedAt) && sameLists && now() - fetchedAt < CLONELIST_REFRESH_MS && (await blobExists(host, ref))) return "fresh";
-  }
-
-  if (now() < Number((await host.kv.get(cloneListDueKey(slug))) ?? "0")) return "waiting";
-  const failed = async (): Promise<"failed"> => {
-    await host.kv.put(cloneListDueKey(slug), String(now() + CLONELIST_RETRY_MS));
-    return "failed";
-  };
-  try {
-    const lists = [];
-    for (const name of names) {
-      const response = await host.http.fetch({ url: cloneListUrl(name), headers: { accept: "application/json" } });
-      if (response.status !== 200) return await failed();
-      const list = parseCloneList(JSON.parse(response.body) as unknown);
-      // The languages are an addition: a list without metadata upstream is still a list.
-      const metadata = await host.http.fetch({ url: metadataUrl(name), headers: { accept: "application/json" } });
-      lists.push(metadata.status === 200 ? { ...list, languages: parseLanguageMetadata(JSON.parse(metadata.body) as unknown) } : list);
-    }
-    await saveCloneList(host.kv, blobs, slug, joinCloneLists(lists));
-    await Promise.resolve(host.kv.put(cloneListFetchedKey(slug), `${now()} ${names.join("|")}`));
-    return "fetched";
-  } catch {
-    return await failed();
-  }
-}
 
 /** What one index rebuild costs, for the budget guard. A search plus a few metadata reads. */
 const INDEX_ESTIMATE_MS = 10_000;
@@ -1512,7 +1431,6 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         //    With 1G1R off nothing reads a list, so it waits until every game is listed.
         if (options.cloneLists !== false && (!wanted.selection.startsWith("off:") || !(await listingLeft()))) {
           for (const source of sources) {
-            if (CLONE_LISTS[source.slug] === undefined) continue;
             const outcome = await refreshCloneList(host, source.slug, now);
             if (outcome === "fetched") {
               fetchedLists.push(source.slug);

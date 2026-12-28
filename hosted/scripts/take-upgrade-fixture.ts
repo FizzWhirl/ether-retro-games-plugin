@@ -31,6 +31,7 @@ const SETTINGS: SettingsDocument = {
   oneGameOneRomLanguages: ["Ja", "Fr"],
   oneGameOneRomReadableOnly: true,
   oneGameOneRomPreferOfficial: false,
+  oneGameOneRomPreferComplete: true,
   sourceArchiveOrg: true,
   sourceRRoms: true,
   sourceNoPayStation: false,

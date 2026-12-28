@@ -4,6 +4,17 @@
 measurements: search it for the feature or platform you are working on rather than reading it through.
 Move an entry to status.md's "Working" list once it has been seen on a device, and delete it here.*
 
+- **The clone lists' exceptions, complete editions and RetroAchievements' releases** (2026-12-28, ranking revision 30,
+  [ADR-0012](adr/0012-one-game-one-rom.md)). Measured offline on the built catalogue: 78,838 games listed before and 78,866
+  after, 361 releases swapped for the one RetroAchievements supports; 78,687 with complete editions on. Choosing takes about
+  20% longer, and 2.5 times as long with editions on. Each platform's list is fetched before its
+  first choice, so an upgrade lists no extra copies meanwhile. Seen on the
+  test instance and on a fresh install upgraded from 1.0.3 (six platforms, 11,746 games before and 11,753 after, never more
+  than 55 above): lists fetched in about a second each, a save, a state and every setting kept. Not yet seen: a device
+  whose downloaded release is no longer the one listed.
+- **The catalogue names the clone lists' commit** (2026-12-28, [ADR-0124](adr/0124-the-catalogue-names-the-clone-lists-commit.md)).
+  The step was run by hand on the published catalogue, from two earlier commits. Not yet seen: a build on GitHub naming one,
+  and an install moving to it.
 - **Listed file names are ones a device can save, and a download is found by the name Argosy cleans** (2026-12-28,
   `fileSafe`, `sameFileName`). Found by comparing the plugin with RomM 5.5.2: of 91,337 listed games, 112 answered 404 to
   the name Argosy 3.13.0 asks and 12 held a `%`. On the test instance all 167 games with such a name, or one shared with
@@ -59,6 +70,11 @@ Move an entry to status.md's "Working" list once it has been seen on a device, a
   switches stay in Settings: Ether's `visibleWhen` compares a whole value and cannot ask what a list holds. The Essential
   picker leaves out the same platforms. "Main platforms" is now every console that sold more than about five million, 23 of
   them, and arcade; it was 16. Not yet seen: the added Essential shelves in Argosy.
+- **Commodore 64's dump read whole** (2026-12-29). Hasheous's dump has 169,300 members and the build read 65,535; the other 82 dumps
+  have 43,015 at most, so no other platform changes. Built whole on a Mac in 226 s: 226,895 games (was 91,742), 33,754 of them of the
+  kinds a fresh install lists (was 15,377), 28,438 with one version per game on (was 13,066); 20,434 of the listed have every file in the
+  Software Library (was 8,089). The index is 70.7 MB (was 28.7). 75 listed games have no file left, most of them MAME cartridges, and every one's title is still listed. The
+  guard refuses the build, so `c64` stays at its last one. Not yet seen: an install adopting it. Try that before `accept_drop: c64`.
 - **Argosy 3.12.0 adopted** (2026-12-27; [romm-api.md](romm-api.md#argosy-3120)). Its own client code ran against the
   fixture server: sign-in, sync, download, a save, and a save state updated and read back. On the test instance (0.60.248)
   its page sizes of 100 and 50 mixed listed whole platforms with no game twice or missing. Not yet seen: the app

@@ -124,7 +124,7 @@ export const KEEP_INDEX_TIME_MS = 5_000;
 export const CATALOGUE_POINTER_PREFIXES: readonly string[] = [
   "files:v2:", // archive.org file listings
   "rroms:v2:index",
-  "clonelists:v1:",
+  "clonelists:v2:",
   "pubplan:v1:", // the 1G1R choice of each platform, kept for the next build of the same games
   "minerva-list:v3:",
   "minerva-dat:v1:",

@@ -1,5 +1,6 @@
 // The built catalogue (ADR-0076): a platform an install adopts is the platform it would have built,
 // and anything wrong with the build sends the install back to its sources.
+import { cloneListRef } from "../src/sources/clonelists.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { beforeEach, describe, it } from "node:test";
@@ -86,6 +87,16 @@ describe("the built catalogue", () => {
     assert.deepEqual(await store.locate(12345), await store.locate(id));
     assert.notEqual(await store.locate(12345), null);
     assert.equal(await store.locate(12346), null);
+  });
+
+  it("keeps the commit of the clone lists a build names", async () => {
+    const built = await build();
+    const index = JSON.parse(new TextDecoder().decode(built[BASE + prebuiltIndexName()]!.bytes)) as PrebuiltIndex;
+    const ref = "0123456789abcdef0123456789abcdef01234567";
+    built[BASE + prebuiltIndexName()] = { bytes: utf8Encode(JSON.stringify({ ...index, cloneLists: { ref, since: index.builtAt } })) };
+    const { host, ingest } = install({ ...sources(), ...built });
+    await ingest.platform(target.slug);
+    assert.equal(await cloneListRef(host.kv), ref);
   });
 
   it("keeps the plain files and deletes the ZIPs they came in", async () => {
