@@ -8,6 +8,7 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ### Fixed
 
+- **Argosy can download the first disc of a multi-disc game again.** On PlayStation, Saturn, Dreamcast and 3DO the first disc of most games listed as CHD failed at once with "not found", while the other discs worked.
 - **Unrelated disc games no longer appear as variants of one another in Argosy.** On Dreamcast, PlayStation, Saturn, Sega CD and 3DO, games that share an identical track on their discs were given the same game's id, so they shared one tile and could show another game's achievements, rating and description. This comes with the catalogue, so it needs no plugin update.
 
 ## [1.0.2] - 2026-12-28

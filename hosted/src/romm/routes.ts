@@ -597,8 +597,9 @@ export async function content(ctx: Context, id: number, filename: string): Promi
   // (ADR-0070).
   const { served } = disc > 0 ? {} : await servedOf(ctx, game);
   // **One disc's own ZIP** (ADR-0062): a later disc by its id, the first by the name it is listed
-  // under, which no whole-game download has. Its bytes are that disc's trusted archive.
-  if (disc > 0 || (game.parts.length > 1 && served === undefined && !downloadNames(game).includes(filename))) {
+  // under, which no whole-game download has, however the whole game is served (`listedArchives` answers
+  // a ZIP of the discs' CHDs for a game Argosy is listed disc by disc). Its bytes are that disc's trusted archive.
+  if (disc > 0 || (game.parts.length > 1 && !downloadNames(game, served).includes(filename))) {
     const discs = await discPlan(ctx.host, game).catch(() => null);
     const entry = discs?.find((candidate) => (disc > 0 ? candidate.disc === disc : candidate.disc === 1) && discFileName(candidate) === filename);
     if (entry === undefined) return error(404, `rom ${id} has no file named ${filename}`);
