@@ -1,6 +1,6 @@
 # ADR-0086: A new upstream release opens a pull request that Claude Code works on
 
-- **Status:** Accepted
+- **Status:** Accepted, but a second Claude Code may review and merge the pull request ([ADR-0127](0127-automatic-pull-requests-merge-themselves.md))
 - **Date:** 2026-12-13
 - **Related:** [ADR-0080](0080-client-compat-ci.md), [ADR-0084](0084-adopt-ether-v0.4.1-beta.1.md),
   `.github/workflows/compat.yml`, `.github/workflows/ether-watch.yml`, `.github/workflows/claude.yml`,

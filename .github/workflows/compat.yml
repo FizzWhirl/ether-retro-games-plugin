@@ -286,7 +286,7 @@ jobs:
             labels="$labels,client-breaks"
             draft=(--draft)
           fi
-          url="$(gh pr create "${draft[@]}" --base main --head "$branch" --title "$title" --label "$labels" --assignee "$GITHUB_REPOSITORY_OWNER" --body-file .tmp/pr.md)"
+          url="$(gh pr create "${draft[@]}" --base main --head "$branch" --title "$title" --label "$labels" --body-file .tmp/pr.md)"
           pr="${url##*/}"
           echo "[$title]($url)" >> "$GITHUB_STEP_SUMMARY"
 

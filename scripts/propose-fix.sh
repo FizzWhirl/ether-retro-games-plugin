@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Turn what Claude Code found (catalogue-review.yml, ADR-0117; upstream-drift.yml, ADR-0123) into a pull
-# request assigned to the owner, when it left a fix, or a comment on the issue about it, or an issue of
+# request, when it left a fix, or a comment on the issue about it, or an issue of
 # its own.
 #
 #   scripts/propose-fix.sh catalogue|r-roms|minerva <dir with report.md and fix.patch> <run url>
@@ -37,7 +37,7 @@ if [ -s "$patch" ]; then
     git commit -q -m "$title" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
     git push -q origin "$branch"
     printf '\n%s\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' "$after" >> "$body"
-    gh pr create --base main --head "$branch" --title "$title" --assignee "$GITHUB_REPOSITORY_OWNER" --body-file "$body"
+    gh pr create --base main --head "$branch" --title "$title" --body-file "$body"
     # A pull request opened with a workflow's token starts no checks of its own.
     gh workflow run ci.yml --ref "$branch"
     exit 0
@@ -47,6 +47,8 @@ fi
 number="$(gh issue list --state open --search "in:title \"$about\"" --json number,title --jq "map(select(.title == \"$about\"))[0].number // empty")"
 if [ -n "$number" ]; then
   gh issue comment "$number" --body-file "$body"
-elif [[ "$verdict" != fine:* ]]; then
+  # Held counts the review found right are taken, within limits (ADR-0127).
+  if [ "$1" = catalogue ]; then node "$(dirname "$0")/../hosted/scripts/auto-merge.ts" accept "$report"; fi
+elif [[ "$verdict" != fine:* && "$verdict" != accept:* ]]; then
   "$(dirname "$0")/issue-state.sh" open "$own" "$body"
 fi

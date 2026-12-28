@@ -222,7 +222,7 @@ jobs:
             echo "Closes #$ISSUE."
           } > "$RUNNER_TEMP/pr.md"
           gh label create ether-release --color 5319e7 --description "A new Ether release to check and adopt" --force
-          url="$(gh pr create --draft --base main --head "$branch" --title "$title" --label ether-release --assignee "$GITHUB_REPOSITORY_OWNER" --body-file "$RUNNER_TEMP/pr.md")"
+          url="$(gh pr create --draft --base main --head "$branch" --title "$title" --label ether-release --body-file "$RUNNER_TEMP/pr.md")"
           pr="${url##*/}"
           echo "[$title]($url)" >> "$GITHUB_STEP_SUMMARY"
 

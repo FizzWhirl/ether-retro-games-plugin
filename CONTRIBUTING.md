@@ -77,6 +77,16 @@ weekly. In a private copy it skips itself, since code scanning there needs GitHu
 GitHub runs ci.yml on every pull request, and compat.yml when it touches what the clients read. main's branch
 protection requires ci.yml's `gate`.
 
+**Automatic pull requests merge themselves** while the repository variable `AUTO_MERGE` is `on`
+([ADR-0127](docs/adr/0127-automatic-pull-requests-merge-themselves.md)). Every hour `auto-merge.yml` has a second Claude Code read one, and
+mend it, then merges it, or assigns it to the owner with a question and the label `ready-for-human`. Take that label off to have it
+read again after a new commit. To stop it, or, once stopped, to see what it would do:
+
+```bash
+gh variable set AUTO_MERGE --body off
+gh workflow run auto-merge.yml
+```
+
 ## Upstream drift
 
 The plugin reads pages and APIs it does not control. When Minerva began lower-casing `data-name`, no
@@ -195,6 +205,9 @@ lists changed too much but are right, run the `catalogue` workflow with
 - Bump `version` in `manifest.json` for every change a running install should pick up: Ether replaces
   an installed plugin only when the version is higher. `install-test.sh --bump` does it.
 - Add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for anything a user would notice.
+- **Releases are pull requests** ([ADR-0127](docs/adr/0127-automatic-pull-requests-merge-themselves.md)). At most every two weeks,
+  `release-pr.yml` opens "Release <version>" from the Unreleased notes; merging it tags the version and publishes it. For one
+  sooner, run the workflow with `now` set. A version bumped on main by hand is tagged too, once CHANGELOG.md has its section.
 - An upgrade keeps settings and viewers' records ([ADR-0112](docs/adr/0112-what-an-upgrade-keeps-from-v1.md)).
   Before a release: install the last published version, upload a save and a state, upgrade over it, and
   download both. A new settings key or kept record gets a line in `hosted/scripts/kept-keys.txt`.
