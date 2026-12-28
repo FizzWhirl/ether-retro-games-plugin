@@ -479,6 +479,11 @@ describe("a 1G1R plan worked out in pieces", () => {
     await run(store(NEXT, "a"));
     assert.equal(chosen, 1, "nor to say nothing moved");
 
+    // What is published already needs no choice, one kept or not.
+    await host.kv.delete(planKey("gb"));
+    assert.equal((await run(store(NEXT, "a"))).unchanged, true);
+    assert.equal(chosen, 1, "nothing is chosen for a platform that is current");
+
     // Other games are chosen from again.
     await run(store("2026-11-17T00:00:00Z", "b", twoRegions(601)));
     assert.equal(chosen, 2);

@@ -18074,6 +18074,10 @@ ${zip}`;
       const previous = await this.readPublished(slug);
       const artCurrent = previous?.art === byArt;
       const hashes = new PublishedHashes(this.host);
+      if (selection.enabled && previous !== null && previous.builtAt === meta.builtAt && previous.shape === shape && previous.selection === bySelection && (previous.cloneList ?? "") === byCloneList && artCurrent && previous.leaving === void 0 && await hashes.has(slug) && !await hashes.open(slug)) {
+        await this.forgetPlanBuild(slug);
+        return { slug, items: 0, written: 0, batches: 0, removed: 0, unchanged: true, partial: false, art: previous.art ?? "" };
+      }
       let plan = await this.readPlan(slug, fingerprint);
       let chosen = null;
       if (plan !== null && plan.pass !== pass) {
