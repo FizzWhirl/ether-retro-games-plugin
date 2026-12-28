@@ -1,8 +1,8 @@
 name: release-pr
 
 # Ask the owner for one release at a time (ADR-0127): a pull request, "Release <version>", with everything merged
-# since the last one. Merging it tags the version and publishes it; closing it waits two weeks. One is
-# opened at most every two weeks, or at once when a merge was marked `release-soon`.
+# since the last one. Merging it tags the version and publishes it; closing it waits a week. One is
+# opened at most once a week, or at once when a merge was marked `release-soon`.
 
 on:
   schedule:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       now:
-        description: Ask even if the last release is under two weeks old
+        description: Ask even if the last release is under a week old
         type: boolean
         default: false
   push:

@@ -125,14 +125,16 @@ describe("asking for a release", () => {
     assert.match(next, /## \[Unreleased\]\n\n## \[1\.0\.5\] - 2027-01-11\n\n### Fixed\n\n- \*\*A/);
   });
 
-  it("happens two weeks after the last release or refusal, or at once for an urgent fix", () => {
+  it("happens a week after the last release or refusal, or at once for an urgent fix", () => {
     const day = 86_400_000;
-    const state = { now: 100 * day, releasedAt: 90 * day, closedAt: 0, open: false, urgentAt: 0 };
+    const state = { now: 100 * day, releasedAt: 95 * day, closedAt: 0, open: false, urgentAt: 0 };
     assert.equal(isDue(state), false);
-    assert.equal(isDue({ ...state, releasedAt: 86 * day }), true);
+    assert.equal(isDue({ ...state, releasedAt: 93 * day }), true);
+    assert.equal(isDue({ ...state, releasedAt: 93.1 * day }), true);
+    assert.equal(isDue({ ...state, releasedAt: 94 * day }), false);
     assert.equal(isDue({ ...state, releasedAt: 80 * day, closedAt: 95 * day }), false);
-    assert.equal(isDue({ ...state, urgentAt: 91 * day }), true);
-    assert.equal(isDue({ ...state, urgentAt: 89 * day }), false);
+    assert.equal(isDue({ ...state, urgentAt: 96 * day }), true);
+    assert.equal(isDue({ ...state, urgentAt: 94 * day }), false);
     assert.equal(isDue({ ...state, open: true }), true);
   });
 });

@@ -13,7 +13,7 @@ import { SOON } from "./auto-merge.ts";
 
 const BRANCH = "release/next";
 /** The least time between two releases, and before one the owner closed is offered again. */
-const EVERY_DAYS = 14;
+const EVERY_DAYS = 7;
 const DAY = 86_400_000;
 
 /** The notes under `## [Unreleased]`, empty when there are none. */
@@ -32,11 +32,12 @@ export function released(changelog: string, version: string, date: string): stri
   return changelog.replace(/^## \[Unreleased\][^\n]*\n/m, `## [Unreleased]\n\n## [${version}] - ${date}\n`);
 }
 
-/** Whether to ask the owner now: two weeks after the last release or refusal, or at once for an urgent fix. */
+/** Whether to ask the owner now: a week after the last release or refusal, or at once for an urgent fix. */
 export function isDue(state: { now: number; releasedAt: number; closedAt: number; open: boolean; urgentAt: number }): boolean {
   if (state.open) return true;
   const last = Math.max(state.releasedAt, state.closedAt);
-  return state.now - last >= EVERY_DAYS * DAY || state.urgentAt > last;
+  // To the nearest day, so that a daily run does not make a week eight days.
+  return Math.round((state.now - last) / DAY) >= EVERY_DAYS || state.urgentAt > last;
 }
 
 const run = (command: string, ...args: string[]): string => execFileSync(command, args, { encoding: "utf8", maxBuffer: 64 << 20 }).trim();
@@ -72,7 +73,7 @@ function main(): void {
   const held = list<{ number: number; title: string }>("issue", "list", "--state", "open", "--limit", "50", "--json", "number,title").filter(({ title }) => /^(?:Catalogue|Upstream drift): /.test(title));
 
   const body = [
-    `**Merge this to publish Retro Games ${next}.** Close it to leave it for two weeks. Nothing else is needed.`,
+    `**Merge this to publish Retro Games ${next}.** Close it to leave it for a week. Nothing else is needed.`,
     notes,
     "## Merged since the last release",
     merged.map((pr) => `- #${pr.number} ${pr.title}${/bot|^app\//.test(pr.author.login) ? " (automatic)" : ""}`).join("\n") || "- Nothing by pull request",

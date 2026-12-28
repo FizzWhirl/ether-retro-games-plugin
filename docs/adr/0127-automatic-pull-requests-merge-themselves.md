@@ -30,8 +30,8 @@ So passing checks are not enough to merge on.
 4. **The owner is assigned only what needs them**, with the one question to answer.
 5. **Held catalogue counts can be accepted** when the review finds them right: only counts that are held, none that moved by more than a
    quarter or fell to nothing, and once per issue.
-6. **One release pull request, at most every two weeks.** It holds everything merged since the last release. Merging it tags and publishes the
-   version; closing it waits two weeks. A fix without which the plugin fails for players with a current Ether or client is
+6. **One release pull request, at most once a week.** It holds everything merged since the last release. Merging it tags and publishes the
+   version; closing it waits a week. A fix without which the plugin fails for players with a current Ether or client is
    offered at once. The catalogue reaches installs without a release (ADR-0076).
 7. **The repository variable `AUTO_MERGE`** turns it on (`on`). Without it nothing is read or merged by itself, and a run by hand
    says what it would do.
