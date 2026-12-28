@@ -14,6 +14,7 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ### Fixed
 
+- **Commodore 64 games and others from very large Hasheous lists keep their links to IGDB and the other databases.** The catalogue build read only the first 65,535 entries of a list with more, so which games had them depended on the order the list came in.
 - **About 120 games no longer fail in Argosy with "not found".** Their names held a character a device cannot save, such as `:`, `/`, `?` or `%`, or ended in a full stop. Argosy asks for the name without it, and the plugin refused. They are now listed under a name every device can save, and a download is found by either name.
 - **PC-98 games whose file was only called `main.fdi` or `boot.fdi` are named after the game**, so one no longer replaces another on the device.
 - **More games show their languages and revision**, read from the file's name when the title leaves them out, and from a fan translation's tag.
