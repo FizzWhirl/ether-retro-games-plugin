@@ -8,7 +8,7 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ### Changed
 
-- **A newer catalogue arrives within the hour, not up to a day later.** The plugin asks for it every 15 minutes, with one small request.
+- **A newer catalogue starts arriving within 15 minutes, not up to a day later.** The plugin asks for it every 15 minutes, with one small request, then brings the platforms up to date one after another.
 
 ## [1.0.3] - 2026-12-28
 

@@ -1255,7 +1255,7 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         //    would still cost 73 requests.
         //
         //    **The built catalogue is asked at every tick**, as one HEAD answers for every platform
-        //    from it: a correction published there reaches the devices within the heartbeat, not a day
+        //    from it: a correction published there starts on its way within the heartbeat, not a day
         //    later. Its list is uploaded last (`scripts/catalogue-release.sh`), so what a new list names
         //    is there to download.
         // ---------------------------------------------------------------------------
