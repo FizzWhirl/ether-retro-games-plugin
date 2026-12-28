@@ -21,11 +21,15 @@ import { noteKept } from "./discard.ts";
 import { noteFailure } from "./health-log.ts";
 import { SHEET, sheetStem } from "./disc-files.ts";
 import { isDiscPlatform } from "./platforms.ts";
+// @full-only
 import { beyondAccount } from "./restricted.ts";
+// @end-full
 import { nextWait } from "./retry-wait.ts";
 import { discNumber } from "./titles.ts";
+// @full-only
 import { trustedArchive, trustedKey, trustedSets, type TrustedCopy } from "./trusted.ts";
 import { CollectionIndexer, archiveUrl, isZip, wantedKeys, type SetArchive } from "../providers/collections.ts";
+// @end-full
 import { baseOf } from "./names.ts";
 
 /**
@@ -79,6 +83,7 @@ export function discOfSet<T extends { rom: string }>(files: readonly T[], disc: 
 }
 
 /** Where a set's whole archive is remembered: under the trusted prefix, so it is kept (`keptRefs`). */
+// @full-only
 export function wholeKey(platformSlug: string, setName: string): string {
   return `${trustedKey("")}set:${platformSlug}:${setName}`;
 }
@@ -314,3 +319,6 @@ export async function fetchWhole(
           `${same} of the catalogue's ${files.length} file${files.length === 1 ? "" : "s"} are in it at the catalogued size`,
   };
 }
+// @end-full
+// @marketplace export function discPlanKeyOf() { return ""; }
+// @marketplace export async function wholeState() { return { kind: "none" }; }

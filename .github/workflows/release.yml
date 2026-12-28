@@ -65,20 +65,26 @@ jobs:
         id: pack
         run: |
           pkg="$(scripts/pack.sh "dist/retro-games-${{ steps.version.outputs.version }}.etherpkg")"
-          (cd dist && sha256sum "$(basename "$pkg")" > "$(basename "$pkg").sha256")
+          marketplace="$(scripts/pack.sh --edition marketplace "dist/retro-games-${{ steps.version.outputs.version }}-marketplace.etherpkg")"
+          (cd dist && for file in "$(basename "$pkg")" "$(basename "$marketplace")"; do sha256sum "$file" > "$file.sha256"; done)
+          echo "marketplace=$marketplace" >> "$GITHUB_OUTPUT"
           echo "path=$pkg" >> "$GITHUB_OUTPUT"
 
       - name: Ether conformance kit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/ether-check.sh "$(cat .github/ether-release)" "${{ steps.pack.outputs.path }}"
+        run: |
+          scripts/ether-check.sh "$(cat .github/ether-release)" "${{ steps.pack.outputs.path }}"
+          scripts/ether-check.sh "$(cat .github/ether-release)" "${{ steps.pack.outputs.marketplace }}"
 
       - name: Attest build provenance
         # Attestations need a public repository (or GitHub Enterprise Cloud); skipped while private.
         if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: ${{ steps.pack.outputs.path }}
+          subject-path: |
+            ${{ steps.pack.outputs.path }}
+            ${{ steps.pack.outputs.marketplace }}
 
       - name: Publish
         env:
@@ -95,4 +101,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" $prerelease \
             --title "Retro Games $version" \
             --notes-file .release-body.md \
-            "${{ steps.pack.outputs.path }}" "${{ steps.pack.outputs.path }}.sha256"
+            "${{ steps.pack.outputs.path }}" "${{ steps.pack.outputs.path }}.sha256" \
+            "${{ steps.pack.outputs.marketplace }}" "${{ steps.pack.outputs.marketplace }}.sha256"

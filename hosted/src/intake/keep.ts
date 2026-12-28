@@ -51,12 +51,16 @@
 import { appendAll } from "../guest-limits.ts";
 import type { Host } from "../host.ts";
 import { RECENT_ARCHIVES_KEY, type CacheWriteGuard } from "../sources/blob.ts";
+// @full-only
 import { BIOS_FILE_KEY } from "../sources/bios-file.ts";
+// @end-full
 import { PROGRESS_KEY } from "../sources/ingest.ts";
 import { toBytes } from "../sources/bytes.ts";
 import { IndexStore } from "../sources/store.ts";
 import { recallVerified, verifiedKey, type VerifiedBlob } from "./resolve.ts";
+// @full-only
 import { trustedKey } from "../sources/trusted.ts";
+// @end-full
 
 /** Where the bytes written since the last refresh are counted. One key, whatever the cache holds. */
 export const KEEP_STATE_KEY = "cache:v1:keep";
@@ -122,16 +126,20 @@ export const KEEP_INDEX_TIME_MS = 5_000;
  * rebuild first, so the set index (one per platform, rebuilt by a Build) is opened last of these.
  */
 export const CATALOGUE_POINTER_PREFIXES: readonly string[] = [
+  // @full-only
   "files:v2:", // archive.org file listings
   "rroms:v2:index",
+  // @end-full
   "clonelists:v2:",
   "pubplan:v1:", // the 1G1R choice of each platform, kept for the next build of the same games
+  // @full-only
   "minerva-list:v3:",
   "minerva-dat:v1:",
   "minerva-torrent:v2:",
   "minerva:v5:",
   "collections:lookup:v1:",
   "collections:v1:",
+  // @end-full
 ];
 
 const BLOB_REF = /blob:[0-9a-f]{64}/g;
@@ -437,8 +445,10 @@ export async function keptRefs(host: Host): Promise<Map<string, Set<string>>> {
     if (blob !== null) hold(blob.blob, key);
   }
   // A trusted set's copy (ADR-0049): an archive or member served by name, as kept as a verified one.
+  // @full-only
   for (const key of await host.kv.list(trustedKey(""))) add(key, await host.kv.get(key));
   for (const key of await host.kv.list(BIOS_FILE_KEY)) add(key, await host.kv.get(key));
+  // @end-full
   try {
     const recent = JSON.parse((await host.kv.get(RECENT_ARCHIVES_KEY)) ?? "[]") as unknown;
     if (Array.isArray(recent)) {

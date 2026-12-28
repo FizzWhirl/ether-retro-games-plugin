@@ -7,7 +7,9 @@ import type { Host, KvService } from "../host.ts";
 import { grouped } from "../numbers.ts";
 import { PLUGIN_ID } from "../library.ts";
 import type { Phase, Rows } from "../page.ts";
+// @full-only
 import { minervaOn } from "../settings.ts";
+// @end-full
 import { readFailures, type FailureGroup } from "../sources/health-log.ts";
 import { labelOf } from "../sources/platform-label.ts";
 import { CENSUS_SOURCES, accessOf, readCensus, type CensusSource, type PlatformCensus } from "./health-census.ts";
@@ -32,11 +34,13 @@ function percent(part: number, whole: number): number {
 
 /** The place a census source is in: a TOSEC set and the DOS collection are on the Internet Archive too. */
 const PLACES: Record<CensusSource, string> = {
+  // @full-only
   "archive.org": "Internet Archive",
   TOSEC: "Internet Archive",
   TDC: "Internet Archive",
   Minerva: "Minerva",
   NoPayStation: "NoPayStation",
+  // @end-full
   "TIC-80": "TIC-80 website",
 };
 
@@ -89,7 +93,10 @@ export function censusTotals(census: Record<string, PlatformCensus>, kept: reado
     missing: sum(missingOf),
     percent: percent(copies, listed),
     by,
+    // @full-only
     beforeDebrid: done.filter((entry) => !entry.hasDebrid && entry.minerva !== null).length,
+    // @end-full
+    // @marketplace beforeDebrid: 0,
   };
 }
 
@@ -148,7 +155,9 @@ export function platformRows(
   const note = ["Ready to download means a copy was found in your sources."];
   if (indexers !== null) note.push(indexers > 0 ? "For the rest, your indexers are searched when you download." : "Add an indexer to look for the rest.");
   note.push(totals.waiting > 0 ? `${plural(totals.waiting, "platform")} still to check.` : "Checked daily.");
+  // @full-only
   if (partial > 0) note.push(`${plural(partial, "platform")} may gain more: the Internet Archive's file lists are still being read.`);
+  // @end-full
   return { rows, sort, dir, note: note.join(" ") };
 }
 
@@ -165,10 +174,13 @@ export function problemWords(group: Pick<FailureGroup, "source" | "reason">, ind
       return { what: "The game could not be prepared", next: retry };
     case "trusted set archive|archive refused":
       return { what: "A copy could not be opened", next: "Download it again to use another copy" };
+    // @full-only
     case "archive.org stream|stream failed to open":
       return { what: "The Internet Archive did not start the download", next: retry };
+    // @end-full
     case "the debrid|offer failed to open":
       return { what: "The debrid service did not start the download", next: retry };
+    // @full-only
     case "archive.org sets|header check refused":
       return { what: "A copy was not the file it claimed to be", next: "Nothing, that copy is skipped from now on" };
     case "set index|build failed":
@@ -177,15 +189,22 @@ export function problemWords(group: Pick<FailureGroup, "source" | "reason">, ind
       return { what: "The Internet Archive's file lists are slow to read", next: "Nothing, it carries on by itself" };
     case "Minerva index|not built":
       return { what: "Minerva's file list could not be read", next: alone };
+    // @end-full
   }
+  // @full-only
   const source = group.source === "archive.org" ? "The Internet Archive" : group.source;
+  // @end-full
+  // @marketplace const source = group.source;
   const status = /^HTTP (\d+)$/.exec(group.reason)?.[1];
   if (status !== undefined) return { what: `${source} answered with an error (${status})`, next: retry };
   return { what: `${source}: ${group.reason}`, next: retry };
 }
 
 /** The sources whose failures are about a list of files, so no game is named and nobody need do anything. */
+// @full-only
 const LISTS = new Set(["set index", "Minerva index"]);
+// @end-full
+// @marketplace const LISTS = new Set<string>();
 /** Those whose hold is on the game itself. Every other hold is on one source, and a retry may use another. */
 const HOLDS_GAME = new Set(["every source", "zipped set"]);
 
@@ -239,9 +258,11 @@ export interface Install {
 
 /** The sources with a switch in the settings that hold games: the r-Roms list only names sets for the first two. */
 const SWITCHES: ReadonlyArray<{ key: string; source: string }> = [
+  // @full-only
   { key: "archive_org", source: "Internet Archive" },
   { key: "minerva", source: "Minerva" },
   { key: "nopaystation", source: "NoPayStation" },
+  // @end-full
   { key: "tic80", source: "TIC-80 website" },
 ];
 
@@ -252,11 +273,16 @@ const SWITCHES: ReadonlyArray<{ key: string; source: string }> = [
 export function sourceRows(install: Install, totals: CensusTotals, idle: ReadonlySet<string> = new Set()): Rows {
   const rows: Rows = SWITCHES.filter(({ key }) => !idle.has(key)).map(({ key, source }) => {
     if (!install.enabled.includes(key)) return { id: key, source, state: "Off", variant: "outline", games: "" };
+    // @full-only
     if (key === "minerva" && !minervaOn(install.enabled)) return { id: key, source, state: "Needs the r-Roms megathread", variant: "warning", games: "" };
     if (key === "minerva" && install.ether?.debrid === false) return { id: key, source, state: "Needs a debrid service", variant: "warning", games: "" };
+    // @end-full
     const found = totals.by[source] ?? 0;
     // Never 0 of what is not counted yet: a fresh install read as four empty sources.
+    // @full-only
     const uncounted = totals.waiting > 0 || (key === "minerva" && totals.beforeDebrid > 0);
+    // @end-full
+    // @marketplace const uncounted = totals.waiting > 0;
     const games = totals.counted === 0 ? "Not checked yet" : !uncounted ? grouped(found) : found > 0 ? `${grouped(found)} so far` : "Checking";
     return { id: key, source, state: "On", variant: "success", games };
   });
@@ -278,12 +304,15 @@ const SOURCES = "/ether/sources";
 /** What is left to set up, the most useful first; nothing that is already done. */
 export function adviceRows(install: Install, totals: CensusTotals): Rows {
   const rows: Rows = [];
+  // @full-only
   if (!install.enabled.includes("archive_org")) {
     rows.push({ id: "archive", what: "Turn on the Internet Archive", why: "Most games come from it, and it needs no account", href: `${DRAWER}&tab=setup` });
   }
+  // @end-full
   if (!install.device) {
     rows.push({ id: "device", what: "Connect a device", why: "Turn on RomM in Apps, then add your Ether address followed by /romm in Grout or Argosy", href: `${DRAWER}&setupStep=device` });
   }
+  // @full-only
   if (install.enabled.includes("archive_org") && (!install.account || install.refused)) {
     const unlocks = totals.login > 0 ? `Unlocks ${plural(totals.login, "more game")}. A free account is enough` : "Some games are for members only. A free account is enough";
     rows.push({
@@ -293,11 +322,15 @@ export function adviceRows(install: Install, totals: CensusTotals): Rows {
       href: `${DRAWER}&setupStep=account`,
     });
   }
+  // @end-full
   if (install.ether !== null && install.ether.indexers === 0) {
     rows.push({ id: "indexers", what: "Add an indexer", why: totals.missing > 0 ? `Searches for the ${plural(totals.missing, "game")} not found yet` : "Another place to look for games", href: SOURCES });
   }
   if (install.ether !== null && !install.ether.debrid) {
+    // @full-only
     const why = totals.debrid > 0 ? `Unlocks ${plural(totals.debrid, "more game")}, and often faster for large ones` : minervaOn(install.enabled) ? "Needed for Minerva, and often faster for large games" : "Often faster for large games";
+    // @end-full
+    // @marketplace const why = "Checks and serves torrents from your indexers";
     rows.push({ id: "debrid", what: "Add a debrid service", why, href: SOURCES });
   }
   return rows;
@@ -319,6 +352,7 @@ export function statusItems(phase: Phase, install: Install, failures: readonly F
   };
   const recent = failures.filter((group) => now - group.last < WEEK_MS).length;
   const item = (label: string, [level, value]: [string, string]): Record<string, string> => ({ level, label, value });
+  // @full-only
   const archive: [string, string] = !install.enabled.includes("archive_org")
     ? ["off", "Turned off"]
     : install.refused
@@ -326,10 +360,13 @@ export function statusItems(phase: Phase, install: Install, failures: readonly F
       : install.account
         ? ["ok", "Account saved"]
         : ["off", "Not signed in"];
+  // @end-full
   return [
     item("Catalogue", catalogue[phase]),
     item("Device", install.device ? ["ok", "Connected"] : ["off", "Not connected"]),
+    // @full-only
     install.enabled.length === 0 ? item("Sources", ["error", "All turned off"]) : item("Internet Archive", archive),
+    // @end-full
     item("Problems", recent > 0 ? ["warn", `${grouped(recent)} this week`] : ["ok", "None this week"]),
   ];
 }

@@ -60,7 +60,9 @@ import {
   essentialPlatformOptions,
   indexerSkipOptions,
   platformOptionsRoute,
+  // @full-only
   setupAccountTest,
+  // @end-full
   setupCatalogueAction,
   setupExtrasTest,
   setupGameTest,
@@ -128,7 +130,9 @@ export function catalogueInUse(host: Host = hostInUse(), visibility: Visibility 
     rememberedRecords(host.kv, publishKey, publishRevKey),
     visibility,
     async () => leftOutPlatforms(await readSettings(host)),
+    // @full-only
     async () => await accountConfigured(host),
+    // @end-full
   );
 }
 
@@ -181,7 +185,9 @@ async function etherRoute(ctx: Context, route: string, method: string, rawBody: 
   if (route === "/ether/v1/setup/catalogue/test") return await setupTest(ctx);
   if (route === "/ether/action/setup-catalogue" && method === "POST") return setupCatalogueAction();
   if (route === "/ether/v1/setup/sources/test") return await setupSourcesTest(ctx);
+  // @full-only
   if (route === "/ether/v1/setup/account/test") return await setupAccountTest(ctx);
+  // @end-full
   if (route === "/ether/v1/setup/extras/test") return await setupExtrasTest(ctx);
   if (route === "/ether/v1/setup/game/test") return await setupGameTest(ctx);
   // The IGDB card's Test connection, declared as the integration's `testRoute`.
@@ -295,7 +301,9 @@ function safeParse(body: string): unknown {
 async function jobRoute(ctx: Context, route: string): Promise<Response | undefined> {
   if (route === "/ether/job/maintain") return await maintainJob(ctx); // started by the schedule
   if (route === "/ether/job/build-catalogue") return await buildStep(ctx); // the owner's Build
+  // @full-only
   if (route === "/ether/job/index-collections") return await indexStep(ctx); // set index, per platform
+  // @end-full
   if (route === "/ether/job/indexer-recent") {
     const step = await recentStep(ctx.host);
     return json(200, step.done ? step : { ...step, continueInMs: 0, continuation: { recent: true } });

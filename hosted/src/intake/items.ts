@@ -145,7 +145,10 @@ export const ITEM_FIELDS = ["achievements", "art", "contentRating", "developer",
 export const ITEM_VALUES_REVISION = 7;
 
 /** What a publish compares: the key set and the values' revision. */
+// @full-only
 export const ITEM_SHAPE = `${ITEM_FIELDS}|values${ITEM_VALUES_REVISION}`;
+// @end-full
+// @marketplace export const ITEM_SHAPE = `${ITEM_FIELDS}|values${ITEM_VALUES_REVISION}|marketplace`;
 
 /** What the catalogue's built file can say about a game, by source (`sources/catalogue-metadata.ts`). */
 export interface CatalogueSources {

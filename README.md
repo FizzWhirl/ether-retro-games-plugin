@@ -143,6 +143,10 @@ Ether lists these at install. This is what each one is for:
 | Secret: `igdbClientSecret` | The optional IGDB card's Twitch client secret |
 | Secret: `raApiKey` | The optional RetroAchievements card's web API key |
 
+The Marketplace package reads the built catalogue from this repository's GitHub releases. On
+`raw.githubusercontent.com` it reads fallback lists from MAME and Libretro, Retool's clone lists,
+and Libretro artwork.
+
 Images are not in this list because the plugin doesn't download them: Ether or the device loads them from libretro's GitHub repositories, LaunchBox, IGDB and RetroAchievements.
 
 The plugin also asks for 384 MiB of memory and a pool of four instances. Ether grants the smaller of that and the owner's own limit.
