@@ -21,9 +21,13 @@
 // item's parts, and the plugin cannot build one in the cache.
 //
 // **On PlayStation each disc may be its CHD** (ADR-0070, amended 2026-12-17): when a trusted Redump
-// CHD set holds every numbered disc under its exact name, each entry is that disc's CHD, whatever
-// trusted ZIPs exist; Argosy joins the discs and writes their playlist itself. A game with a disc no
-// CHD set holds is planned as before.
+// CHD set holds every numbered disc under its exact name, each disc is served as that CHD, whatever
+// trusted ZIPs exist. A game with a disc no CHD set holds is planned as before.
+//
+// **Discs that are CHDs are listed as the first model** (ADR-0062, amended 2026-12-28): one game whose
+// folder lists a file per disc, which is how RomM itself lists a multi-disc game. A CHD needs no
+// unpacking, so what rules that model out for a ZIP does not apply, and the second fails: Argosy saves a
+// bare disc in the platform's folder, then makes the game's folder there under disc 1's own file name.
 //
 // Grout is shown the one ZIP as before: it unpacks a multi-file game and would leave a one-file `.zip`
 // packed. Where every disc is a trusted CHD, that ZIP is of the CHDs (`intake/chd-set.ts`).
@@ -184,6 +188,49 @@ async function zipDiscs(host: Host, platformSlug: string, discs: ReadonlyArray<O
 async function discSize(host: Host, platformSlug: string, disc: Omit<DiscEntry, "size">): Promise<number | null> {
   const state = await wholeState(host, { platformSlug, setName: disc.title, title: disc.title, roms: disc.roms });
   return state.kind === "held" ? state.copy.size : state.kind === "candidate" ? state.candidate.size : null;
+}
+
+/**
+ * A multi-disc game as Argosy is listed it: a folder of its CHDs, or its first disc linked to the others
+ * where they are ZIPs.
+ */
+export function asDiscGame(payload: Record<string, unknown>, game: Game, discs: readonly DiscEntry[]): Record<string, unknown> {
+  return discs.every((entry) => entry.chd === true) ? asDiscFolder(payload, game, discs) : asDisc(payload, game, discs, 1);
+}
+
+/**
+ * RomM's own shape of a multi-disc game: a folder named for the game, holding a file per disc. Each file's
+ * id is its disc's (`discRomId`), so disc 1's is the game's own, and `fileContent` answers it.
+ */
+function asDiscFolder(payload: Record<string, unknown>, game: Game, discs: readonly DiscEntry[]): Record<string, unknown> {
+  const filePath = `roms/${game.platformSlug}/${game.fsName}`;
+  const size = discs.reduce((sum, entry) => sum + entry.size, 0);
+  return {
+    ...payload,
+    fs_name: game.fsName,
+    fs_name_no_ext: game.fsName,
+    fs_name_no_tags: withoutTags(game.fsName, false),
+    fs_extension: "",
+    fs_size_bytes: size,
+    size,
+    multi: true,
+    has_multiple_files: true,
+    has_simple_single_file: false,
+    has_nested_single_file: false,
+    files: discs.map((entry) => ({
+      id: discRomId(game.id, entry.disc),
+      rom_id: game.id,
+      file_name: discFileName(entry),
+      file_path: filePath,
+      full_path: `${filePath}/${discFileName(entry)}`,
+      file_size_bytes: entry.size,
+      category: "game",
+      crc_hash: null,
+      md5_hash: null,
+      sha1_hash: null,
+      missing_from_fs: false,
+    })),
+  };
 }
 
 /**

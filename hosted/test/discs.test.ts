@@ -252,15 +252,22 @@ describe("a multi-disc game whose discs are its own CHDs (En-ROMs)", () => {
     return host;
   }
 
-  it("is listed to Argosy as one entry a disc, each its CHD at the file's size", async () => {
+  it("is listed to Argosy as RomM lists it: one game, a folder of a CHD a disc", async () => {
     ownSetup();
     const listed = bodyOf(await get("/api/roms?platform_id=0&limit=10", ARGOSY)) as { items: Array<Record<string, any>> };
     const row = listed.items.find((item) => item.name === OWN)!;
     assert.equal(row.id, OWN_GAME.id);
-    assert.equal(row.fs_name, `${own(1)}.chd`);
-    assert.equal(row.fs_extension, "chd");
-    assert.equal(row.fs_size_bytes, 5001);
-    assert.equal(row.has_multiple_files, false);
+    // Argosy 3.13.0 saves a bare disc beside the games' folders and then makes a folder named after disc 1's
+    // file, so discs listed as games of their own all failed: the folder's name must be no disc's file name.
+    assert.equal(row.fs_name, OWN);
+    assert.equal(row.has_multiple_files, true);
+    assert.equal(row.fs_size_bytes, 10003);
+    assert.deepEqual(row.files.map((file: any) => [file.id, file.rom_id, file.file_name, file.file_size_bytes, file.category]), [1, 2].map((n) => [discRomId(OWN_GAME.id, n), OWN_GAME.id, `${own(n)}.chd`, 5000 + n, "game"]));
+    assert.ok(!row.tags.some((tag: string) => /^Disc/.test(tag)), "the game is not one of its discs");
+    assert.equal(row.siblings, undefined, "a sibling would be joined a second time");
+    const page = bodyOf(await get(`/api/roms/${OWN_GAME.id}`, ARGOSY)) as Record<string, any>;
+    assert.deepEqual(page.files.map((file: any) => file.file_name), row.files.map((file: any) => file.file_name), "the page's list is final to Argosy, so it is the listing's");
+    // A device that joined the discs as siblings before still asks for a later one by its id.
     const second = bodyOf(await get(`/api/roms/${discRomId(OWN_GAME.id, 2)}`, ARGOSY)) as Record<string, any>;
     assert.equal(second.fs_name, `${own(2)}.chd`);
     assert.equal(second.fs_size_bytes, 5002);
@@ -276,6 +283,13 @@ describe("a multi-disc game whose discs are its own CHDs (En-ROMs)", () => {
     const first = await get(`/api/roms/${OWN_GAME.id}/content/${encodeURIComponent(`${own(1)}.chd`)}`, ARGOSY);
     assert.equal(first.status, 302, String(first.body));
     assert.equal(host.tickets.slice(-1)[0]?.partIndex, parts.findIndex((part) => part.rom === `${own(1)}.chd`));
+    // As Argosy asks for a file of a folder: by the file's id.
+    for (const n of [1, 2]) {
+      const response = await get(`/api/roms/${discRomId(OWN_GAME.id, n)}/files/content/${encodeURIComponent(`${own(n)}.chd`)}`, ARGOSY);
+      assert.equal(response.status, 302, String(response.body));
+      assert.equal(host.tickets.slice(-1)[0]?.partIndex, parts.findIndex((part) => part.rom === `${own(n)}.chd`));
+    }
+    assert.equal((await get(`/api/roms/${OWN_GAME.id}/files/content/${encodeURIComponent(`${own(2)}.chd`)}`, ARGOSY)).status, 404, "disc 2's name is not disc 1's file");
   });
 
   it("is still one ZIP of its CHDs and their playlist for Grout", async () => {

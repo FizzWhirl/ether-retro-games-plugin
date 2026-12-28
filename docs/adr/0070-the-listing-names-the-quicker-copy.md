@@ -262,7 +262,8 @@ saves it and hands it to the core; its archive size check is for a ZIP (`ZipExtr
 `DownloadManager.kt` `requireZip`). Grout saves it under `fs_name` and does not unpack it (`IsArchive`,
 `download/extract.go`, takes only `.zip` and `.7z`).
 
-**A multi-disc game (owner decision, 2026-12-17).** When a trusted CHD set holds **every** numbered
+**A multi-disc game (owner decision, 2026-12-17; since 2026-12-28 the CHDs are listed as the files of one game, ADR-0062's
+amendment).** When a trusted CHD set holds **every** numbered
 disc under its exact name, Argosy's disc entries (ADR-0062) are those CHDs: the game's own id is disc 1
 listed as `<disc 1>.chd` (`fs_extension` `chd`, the CHD's size), each later disc's derived id lists its
 own CHD, linked as siblings, and each download is a ticket scoped `chd:<disc>`, answered by that disc's

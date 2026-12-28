@@ -4,6 +4,10 @@
 measurements: search it for the feature or platform you are working on rather than reading it through.
 Move an entry to status.md's "Working" list once it has been seen on a device, and delete it here.*
 
+- **A multi-disc game of CHDs is listed to Argosy as RomM lists one, a folder of a file per disc** (2026-12-28, ADR-0062
+  amended, `asDiscFolder`): listed as sibling games, all three discs of a game failed on the owner's device as they
+  finished (Argosy 3.13.0). Not yet seen: such a game installed and started on a device, and a device that joined the discs
+  as siblings moving to the new shape at its next sync (read in Argosy's source: only once the game is not downloaded).
 - **The 1G1R choice is kept between builds of the same games** (2026-12-28, `Publisher.publish`): a plan is keyed by the index
   blob's hash instead of when the catalogue was built. Before, on the test instance: PlayStation 2 8 min 40 s to write 4 games,
   Nintendo DS 10 min 30 s. Four builds in two days moved up to 52 platforms' metadata and no index.

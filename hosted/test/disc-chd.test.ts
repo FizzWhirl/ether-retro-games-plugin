@@ -361,16 +361,14 @@ describe("a multi-disc PlayStation game whose every disc a trusted CHD set holds
   }
   const discRequest = (source: string) => request(source, "psx", DISC_FILES);
 
-  it("is shown to Argosy as one entry a disc, each its disc's CHD, linked as siblings", async () => {
+  it("is shown to Argosy as one game holding a CHD a disc, a later disc still answering by its own id", async () => {
     await discSetup();
-    const first = await listed(ARGOSY);
-    assert.equal(first.fs_name, `${DISC(1)}.chd`);
-    assert.equal(first.fs_extension, "chd");
-    assert.equal(first.fs_size_bytes, chdOf(1).length);
-    assert.equal(first.has_multiple_files, false);
-    assert.equal(first.files[0].file_name, `${DISC(1)}.chd`);
-    assert.deepEqual(first.tags.filter((tag: string) => /^Disc/.test(tag)), ["Disc 1"]);
-    assert.deepEqual(first.siblings.map((sibling: { id: number }) => sibling.id), [DISC_2_ID]);
+    const game = await listed(ARGOSY);
+    assert.equal(game.fs_name, TITLE);
+    assert.equal(game.has_multiple_files, true);
+    assert.equal(game.fs_size_bytes, chdOf(1).length + chdOf(2).length);
+    assert.deepEqual(game.files.map((file: { id: number; file_name: string }) => [file.id, file.file_name]), [[GAME_ID, `${DISC(1)}.chd`], [DISC_2_ID, `${DISC(2)}.chd`]]);
+    assert.deepEqual(game.tags.filter((tag: string) => /^Disc/.test(tag)), []);
     const second = bodyOf(await get(`/api/roms/${DISC_2_ID}`));
     assert.equal(second.fs_name, `${DISC(2)}.chd`);
     assert.equal(second.fs_size_bytes, chdOf(2).length);

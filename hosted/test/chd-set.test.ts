@@ -200,16 +200,18 @@ describe("a multi-disc PlayStation game whose every disc a trusted CHD set holds
     assert.equal(utf8Decode(zip.subarray(m3u.dataAt, m3u.dataAt + m3u.size)), [1, 2, 3].map((n) => `${DISC(n)}.chd`).join("\n"));
   });
 
-  it("still gives Argosy one entry a disc, each downloaded by its own CHD ticket from the published item", async () => {
+  it("still gives Argosy a file a disc, each downloaded by its own CHD ticket from the published item", async () => {
     const { host, item } = await setup();
-    const first = await listed(ARGOSY);
-    assert.equal(first.fs_name, `${DISC(1)}.chd`);
-    // Each listed disc asked for as Argosy asks: until 1.0.3 the first answered 404, its game being listed to Grout as one ZIP.
-    for (const [at, entry] of [first, ...first.siblings].entries()) {
-      const row = at === 0 ? entry : bodyOf(await get(`/api/roms/${entry.id}`, ARGOSY));
-      const response = await get(`/api/roms/${row.id}/content/${encodeURIComponent(row.fs_name)}`, ARGOSY);
-      assert.equal(response.status, 302, `${row.fs_name}: ${String(response.body)}`);
-      assert.equal(host.tickets.slice(-1)[0]?.source, `${CHD_SOURCE}:${at + 1}`);
+    const game = await listed(ARGOSY);
+    assert.deepEqual(game.files.map((file: { file_name: string }) => file.file_name), [1, 2, 3].map((n) => `${DISC(n)}.chd`));
+    // Each disc asked for as Argosy asks for a folder's file, and as a device that joined the discs as siblings does:
+    // until 1.0.3 the first answered 404, its game being listed to Grout as one ZIP.
+    for (const [at, file] of game.files.entries()) {
+      for (const route of ["files/content", "content"]) {
+        const response = await get(`/api/roms/${file.id}/${route}/${encodeURIComponent(file.file_name)}`, ARGOSY);
+        assert.equal(response.status, 302, `${route} ${file.file_name}: ${String(response.body)}`);
+        assert.equal(host.tickets.slice(-1)[0]?.source, `${CHD_SOURCE}:${at + 1}`);
+      }
     }
     const source = `${CHD_SOURCE}:2`;
     await job(item, 0, { source });

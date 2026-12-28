@@ -31,7 +31,7 @@ import { downloadWaitSeconds, readSettings } from "../settings.ts";
 import { firmwareByPlatform } from "./firmware.ts";
 import { wholeState } from "../sources/whole-archive.ts";
 import { scopeSource } from "../sources/ticket-scope.ts";
-import { asDisc, discFileName, discPlan, splitRomId, wantsDiscEntries } from "./discs.ts";
+import { asDisc, asDiscGame, discFileName, discPlan, splitRomId, wantsDiscEntries } from "./discs.ts";
 import { wantsFullTitles } from "./names.ts";
 import { platformTaxonomy, resolvePlatform, retroAchievementsId, rommSlug, setArchive } from "../sources/platforms.ts";
 import { gameMetadata, numericId } from "../sources/catalogue-metadata.ts";
@@ -412,7 +412,7 @@ export async function roms(ctx: Context): Promise<Response> {
   // The user's ratings and statuses for the games on this page: one key listing when there are none.
   const romUsers = ctx.signedIn === null ? new Map() : await new RomUserStore(ctx.host.kv, ctx.signedIn).many(page.items.map((game) => game.id));
   // A one-file game served as its quicker trusted archive is listed as that archive (ADR-0070).
-  // **Argosy is shown a multi-disc game as its first disc, linked to the others** (ADR-0062).
+  // **Argosy is shown a multi-disc game disc by disc** (ADR-0062).
   const served = await listedArchives(ctx.host, page.items, { argosy: discEntries });
   const sizes = await wholeSizes(ctx.host, page.items, served);
   const items: Array<Record<string, unknown>> = [];
@@ -431,7 +431,7 @@ export async function roms(ctx: Context): Promise<Response> {
       ...(sizes.has(game.id) ? { wholeSize: sizes.get(game.id)! } : {}),
     });
     const discs = discEntries && game.parts.length > 1 ? await discPlan(ctx.host, game).catch(() => null) : null;
-    items.push(discs === null ? payload : asDisc(payload, game, discs, 1));
+    items.push(discs === null ? payload : asDiscGame(payload, game, discs));
   }
   return json(200, {
     items,
@@ -483,7 +483,7 @@ export async function rom(ctx: Context, id: number): Promise<Response> {
     fullTitle: wantsFullTitles(ctx.headers),
     ...(await listedShape(ctx, game)),
   });
-  const answered = discs === null ? payload : asDisc(payload, game, discs, Math.max(disc, 1));
+  const answered = discs === null ? payload : disc > 0 ? asDisc(payload, game, discs, disc) : asDiscGame(payload, game, discs);
   return json(200, {
     ...answered,
     ...channelFields(answered.files as Array<Record<string, unknown>>),
@@ -538,7 +538,7 @@ async function hashPayload(ctx: Context, game: Game): Promise<Record<string, unk
     ...(await listedShape(ctx, game)),
   });
   const discs = wantsDiscEntries(ctx.headers) && game.parts.length > 1 ? await discPlan(ctx.host, game).catch(() => null) : null;
-  return discs === null ? payload : asDisc(payload, game, discs, 1);
+  return discs === null ? payload : asDiscGame(payload, game, discs);
 }
 
 /**
@@ -634,7 +634,7 @@ export async function content(ctx: Context, id: number, filename: string): Promi
  * A game lists one file (its own, or a set's ZIP), then its updates and DLC.
  */
 export async function fileContent(ctx: Context, fileId: number, filename: string): Promise<Response> {
-  // A disc entry lists its one file under the disc's own id (`asDisc`), which is not a file id.
+  // A later disc's file has the disc's own id (`asDisc`, `asDiscFolder`), which is not a file id.
   if (splitRomId(fileId).disc > 0) return await content(ctx, fileId, filename);
   for (const { gameId, index } of fileOwnerCandidates(fileId)) {
     const game = await ctx.catalogue.item(gameId);
@@ -652,7 +652,12 @@ export async function fileContent(ctx: Context, fileId: number, filename: string
     // game listed as an archive or a CHD to that file's alone.
     const { served } = await servedOf(ctx, game);
     const names = downloadNames(game, served);
-    if (!(game.parts.length > 1 ? names[0] === filename : names.includes(filename))) continue;
+    if (!(game.parts.length > 1 ? names[0] === filename : names.includes(filename))) {
+      // The first disc's file has the game's own id.
+      const first = game.parts.length > 1 ? await content(ctx, game.id, filename) : null;
+      if (first === null || first.status === 404) continue;
+      return first;
+    }
     return await serveContent(ctx, game, filename, served);
   }
   return error(404, `no file with id ${fileId} named ${filename}`);
