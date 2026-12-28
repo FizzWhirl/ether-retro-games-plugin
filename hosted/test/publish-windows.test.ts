@@ -447,6 +447,43 @@ describe("a 1G1R plan worked out in pieces", () => {
     await new Publisher(host, after.store, { now }).publish("gb", { deadlineAt: clock.t + 7_000 });
     assert.deepEqual(after.reads, [0], "a record made from another import is not resumed");
   });
+
+  it("is made once for the same games, however often the catalogue is built", async () => {
+    const all = twoRegions(600);
+    const { host, now } = timedHost({ cost: () => 1 });
+    host.settings.get = () => ({ oneGameOneRomEnabled: true, oneGameOneRomRegionOrder: ["USA"] });
+    let chosen = 0;
+    const store = (builtAt: string, hash: string, games = all): IndexStore => {
+      const base = fakeStore(games, builtAt);
+      return {
+        ...base,
+        platform: async (slug: string) => ({ ...(await base.platform(slug))!, blob: { ref: `blob:${hash.repeat(64)}`, bytes: 1 } }),
+        games: async (slug: string, offset: number, limit: number) => {
+          if (limit === 256 && offset === 0) chosen += 1;
+          return await base.games(slug, offset, limit);
+        },
+      } as unknown as IndexStore;
+    };
+    const run = async (from: IndexStore) => await new Publisher(host, from, { now }).publish("gb");
+    const first = await run(store(META.builtAt, "a"));
+    assert.equal(chosen, 1);
+    const published = async () => JSON.parse((await host.kv.get(publishKey("gb")))!) as { ids: string[]; builtAt: string };
+    const { ids } = await published();
+
+    // Only the metadata moved: every item is compared again, and the choice is the one already made.
+    const next = await run(store(NEXT, "a"));
+    assert.equal(chosen, 1, "no game is chosen again");
+    assert.equal(next.items, first.items);
+    assert.equal(next.written, 0);
+    assert.deepEqual([(await published()).builtAt, (await published()).ids], [NEXT, ids]);
+    await run(store(NEXT, "a"));
+    assert.equal(chosen, 1, "nor to say nothing moved");
+
+    // Other games are chosen from again.
+    await run(store("2026-11-17T00:00:00Z", "b", twoRegions(601)));
+    assert.equal(chosen, 2);
+    assert.equal((await published()).ids.length, ids.length + 1);
+  });
 });
 
 describe("a 1G1R choice the set index holds no copy of", () => {
