@@ -139,7 +139,7 @@ describe("what a list says beside its groups", () => {
     const match = matcherOf([variant("King's Field", [{ searchTerm: "King's Field", filters }])]);
     const alone = { group: "king s field japan", name: null };
     assert.deepEqual(match.movedTo!("King's Field (Japan)"), alone);
-    assert.deepEqual(match.movedTo!("King's Field (Japan) [T-En by Somebody v1.0]"), alone);
+    for (const tag of ["[T-En by Somebody v1.0]", "[T+Eng1.0_Somebody] [bug fix]", "[tr en]", "[Undub]"]) assert.deepEqual(match.movedTo!(`King's Field (Japan) ${tag}`), alone, tag);
   });
 
   it("knows a complete edition, and by its tag where only that tells it apart", () => {
@@ -151,6 +151,13 @@ describe("what a list says beside its groups", () => {
     assert.deepEqual(match.completes!("Toy (USA) (Special Edition)"), { groups: ["toy"], names: ["Toy Deluxe (Disc 1)"] });
     assert.deepEqual(match.completes!("Toy Deluxe (Europe)"), { groups: ["toy", "toy two"], names: [] });
     assert.equal(match("Toy Two (USA)"), "toy two", "a variant that names no title is the game it is named for");
+    const marked = matcherOf([
+      variant("Race", [{ searchTerm: "Race", filters: [{ conditions: { matchRegions: ["Japan"] }, results: { superset: true } }] }]),
+      variant("Kart", [], { supersets: [{ searchTerm: "Kart (?:GOTY|Gold)", nameType: "regex" }] }),
+    ]);
+    assert.deepEqual(marked.completes!("Race (Japan)"), { groups: [], names: [] }, "one its own title marks");
+    assert.equal(marked.completes!("Race (USA)"), null);
+    assert.deepEqual(marked.completes!("Kart GOTY")?.groups, ["kart"], "a pattern");
   });
 
   it("knows a supported release by its file, or by its name without the disc", () => {
@@ -188,7 +195,7 @@ describe("where the lists live", () => {
   it("builds a raw URL that needs no session", () => {
     // The whole point of this source: one GET, no CSRF, no rate ceiling to trip, no ZIP to open.
     assert.equal(
-      cloneListUrl("Commodore - Amiga (No-Intro)"),
+      cloneListUrl("clonelists", "Commodore - Amiga (No-Intro)", CLONE_LIST_SOURCE.ref),
       `https://raw.githubusercontent.com/${CLONE_LIST_SOURCE.repo}/${CLONE_LIST_SOURCE.ref}/clonelists/Commodore%20-%20Amiga%20(No-Intro).json`,
     );
   });

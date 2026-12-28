@@ -185,8 +185,10 @@ the drop. It is compared again at every build, so one the source puts right need
 
 **The clone lists move by themselves** ([ADR-0124](docs/adr/0124-the-catalogue-names-the-clone-lists-commit.md)): every four
 weeks the build tries retool's newest commit, and names it in the catalogue when the checks pass. When it refuses one, the
-issue "Catalogue: newer clone lists refused" gives the reasons. If the lists are right, run the `catalogue` workflow with
-`accept_drop` set to `clone-lists`; if retool broke them, leave it, and the next build tries again.
+issue "Catalogue: newer clone lists not taken" gives the reasons. If it could not check them, the next build tries
+again. If a list is missing or damaged, retool renamed or broke it: follow a new name in `sources/clonelists.ts`. If the
+lists changed too much but are right, run the `catalogue` workflow with
+`accept_drop` set to `clone-lists`; if they are wrong, leave it.
 
 ## Versions and releases
 

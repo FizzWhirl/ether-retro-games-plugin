@@ -1,4 +1,5 @@
 import type { KvService } from "../host.ts";
+import { originalTitle } from "./release-kinds.ts";
 import { utf8Decode, utf8Encode } from "./bytes.ts";
 import { languagesIn, regionsIn } from "./titles.ts";
 
@@ -117,20 +118,12 @@ export interface CloneList {
   supported?: readonly string[];
 }
 
-/** Where one file of the pinned commit lives. One GET, no session. */
-function pinnedUrl(folder: string, name: string, ref: string): string {
-  const encoded = encodeURIComponent(name).replace(/%2F/g, "/");
-  return `https://raw.githubusercontent.com/${CLONE_LIST_SOURCE.repo}/${ref}/${folder}/${encoded}.json`;
-}
+/** The folders of retool's repository a platform's lists are read from. */
+export type CloneListFolder = "clonelists" | "metadata" | "retroachievements";
 
-/** Where a list's language metadata lives. */
-export function metadataUrl(name: string, ref: string = CLONE_LIST_SOURCE.ref): string {
-  return pinnedUrl("metadata", name, ref);
-}
-
-/** Where the releases RetroAchievements supports on one system are listed. */
-export function supportedUrl(name: string, ref: string = CLONE_LIST_SOURCE.ref): string {
-  return pinnedUrl("retroachievements", name, ref);
+/** Where one file of a commit lives. One GET, no session. */
+export function cloneListUrl(folder: CloneListFolder, name: string, ref: string): string {
+  return `https://raw.githubusercontent.com/${CLONE_LIST_SOURCE.repo}/${ref}/${folder}/${encodeURIComponent(name)}.json`;
 }
 
 /**
@@ -399,8 +392,10 @@ export function cloneMatcher(list: CloneList): CloneMatcher {
   return matcher;
 }
 
-/** A translation's own tag (`[T+Eng]`): the release it is of is the one a list names. */
-const TRANSLATION_TAG = /\[(?:T[+-]|Undub)[^\]]*\]/gi;
+/** A fan work's name as the release it is of, which is the one a list names. */
+function officialName(fullName: string): string {
+  return (originalTitle(fullName) ?? fullName).replace(/\[Undub\b[^\]]*\]/i, " ").trim();
+}
 
 /** The tags a name carries, folded, without the disc numbers a merged game does not. */
 function tagsOf(name: string): string[] {
@@ -436,7 +431,7 @@ class TermIndex<T> {
   }
 
   of(fullName: string): T[] {
-    const name = fullName.replace(TRANSLATION_TAG, " ").trim();
+    const name = officialName(fullName);
     const named = this.byShort.get(shortName(name)) ?? [];
     const tags = named.some((entry) => entry.tags.length > 0) ? tagsOf(name) : [];
     const found = named.filter((entry) => entry.tags.every((tag) => tags.includes(tag))).map((entry) => entry.value);
@@ -519,11 +514,6 @@ export function groupingKey(title: string): string {
     .replace(/[^0-9a-z]+/g, " ")
     .trim()
     .replace(/\s+/g, " ");
-}
-
-/** Where one list lives. */
-export function cloneListUrl(name: string, ref: string = CLONE_LIST_SOURCE.ref): string {
-  return pinnedUrl("clonelists", name, ref);
 }
 
 /**
@@ -737,7 +727,7 @@ export type CloneMatcher = ((fullName: string) => string | null) & {
    * game that group is named for, which a release no list names is joined by; null when it is the
    * release alone.
    */
-  movedTo?: (fullName: string) => { group: string; name: string | null } | null;
+  movedTo?: (fullName: string) => MovedRelease | null;
   /**
    * What a complete edition holds: the groups of the games in it, and the names of the editions the
    * curator puts behind it. Null for a release that is not one. Empty for one that only its own group's
@@ -747,6 +737,11 @@ export type CloneMatcher = ((fullName: string) => string | null) & {
   /** Whether RetroAchievements supports a release, by any of its names or its files' SHA-1s. */
   supports?: (names: readonly string[], sha1s: readonly string[]) => boolean;
 };
+
+export interface MovedRelease {
+  group: string;
+  name: string | null;
+}
 
 /** Store a fetched list and return the reference written. */
 export async function saveCloneList(
@@ -794,7 +789,22 @@ export async function keepCloneListRef(kv: KvService, published: unknown): Promi
   await kv.put(CLONE_LIST_REF_KEY, published);
 }
 
-/** The keys an earlier version kept a platform's list under, deleted once the list is stored again. */
-export function formerCloneListKeys(slug: string): string[] {
-  return ["", ":due", ":fetched"].map((part) => `clonelists:v1:${slug}${part}`);
+/** The keys 1.0.3 and earlier kept lists under, deleted once a list is stored again. */
+export const FORMER_CLONE_LISTS = "clonelists:v1:";
+
+/**
+ * A platform's lists read into one: the groups, each release's languages, and the releases
+ * RetroAchievements supports. `read` answers a file's JSON, or null when there is none; a platform with no
+ * clone list upstream throws, and the other two are additions a list does without.
+ */
+export async function readCloneLists(slug: string, read: (folder: CloneListFolder, name: string) => Promise<unknown>): Promise<CloneList> {
+  const lists: CloneList[] = [];
+  for (const name of cloneListsFor(slug)) {
+    const list = parseCloneList(await read("clonelists", name));
+    const metadata = await read("metadata", name);
+    lists.push(metadata === null ? list : { ...list, languages: parseLanguageMetadata(metadata) });
+  }
+  const supported: string[] = [];
+  for (const name of SUPPORTED_LISTS[slug] ?? []) for (const release of parseSupported(await read("retroachievements", name))) supported.push(release);
+  return { ...joinCloneLists(lists), supported };
 }

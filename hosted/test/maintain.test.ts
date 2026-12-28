@@ -20,7 +20,8 @@ import { describe, it } from "node:test";
 import { MemoryHost } from "../src/testing/memory-host.ts";
 import { configure, dispatch } from "../src/plugin.ts";
 import { nextMaintainSlice } from "../src/routes/jobs.ts";
-import { CLONELIST_RETRY_MS, COLLECTION_REFRESH_MS, indexOrder, INDEX_FIRST_KEY, checkedKey, maintain, publishFailedKey } from "../src/intake/maintain.ts";
+import { CLONELIST_RETRY_MS, refreshCloneList } from "../src/intake/clone-list.ts";
+import { COLLECTION_REFRESH_MS, indexOrder, INDEX_FIRST_KEY, checkedKey, maintain, publishFailedKey } from "../src/intake/maintain.ts";
 import { PLAYED_FOR_MS, WANTED_FOR_MS, notePlayed, noteWanted, playedSlugs, wantedSlugs } from "../src/intake/wanted.ts";
 import { ART_SOURCE } from "../src/sources/artwork.ts";
 import { CollectionIndexer } from "../src/providers/collections.ts";
@@ -31,7 +32,7 @@ import { BlobStore } from "../src/sources/blob.ts";
 import { INGEST_FORMAT, Ingest } from "../src/sources/ingest.ts";
 import { IndexStore, KEY_PREFIX } from "../src/sources/store.ts";
 import { KIND_KEY, LIBRARY_KEY } from "../src/library.ts";
-import { CLONE_LIST_SOURCE, CLONE_LISTS, cloneListKey, cloneListUrl, keepCloneListRef } from "../src/sources/clonelists.ts";
+import { CLONE_LIST_SOURCE, CLONE_LISTS, cloneListKey, cloneListUrl, keepCloneListRef, loadCloneGroups, SUPPORTED_LISTS } from "../src/sources/clonelists.ts";
 import { utf8Encode } from "../src/sources/bytes.ts";
 import { zipBuild } from "../src/testing/digest.ts";
 import { PINNED_PLATFORMS } from "../src/sources/pinned.ts";
@@ -982,7 +983,7 @@ describe("curated clone lists", () => {
   // `ps2` has a list upstream (`Sony - PlayStation 2 (Redump)`), so the fetch path can be driven
   // without inventing a platform mapping.
   const PS2 = "ps2";
-  const LIST_URL = cloneListUrl(CLONE_LISTS[PS2]!);
+  const LIST_URL = cloneListUrl("clonelists", CLONE_LISTS[PS2]!, CLONE_LIST_SOURCE.ref);
   const LIST = JSON.stringify({
     description: { name: "Sony - PlayStation 2 (Redump)", lastUpdated: "2026-01-02 11:07:19" },
     variants: [{ group: "Air Raiders", titles: [{ searchTerm: "Air Raiders" }, { searchTerm: "Bogey Blaster" }] }],
@@ -1052,8 +1053,31 @@ describe("curated clone lists", () => {
     };
     const slice = await maintain(host, { budgetMs: 120_000, sources: [pinned(PS2)], dumps: false, buildIndex: false, now: () => Date.now() });
     assert.deepEqual(slice.cloneLists, [PS2], slice.detail);
-    assert.ok(asked.includes(cloneListUrl(CLONE_LISTS[PS2]!, commit)));
+    assert.ok(asked.includes(cloneListUrl("clonelists", CLONE_LISTS[PS2]!, commit)));
     assert.deepEqual(await host.kv.list("clonelists:v1:"), []);
+  });
+
+  it("stores nothing when a list's languages could not be read, but does without those it has none of", async () => {
+    const host = hostWithList();
+    const metadata = cloneListUrl("metadata", CLONE_LISTS[PS2]!, CLONE_LIST_SOURCE.ref);
+    const fetch = host.http.fetch.bind(host.http);
+    let status = 500;
+    host.http.fetch = async (request) => (request.url === metadata ? { ...(await fetch(request)), status } : await fetch(request));
+    assert.equal(await refreshCloneList(host, PS2, () => 0), "failed");
+    assert.equal(await host.kv.get(cloneListKey(PS2)), null);
+    status = 404;
+    assert.equal(await refreshCloneList(host, PS2, () => CLONELIST_RETRY_MS), "fetched");
+  });
+
+  it("keeps the releases RetroAchievements supports with the list", async () => {
+    const host = hostWithList();
+    const supported = cloneListUrl("retroachievements", SUPPORTED_LISTS[PS2]![0]!, CLONE_LIST_SOURCE.ref);
+    const fetch = host.http.fetch.bind(host.http);
+    host.http.fetch = async (request) =>
+      request.url === supported ? { ...(await fetch({ ...request, url: LIST_URL })), body: JSON.stringify({ retroachievements: [{ name: "Air Raiders (USA)", sha1: "" }] }) } : await fetch(request);
+    assert.equal(await refreshCloneList(host, PS2, () => 0), "fetched");
+    const list = await loadCloneGroups(host.kv, new BlobStore(host, LIBRARY_KEY), PS2);
+    assert.ok(list?.supports!(["Air Raiders (USA)"], []));
   });
 
   it("waits six hours after a list that could not be fetched, then asks again", async () => {

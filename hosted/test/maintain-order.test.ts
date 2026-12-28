@@ -14,7 +14,7 @@ import { utf8Encode } from "../src/sources/bytes.ts";
 import { clearPrebuiltIndex, prebuiltBase, prebuiltIndexName } from "../src/sources/prebuilt.ts";
 import { INGEST_FORMAT, Ingest } from "../src/sources/ingest.ts";
 import { IndexStore } from "../src/sources/store.ts";
-import { CLONE_LISTS, cloneListKey, cloneListUrl } from "../src/sources/clonelists.ts";
+import { CLONE_LIST_SOURCE, CLONE_LISTS, cloneListKey, cloneListUrl } from "../src/sources/clonelists.ts";
 import { PINNED_PLATFORMS } from "../src/sources/pinned.ts";
 import { fingerprintKey } from "../src/sources/refresh.ts";
 import { MemoryHost } from "../src/testing/memory-host.ts";
@@ -130,7 +130,7 @@ describe("a platform not yet listed", () => {
     const listed = pinned("ps2");
     const LIST = JSON.stringify({ description: { name: "x" }, variants: [{ group: "Alpha", titles: [{ searchTerm: "Alpha" }] }] });
     for (const enabled of [false, true]) {
-      const host = hostWith({ network: { [listed.url]: { bytes: utf8Encode(softlist("Alpha", "1")) }, [cloneListUrl(CLONE_LISTS.ps2!)]: { bytes: utf8Encode(LIST) } } });
+      const host = hostWith({ network: { [listed.url]: { bytes: utf8Encode(softlist("Alpha", "1")) }, [cloneListUrl("clonelists", CLONE_LISTS.ps2!, CLONE_LIST_SOURCE.ref)]: { bytes: utf8Encode(LIST) } } });
       host.settings.get = () => ({ oneGameOneRomEnabled: enabled });
       const now = Date.now();
       assert.ok(await claimPlatform(host.kv, SECOND.slug, "build"));

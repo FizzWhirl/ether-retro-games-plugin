@@ -4,13 +4,13 @@
 //   node scripts/catalogue-clone-lists.ts <previous-dir> <new-dir> [--accept] [--notes <file>]
 //
 // The commit the last build named is kept for {@link KEPT_MS}; then the newest one is tried on the games just
-// built, against the one held, and taken when no platform's lists shrank and no platform's one release per
-// game changed too much ({@link faults}). One that fails is tried again at every build, and `--accept`
-// takes it. What was decided is appended to `--notes`; a refusal starts a line with `**Clone lists not
-// moved**`, which `catalogue.yml` opens an issue on.
+// built, against the one held, and taken when no platform's lists shrank too far and no platform's one release
+// per game changed too much ({@link faults}). One that fails is tried again at every build, and `--accept`
+// takes it, unless a list cannot be read: an install could not read it either.
 //
-// Nothing here stops a build: when the lists cannot be read, the commit held is named again. GitHub is
-// asked through `gh`, for each commit whole: its raw host answers GitHub's own machines 429.
+// What was decided is appended to `--notes`. One not taken starts a line with `**Clone lists not`, which
+// `catalogue.yml` opens an issue on. Nothing here stops a build: the commit held is named again. GitHub is asked
+// through `gh`, for each commit whole: its raw host answers GitHub's own machines 429.
 
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -20,18 +20,7 @@ import { fileURLToPath } from "node:url";
 
 import { isListed } from "../src/sources/release-kinds.ts";
 import { listedOf, oneGameOneRom, selectionFrom } from "../src/intake/one-game-one-rom.ts";
-import {
-  CLONE_LIST_SOURCE,
-  CLONE_LISTS,
-  SUPPORTED_LISTS,
-  cloneListsFor,
-  cloneMatcher,
-  joinCloneLists,
-  parseCloneList,
-  parseLanguageMetadata,
-  parseSupported,
-  type CloneList,
-} from "../src/sources/clonelists.ts";
+import { CLONE_LIST_SOURCE, CLONE_LISTS, cloneMatcher, readCloneLists, type CloneList } from "../src/sources/clonelists.ts";
 import { prebuiltIndexName, type PrebuiltIndex } from "../src/sources/prebuilt.ts";
 import { catalogueGames } from "./catalogue-games.ts";
 
@@ -39,12 +28,12 @@ import { catalogueGames } from "./catalogue-games.ts";
  * How long a commit is kept. Retool's groupings change a few times a year, its copy of RetroAchievements'
  * lists every week, and a platform whose lists changed is chosen again on every install.
  */
-export const KEPT_MS = 28 * 24 * 60 * 60 * 1000;
+const KEPT_MS = 28 * 24 * 60 * 60 * 1000;
 /** The share of a list that may go, and of a platform's chosen releases that may change. */
-export const LIST_SHARE = 0.1;
-export const CHOICE_SHARE = 0.05;
+const LIST_SHARE = 0.1;
+const CHOICE_SHARE = 0.05;
 /** A change of this many or fewer never fails: a few corrections move much of a small platform. */
-export const CHANGE_FLOOR = 25;
+const CHANGE_FLOOR = 25;
 
 /** What one platform's lists hold. */
 export interface ListCounts {
@@ -69,47 +58,54 @@ export function faults(before: ListCounts, after: ListCounts, kept: number, chan
   return out;
 }
 
-/** One platform's lists in the repository checked out at `dir`, as an install reads them. */
-export function listsAt(dir: string, slug: string): CloneList {
-  const read = (folder: string, name: string): unknown => {
+/** One platform's lists in the repository checked out at `dir`; throws for one that cannot be read. */
+export async function listsAt(dir: string, slug: string): Promise<CloneList> {
+  return await readCloneLists(slug, async (folder, name) => {
     const path = join(dir, folder, `${name}.json`);
     return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as unknown) : null;
-  };
-  const lists = cloneListsFor(slug).map((name): CloneList => {
-    const metadata = read("metadata", name);
-    const list = parseCloneList(read("clonelists", name));
-    return metadata === null ? list : { ...list, languages: parseLanguageMetadata(metadata) };
   });
-  const supported = (SUPPORTED_LISTS[slug] ?? []).flatMap((name) => parseSupported(read("retroachievements", name)));
-  return joinCloneLists([{ ...lists[0]!, supported }, ...lists.slice(1)]);
 }
 
 /** An install's default choice, for an owner who reads English. */
 const SELECTION = selectionFrom({ oneGameOneRom: { enabled: true, languages: ["En"] } });
 
-/** Every platform's faults under the lists at `newer`, against those at `held`; and how many choices change in all. */
-async function compareLists(held: string, newer: string, catalogue: string, slugs: readonly string[]): Promise<{ found: string[]; changed: number }> {
-  const found: string[] = [];
-  let total = 0;
+interface Comparison {
+  /** Lists at the newer commit that cannot be read. */
+  unreadable: string[];
+  faults: string[];
+  /** How many chosen releases differ in all. */
+  changed: number;
+}
+
+/** Every platform's lists at `newer` against those at `held`, tried on the catalogue's games. */
+async function compareLists(held: string, newer: string, catalogue: string, slugs: readonly string[]): Promise<Comparison> {
+  const out: Comparison = { unreadable: [], faults: [], changed: 0 };
+  const listed = listedOf(SELECTION);
   for (const slug of slugs) {
     if (CLONE_LISTS[slug] === undefined) continue;
     let after: CloneList;
     try {
-      after = listsAt(newer, slug);
+      after = await listsAt(newer, slug);
     } catch (caught) {
-      found.push(`${slug}: ${caught instanceof Error ? caught.message : String(caught)}`);
+      out.unreadable.push(`${slug}: ${messageOf(caught)}`);
       continue;
     }
-    const before = listsAt(held, slug);
-    const listed = listedOf(SELECTION);
+    // One the held commit lacks is a file renamed since, or a platform new to the plugin: nothing to lose.
+    const before = await listsAt(held, slug).catch((): CloneList => ({ name: "", lastUpdated: "", groups: [] }));
     const games = ((await catalogueGames(catalogue, slug)) ?? []).filter((game) => isListed(game.kind, listed));
-    const was = new Set(oneGameOneRom(games, SELECTION, cloneMatcher(before)).map((game) => game.id));
-    const is = new Set(oneGameOneRom(games, SELECTION, cloneMatcher(after)).map((game) => game.id));
-    const changed = Math.max([...was].filter((id) => !is.has(id)).length, [...is].filter((id) => !was.has(id)).length);
-    total += changed;
-    found.push(...faults(countsOf(before), countsOf(after), was.size, changed).map((fault) => `${slug}: ${fault}`));
+    const chosen = (list: CloneList) => new Set(oneGameOneRom(games, SELECTION, cloneMatcher(list)).map((game) => game.id));
+    const was = chosen(before);
+    const is = chosen(after);
+    const missing = (from: ReadonlySet<number>, other: ReadonlySet<number>) => [...from].filter((id) => !other.has(id)).length;
+    const changed = Math.max(missing(was, is), missing(is, was));
+    out.changed += changed;
+    for (const fault of faults(countsOf(before), countsOf(after), was.size, changed)) out.faults.push(`${slug}: ${fault}`);
   }
-  return { found, changed: total };
+  return out;
+}
+
+function messageOf(caught: unknown): string {
+  return (caught instanceof Error ? caught.message : String(caught)).split("\n")[0]!;
 }
 
 /** The repository at `ref`, in a new folder of its own. */
@@ -138,14 +134,15 @@ async function main(previousDir: string, newDir: string, accept: boolean): Promi
     const newest = execFileSync("gh", ["api", `repos/${CLONE_LIST_SOURCE.repo}/commits/HEAD`, "--jq", ".sha"], { encoding: "utf8" }).trim();
     if (!/^[0-9a-f]{40}$/.test(newest)) throw new Error(`the newest commit read as ${newest.slice(0, 80)}`);
     if (newest === held.ref) return `Clone lists: ${held.ref}, still the newest.`;
-    const { found, changed } = await compareLists(checkout(held.ref, root), checkout(newest, root), newDir, Object.keys(index.platforms));
-    if (found.length > 0 && !accept) {
-      return [`**Clone lists not moved** from ${held.ref} to ${newest}. Run the build with \`accept_drop: clone-lists\` to take it.`, "", ...found.map((line) => `- ${line}`)].join("\n");
+    const { unreadable, faults: found, changed } = await compareLists(checkout(held.ref, root), checkout(newest, root), newDir, Object.keys(index.platforms));
+    if (unreadable.length > 0 || (found.length > 0 && !accept)) {
+      const next = unreadable.length > 0 ? "A list the plugin reads is missing or damaged there" : "Run the build with `accept_drop: clone-lists` to take it";
+      return [`**Clone lists not moved** from ${held.ref} to ${newest}. ${next}.`, "", ...[...unreadable, ...found].map((line) => `- ${line}`)].join("\n");
     }
     name({ ref: newest, since: index.builtAt });
-    return `Clone lists: moved from ${held.ref} to ${newest}; ${changed} chosen releases change${found.length > 0 ? ", accepted" : ""}.`;
+    return `Clone lists: moved from ${held.ref} to ${newest}; ${changed} chosen releases change${found.length > 0 ? `, accepted: ${found.join("; ")}` : ""}.`;
   } catch (caught) {
-    return `**Clone lists not moved** from ${held.ref}: ${caught instanceof Error ? caught.message.split("\n")[0] : String(caught)}`;
+    return `**Clone lists not checked**, so ${held.ref} stands and the next build tries again: ${messageOf(caught)}`;
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

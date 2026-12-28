@@ -19,6 +19,7 @@
 //     record would make the next removal pass delete the other half.
 
 import type { Host, KindItemInput, KindUpsertAnswer } from "../host.ts";
+import { refreshCloneList } from "./clone-list.ts";
 import { KIND_KEY } from "../library.ts";
 import {
   ITEM_SHAPE,
@@ -336,6 +337,11 @@ export class Publisher {
     const sourcesAt = selection.enabled ? await sourcesBuiltAt(this.host, slug) : null;
     const bySelection = publishedSelection(selectionFingerprint(selection), hidden.size > 0, sourcesAt, await chdSetsToken(this.host, slug));
     // Read only by 1G1R: with it off, a list arriving mid-publish started the pass again for nothing.
+    // **Its list first**, else a platform is chosen without one and again once it arrives: an upgrade that reads
+    // new lists would list some 7,800 copies of other games until then.
+    if (selection.enabled && (await refreshCloneList(this.host, slug, this.now)) === "failed") {
+      console.log(`[publish] ${slug}: the clone list could not be fetched; choosing with what is stored`);
+    }
     const byCloneList = selection.enabled ? ((await this.host.kv.get(cloneListKey(slug))) ?? "") : "";
     // **The metadata services the owner has on** (ADR-0079) are part of the cover fingerprint: a switch
     // moved restarts the pass like a new cover source, and the hashes write only the items it changed.
@@ -884,8 +890,14 @@ export class Publisher {
     );
     /** What the set index says of the releases it was asked about. */
     let held: ReadonlyMap<number, boolean | null> = new Map();
-    // An edition alone in its group is asked about too: one that no set holds replaces nothing.
-    if (groups !== undefined) for (const at of kept) if (facts[at]![2].completes !== undefined && !groups.has(at)) groups.set(at, [at]);
+    // An edition alone in its group is asked about too, and a game one holds (`preferEditions`).
+    if (groups !== undefined) {
+      const inEditions = new Set(kept.flatMap((at) => facts[at]![2].completes ?? []));
+      for (const at of kept) {
+        const { completes, keys } = facts[at]![2];
+        if (!groups.has(at) && (completes !== undefined || keys.some((key) => inEditions.has(key)))) groups.set(at, [at]);
+      }
+    }
     if (withSources && groups !== undefined && groups.size > 0) {
       const ranks = new Map<number, number[]>();
       const games = new Map<number, SourcedGame>();

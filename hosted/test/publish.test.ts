@@ -12,11 +12,13 @@ import { MemoryHost } from "../src/testing/memory-host.ts";
 import { ART_SOURCE } from "../src/sources/artwork.ts";
 import { withBoxArt, withMetadata } from "./covers.ts";
 import { PublishedHashes } from "../src/intake/published-hashes.ts";
-import { parseCloneList, saveCloneList } from "../src/sources/clonelists.ts";
+import { CLONE_LIST_SOURCE, CLONE_LISTS, cloneListKey, cloneListUrl, parseCloneList, saveCloneList } from "../src/sources/clonelists.ts";
+import { utf8Encode } from "../src/sources/bytes.ts";
 import { Publisher, publishKey, publishRevKey } from "../src/intake/publish.ts";
 import { IndexStore } from "../src/sources/store.ts";
 import { KIND_KEY, LIBRARY_KEY } from "../src/library.ts";
 import { BlobStore } from "../src/sources/blob.ts";
+import { clearParsedBuckets, CollectionIndexer } from "../src/providers/collections.ts";
 import type { PlatformMeta, StoredGame } from "../src/sources/store.ts";
 
 const META: PlatformMeta = {
@@ -352,6 +354,33 @@ describe("a curated clone list arriving", () => {
   }
 });
 
+describe("a platform whose list is not stored yet", () => {
+  // As after an upgrade that reads new lists, or a new install.
+  const url = cloneListUrl("clonelists", CLONE_LISTS.gb!, CLONE_LIST_SOURCE.ref);
+  const list = { variants: [{ group: "Alpha", titles: [{ searchTerm: "Alpha" }, { searchTerm: "Beta" }] }] };
+  const hostOf = (enabled: boolean, network = { [url]: { bytes: utf8Encode(JSON.stringify(list)), contentType: "application/json" } }): MemoryHost => {
+    const host = new MemoryHost({ network });
+    host.settings.get = () => ({ oneGameOneRomEnabled: enabled });
+    return host;
+  };
+  const games = [stored(1, "Alpha"), stored(2, "Beta"), stored(3, "Gamma")];
+
+  it("fetches it before the first choice, so no copy is listed meanwhile", async () => {
+    const host = hostOf(true);
+    await new Publisher(host, fakeStore(games)).publish("gb");
+    assert.deepEqual(host.storedItems(KIND_KEY).map((item) => item.id).sort(), ["game.gb.1", "game.gb.3"]);
+  });
+
+  it("is published without it when it cannot be fetched, and asks for none with 1G1R off", async () => {
+    const host = hostOf(true, {});
+    assert.equal((await new Publisher(host, fakeStore(games)).publish("gb")).unchanged, false);
+    assert.equal(host.storedItems(KIND_KEY).length, 3);
+    const off = hostOf(false);
+    await new Publisher(off, fakeStore(games)).publish("gb");
+    assert.equal(await off.kv.get(cloneListKey("gb")), null);
+  });
+});
+
 describe("preferring complete editions", () => {
   it("lists the edition in place of the games it holds, and puts them back when turned off", async () => {
     const list = parseCloneList({
@@ -372,6 +401,24 @@ describe("preferring complete editions", () => {
     await publisher.publish("gb");
     assert.deepEqual(listed(), ["game.gb.1", "game.gb.2", "game.gb.3", "game.gb.4"]);
   });
+
+  // Each game alone in its group, so nothing but the edition makes either worth asking about.
+  for (const [name, inSets, expected] of [
+    ["an edition the sets hold", ["Alpha", "Omega"], ["game.gb.4"]],
+    ["no edition the sets do not hold", ["Alpha"], ["game.gb.1", "game.gb.4"]],
+  ] as const) {
+    it(`lists ${name} in the game's place, by the set index`, async () => {
+      const host = new MemoryHost();
+      host.settings.get = () => ({ oneGameOneRomEnabled: true, oneGameOneRomPreferComplete: true });
+      const list = parseCloneList({ variants: [{ group: "Alpha", titles: [{ searchTerm: "Alpha" }], supersets: [{ searchTerm: "Omega" }] }] });
+      await saveCloneList(host.kv, new BlobStore(host, LIBRARY_KEY), "gb", list);
+      clearParsedBuckets();
+      const files = ["Other", ...inSets].map((title) => ({ name: `${title}.zip`, size: 5 }));
+      await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).build("gb", [{ identifier: "nointro-gb", files }] as never);
+      await new Publisher(host, fakeStore([stored(1, "Alpha"), stored(4, "Omega")])).publish("gb");
+      assert.deepEqual(host.storedItems(KIND_KEY).map((item) => item.id).sort(), expected);
+    });
+  }
 });
 
 describe("moving the cover source (ADR-0029)", () => {

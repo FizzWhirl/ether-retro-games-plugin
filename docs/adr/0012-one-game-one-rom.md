@@ -504,7 +504,7 @@ and `[p]` dumps.
 
 ## 2026-12-28: exceptions, complete editions and RetroAchievements (ranking revision 30)
 
-Measured over the 54 platforms with a clone list, 156,864 releases, for an owner who reads English.
+Measured over the 55 platforms with a clone list, 156,864 releases, for an owner who reads English.
 
 1. **The list's exceptions are followed.** A title's `filters` say that a release of that name is another game: released
    in Japan, `Adventures of Lolo` is `Adventures of Lolo 2`, and `King's Field II` is the USA `King's Field`. They were
@@ -517,11 +517,15 @@ Measured over the 54 platforms with a clone list, 156,864 releases, for an owner
    achievements work only with the files it lists. 361 choices change, mostly a first pressing over a later revision.
    Its lists come from retool's copy, a cartridge by SHA-1 and a disc by name, since the SHA-1s there for discs match no
    dump list. The catalogue's own achievement counts are a game's, not a release's, so they cannot say this.
-3. **Complete editions, off by default** (`oneGameOneRomPreferComplete`). A list's `supersets` name them. On, 258 releases
+3. **Complete editions, off by default** (`oneGameOneRomPreferComplete`). A list's `supersets` name them. On, 259 releases
    give way to 80 editions not listed before and others that already were. The edition is chosen after every game has
    its release (`preferEditions`), not joined to its games: an edition often holds several, and joined, one the owner
-   cannot read would leave only one of them. It is off because an owner looking for the original finds it gone.
-4. **Not adopted**: hiding compilations, ranking by the curator's `priority`, and detecting trimmed files.
+   cannot read would leave only one of them. It must be no worse than the game in anything ranked before region, and
+   not less surely held. An edition of several files (a PS3 package and its licence) cannot be asked about, so it
+   replaces a game that cannot be either. It is off because an owner looking for the original finds it gone.
+4. **A platform's list is fetched before its first choice** (`Publisher.publish`). Chosen without, 86,679 games are
+   listed instead of 78,866, until the list arrives and the platform is chosen again.
+5. **Not adopted**: hiding compilations, ranking by the curator's `priority`, and detecting trimmed files.
 
 Also measured, and not built: looking for a missing file in other platforms' sets. Of 8,912 games with no known copy, 37
 have one there, 18 of them in two sets that two platforms could simply read as their own. The loose files of a game of

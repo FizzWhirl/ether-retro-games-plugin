@@ -723,6 +723,11 @@
   function asTranslation(kind) {
     return kind !== null && SEVERITY.get(kind) < SEVERITY.get("translation") ? kind : "translation";
   }
+  function originalTitle(title) {
+    const at = title.search(TRANSLATION_TAG);
+    const original = at < 0 ? "" : title.slice(0, at).trim();
+    return original === "" ? null : original;
+  }
   var EVERY_KIND = new Set(LISTED_KINDS.map((entry2) => entry2.kind));
   function isKept(kind) {
     return kind !== "bios" && kind !== "program";
@@ -9621,15 +9626,8 @@ ${credentials.password}`;
      */
     ref: "28a2f0da4e615fd7daa541b5cff346f5d1daefc2"
   };
-  function pinnedUrl(folder, name, ref2) {
-    const encoded = encodeURIComponent(name).replace(/%2F/g, "/");
-    return `https://raw.githubusercontent.com/${CLONE_LIST_SOURCE.repo}/${ref2}/${folder}/${encoded}.json`;
-  }
-  function metadataUrl(name, ref2 = CLONE_LIST_SOURCE.ref) {
-    return pinnedUrl("metadata", name, ref2);
-  }
-  function supportedUrl(name, ref2 = CLONE_LIST_SOURCE.ref) {
-    return pinnedUrl("retroachievements", name, ref2);
+  function cloneListUrl(folder, name, ref2) {
+    return `https://raw.githubusercontent.com/${CLONE_LIST_SOURCE.repo}/${ref2}/${folder}/${encodeURIComponent(name)}.json`;
   }
   function parseLanguageMetadata(json2) {
     const out = {};
@@ -9810,7 +9808,9 @@ ${credentials.password}`;
     }
     return matcher;
   }
-  var TRANSLATION_TAG3 = /\[(?:T[+-]|Undub)[^\]]*\]/gi;
+  function officialName(fullName) {
+    return (originalTitle(fullName) ?? fullName).replace(/\[Undub\b[^\]]*\]/i, " ").trim();
+  }
   function tagsOf(name) {
     return [...name.matchAll(/\(([^()]*)\)/g)].map((tag) => tag[1]).filter((tag) => !/\b(?:disc|disk|cd|dvd)\b/i.test(tag)).map(groupingKey);
   }
@@ -9837,7 +9837,7 @@ ${credentials.password}`;
       }
     }
     of(fullName) {
-      const name = fullName.replace(TRANSLATION_TAG3, " ").trim();
+      const name = officialName(fullName);
       const named2 = this.byShort.get(shortName(name)) ?? [];
       const tags = named2.some((entry2) => entry2.tags.length > 0) ? tagsOf(name) : [];
       const found = named2.filter((entry2) => entry2.tags.every((tag) => tags.includes(tag))).map((entry2) => entry2.value);
@@ -9889,9 +9889,6 @@ ${credentials.password}`;
   }
   function groupingKey(title) {
     return title.toLowerCase().replace(/[^0-9a-z]+/g, " ").trim().replace(/\s+/g, " ");
-  }
-  function cloneListUrl(name, ref2 = CLONE_LIST_SOURCE.ref) {
-    return pinnedUrl("clonelists", name, ref2);
   }
   var CLONE_LISTS = {
     "3do": "Panasonic - 3DO Interactive Multiplayer (Redump)",
@@ -10060,8 +10057,17 @@ ${credentials.password}`;
     if (typeof published !== "string" || !COMMIT.test(published) || await kv.get(CLONE_LIST_REF_KEY) === published) return;
     await kv.put(CLONE_LIST_REF_KEY, published);
   }
-  function formerCloneListKeys(slug) {
-    return ["", ":due", ":fetched"].map((part) => `clonelists:v1:${slug}${part}`);
+  var FORMER_CLONE_LISTS = "clonelists:v1:";
+  async function readCloneLists(slug, read2) {
+    const lists = [];
+    for (const name of cloneListsFor(slug)) {
+      const list = parseCloneList(await read2("clonelists", name));
+      const metadata = await read2("metadata", name);
+      lists.push(metadata === null ? list : { ...list, languages: parseLanguageMetadata(metadata) });
+    }
+    const supported2 = [];
+    for (const name of SUPPORTED_LISTS[slug] ?? []) for (const release of parseSupported(await read2("retroachievements", name))) supported2.push(release);
+    return { ...joinCloneLists(lists), supported: supported2 };
   }
 
   // src/sources/refresh.ts
@@ -14500,6 +14506,40 @@ ${zip}`;
     }
   };
 
+  // src/intake/clone-list.ts
+  var CLONELIST_RETRY_MS = 6 * 60 * 60 * 1e3;
+  async function blobExists(host, ref2) {
+    try {
+      return (await host.cache.read(ref2, { offset: 0, length: 1 })).byteLength !== 0;
+    } catch {
+      return false;
+    }
+  }
+  async function refreshCloneList(host, slug, now) {
+    if (CLONE_LISTS[slug] === void 0) return "none";
+    const commit = await cloneListRef(host.kv);
+    const version = cloneListVersion(slug, commit);
+    const ref2 = await host.kv.get(cloneListKey(slug));
+    if (ref2 !== null && ref2 !== "" && await host.kv.get(cloneListFetchedKey(slug)) === version && await blobExists(host, ref2)) return "fresh";
+    if (now() < Number(await host.kv.get(cloneListDueKey(slug)) ?? "0")) return "waiting";
+    try {
+      const list = await readCloneLists(slug, async (folder, name) => {
+        const url = cloneListUrl(folder, name, commit);
+        const response = await host.http.fetch({ url, headers: { accept: "application/json" } });
+        if (response.status === 404) return null;
+        if (response.status !== 200) throw new Error(`${url} answered ${response.status}`);
+        return JSON.parse(response.body);
+      });
+      await saveCloneList(host.kv, new BlobStore(host, LIBRARY_KEY), slug, list);
+      await host.kv.put(cloneListFetchedKey(slug), version);
+      for (const key of await host.kv.list(FORMER_CLONE_LISTS)) await host.kv.delete(key);
+      return "fetched";
+    } catch {
+      await host.kv.put(cloneListDueKey(slug), String(now() + CLONELIST_RETRY_MS));
+      return "failed";
+    }
+  }
+
   // src/intake/published-hashes.ts
   function publishedHashesKey(slug) {
     return `pubhash:v1:${slug}`;
@@ -17696,9 +17736,9 @@ ${zip}`;
     return keys;
   }
   function movedByFile(candidate, cloneGroups) {
-    if (cloneGroups?.movedTo === void 0) return null;
-    const file = languageTitle(candidate);
-    return file === candidate.title ? null : cloneGroups.movedTo(file);
+    const rom2 = candidate.parts?.[0]?.rom;
+    if (rom2 === void 0 || languagesIn2(candidate.title).length > 0) return null;
+    return cloneGroups?.movedTo?.(stripExtension(rom2)) ?? null;
   }
   var DISC_BYTES = 64 * 1024 * 1024;
   var SEQUEL = /^(?:[0-9]+|i{1,3}|iv|vi{0,3}|ix|x)$/;
@@ -18137,7 +18177,9 @@ ${zip}`;
       const { rank, completes = [] } = facts.get(edition);
       for (const game of completes.flatMap((key) => [...byKey.get(key) ?? []])) {
         if (game === edition || replacedBy.has(game) || groupOf2.has(game) && groupOf2.get(game) === groupOf2.get(edition)) continue;
-        if (better(facts.get(game).rank.slice(0, EDITION_AT), rank.slice(0, EDITION_AT))) continue;
+        const replaced = facts.get(game).rank;
+        if (rank.slice(0, EDITION_AT).some((value, index) => value > replaced[index])) continue;
+        if (hasSource(game) === true && hasSource(edition) !== true) continue;
         let standing = edition;
         while (standing !== void 0 && standing !== game) standing = replacedBy.get(standing);
         if (standing === void 0) replacedBy.set(game, edition);
@@ -18329,6 +18371,9 @@ ${zip}`;
       const hidden = new Set((meta.accountOnly?.length ?? 0) > 0 && !await accountConfigured(this.host) ? meta.accountOnly : []);
       const sourcesAt = selection.enabled ? await sourcesBuiltAt(this.host, slug) : null;
       const bySelection = publishedSelection(selectionFingerprint(selection), hidden.size > 0, sourcesAt, await chdSetsToken(this.host, slug));
+      if (selection.enabled && await refreshCloneList(this.host, slug, this.now) === "failed") {
+        console.log(`[publish] ${slug}: the clone list could not be fetched; choosing with what is stored`);
+      }
       const byCloneList = selection.enabled ? await this.host.kv.get(cloneListKey(slug)) ?? "" : "";
       const services = await readServices(this.host);
       const byArt = decoration(services);
@@ -18718,7 +18763,11 @@ ${zip}`;
       );
       let held2 = /* @__PURE__ */ new Map();
       if (groups !== void 0) {
-        for (const at2 of kept3) if (facts[at2][2].completes !== void 0 && !groups.has(at2)) groups.set(at2, [at2]);
+        const inEditions = new Set(kept3.flatMap((at2) => facts[at2][2].completes ?? []));
+        for (const at2 of kept3) {
+          const { completes, keys } = facts[at2][2];
+          if (!groups.has(at2) && (completes !== void 0 || keys.some((key) => inEditions.has(key)))) groups.set(at2, [at2]);
+        }
       }
       if (withSources && groups !== void 0 && groups.size > 0) {
         const ranks = /* @__PURE__ */ new Map();
@@ -24670,49 +24719,6 @@ ${zip}`;
     return `maintain:v1:publish-failed:${slug}`;
   }
   var COLLECTION_REFRESH_MS = 7 * 24 * 60 * 60 * 1e3;
-  var CLONELIST_RETRY_MS = 6 * 60 * 60 * 1e3;
-  async function blobExists(host, ref2) {
-    try {
-      const bytes = await host.cache.read(ref2, { offset: 0, length: 1 });
-      return bytes.length !== 0 && bytes.byteLength !== 0;
-    } catch {
-      return false;
-    }
-  }
-  async function refreshCloneList(host, slug, commit, now) {
-    const names2 = cloneListsFor(slug);
-    if (names2.length === 0) return "none";
-    const blobs = new BlobStore(host, LIBRARY_KEY);
-    const version = cloneListVersion(slug, commit);
-    const ref2 = await Promise.resolve(host.kv.get(cloneListKey(slug)));
-    if (ref2 !== null && ref2 !== "") {
-      if (await host.kv.get(cloneListFetchedKey(slug)) === version && await blobExists(host, ref2)) return "fresh";
-    }
-    if (now() < Number(await host.kv.get(cloneListDueKey(slug)) ?? "0")) return "waiting";
-    const read2 = async (url) => {
-      const response = await host.http.fetch({ url, headers: { accept: "application/json" } });
-      if (response.status === 404) return null;
-      if (response.status !== 200) throw new Error(`${url} answered ${response.status}`);
-      return JSON.parse(response.body);
-    };
-    try {
-      const lists = [];
-      for (const name of names2) {
-        const list = parseCloneList(await read2(cloneListUrl(name, commit)));
-        const metadata = await read2(metadataUrl(name, commit));
-        lists.push(metadata === null ? list : { ...list, languages: parseLanguageMetadata(metadata) });
-      }
-      const supported2 = [];
-      for (const name of SUPPORTED_LISTS[slug] ?? []) for (const release of parseSupported(await read2(supportedUrl(name, commit)))) supported2.push(release);
-      await saveCloneList(host.kv, blobs, slug, joinCloneLists([{ ...lists[0], supported: supported2 }, ...lists.slice(1)]));
-      await Promise.resolve(host.kv.put(cloneListFetchedKey(slug), version));
-      for (const key of formerCloneListKeys(slug)) await host.kv.delete(key);
-      return "fetched";
-    } catch {
-      await host.kv.put(cloneListDueKey(slug), String(now() + CLONELIST_RETRY_MS));
-      return "failed";
-    }
-  }
   var INDEX_ESTIMATE_MS = 1e4;
   var INGEST_ESTIMATE_MS = 6e3;
   var DUMP_MEMBERS_PER_SLICE = 600;
@@ -25450,10 +25456,8 @@ ${zip}`;
         run: async () => {
           const before2 = fetchedLists.length;
           if (options.cloneLists !== false && (!wanted.selection.startsWith("off:") || !await listingLeft())) {
-            const commit = await cloneListRef(host.kv);
             for (const source of sources) {
-              if (CLONE_LISTS[source.slug] === void 0) continue;
-              const outcome = await refreshCloneList(host, source.slug, commit, now);
+              const outcome = await refreshCloneList(host, source.slug, now);
               if (outcome === "fetched") {
                 fetchedLists.push(source.slug);
                 break;

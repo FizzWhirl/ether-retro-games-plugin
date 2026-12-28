@@ -6,8 +6,9 @@ Move an entry to status.md's "Working" list once it has been seen on a device, a
 
 - **The clone lists' exceptions, complete editions and RetroAchievements' releases** (2026-12-28, ranking revision 30,
   [ADR-0012](adr/0012-one-game-one-rom.md)). Measured offline on the built catalogue: 78,838 games listed before and 78,866
-  after, 361 releases swapped for the one RetroAchievements supports; 78,688 with complete editions on. Choosing takes about
-  20% longer, and 2.5 times as long with editions on. Not yet seen: the choice of every platform made again on an install.
+  after, 361 releases swapped for the one RetroAchievements supports; 78,687 with complete editions on. Choosing takes about
+  20% longer, and 2.5 times as long with editions on. Each platform's list is fetched before its
+  first choice, so an upgrade lists no extra copies meanwhile. Not yet seen: every platform chosen again on an install.
 - **The catalogue names the clone lists' commit** (2026-12-28, [ADR-0124](adr/0124-the-catalogue-names-the-clone-lists-commit.md)).
   The step was run by hand on the published catalogue, from two earlier commits. Not yet seen: a build on GitHub naming one,
   and an install moving to it.
