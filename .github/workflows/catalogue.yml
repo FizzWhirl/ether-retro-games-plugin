@@ -30,6 +30,7 @@ on:
       - "hosted/src/library.ts"
       - "hosted/scripts/build-catalogue.ts"
       - "hosted/scripts/catalogue-*.ts"
+      - "hosted/scripts/hasheous-*.ts"
       - "hosted/scripts/software-library-scan.ts"
       - "scripts/catalogue-release.sh"
 
