@@ -34,6 +34,7 @@ describe the plugin as it is now:
 | When a source changes under the catalogue | [0116](adr/0116-a-platform-that-got-worse-is-held.md), [0117](adr/0117-automated-catalogue-builds-are-checked-looked-at-and-undone.md) |
 | When a page the plugin reads changes | [0123](adr/0123-claude-code-looks-at-drift-once.md) (Claude Code looks once, and automatic pull requests are assigned to the owner) |
 | Which version of the clone lists 1G1R reads | [0124](adr/0124-the-catalogue-names-the-clone-lists-commit.md) (a commit the weekly catalogue build tries and then names) |
+| A computer's files that are not games | [0125](adr/0125-a-computers-dump-is-judged-for-what-is-not-a-game.md) (the Commodore 64's, judged by the catalogue build) |
 | How a save, state, device or collection is stored | [0118](adr/0118-a-record-is-one-key.md) |
 | A slot keeps its earlier saves; screenshots are durable | [0113](adr/0113-a-slot-keeps-its-earlier-saves.md) |
 | State and screenshot limits follow the owner's storage; each person's RetroAchievements player | [0114](adr/0114-limits-follow-the-owners-storage.md) |

@@ -16,6 +16,7 @@ import { PINNED_PLATFORMS } from "../src/sources/pinned.ts";
 import { signaturesIn } from "../src/sources/hasheous.ts";
 import { hasheousIdDumps } from "./hasheous-ids.ts";
 import { idsByGame, type IdMember } from "./hasheous-match.ts";
+import { JUDGED_PLATFORMS, nonGames } from "./catalogue-non-games.ts";
 import { LIBRARY_KEY } from "../src/library.ts";
 import { unshadowedIgdb } from "../src/intake/items.ts";
 import { metadataFileName, metadataFileText, numericId, type GameMetadata, type OpenVgdbGame } from "../src/sources/catalogue-metadata.ts";
@@ -28,7 +29,7 @@ import { RaGameLists } from "./catalogue-retroachievements.ts";
 import { patchedKey, prebuiltRaPatchesName, raPatchRecipes, type RaPatch, type RaPatchFile } from "../src/sources/rapatches.ts";
 import { prebuiltRomhackingName, rhdnRecipes, type RhdnFile, type RhdnPatch } from "../src/sources/romhacking.ts";
 import { retroAchievementsId } from "../src/sources/platforms.ts";
-import { originalTitle } from "../src/sources/release-kinds.ts";
+import { originalTitle, type ReleaseKind } from "../src/sources/release-kinds.ts";
 import { squashedTitle } from "../src/sources/titles.ts";
 import { collectionTitle, collectionYear } from "../src/sources/item-files.ts";
 import { systemFor } from "../src/sources/artwork.ts";
@@ -67,6 +68,8 @@ export class CatalogueBuild {
   private archiveAccount = false;
   /** RetroAchievements' patches by platform, and the RAPatches commit read ({@link useRaPatches}). */
   private raPatches: { commit: string; patches: Readonly<Record<string, readonly RaPatch[]>> } | null = null;
+  /** The files of the platform being built that are not games though nothing marks them so (`catalogue-non-games.ts`). */
+  private judged: ReadonlyMap<string, ReleaseKind> = new Map();
   /** Romhacking.net's results by platform, and the archive read ({@link useRomhacking}). */
   private romhacking: { zip: string; zipSha1: string; patches: Readonly<Record<string, readonly RhdnPatch[]>> } | null = null;
 
@@ -82,6 +85,7 @@ export class CatalogueBuild {
       enRomsRequired: true,
       raPatches: (slug) => this.raPatches?.patches[slug] ?? [],
       romhacking: (slug) => this.romhacking?.patches[slug] ?? [],
+      judgedKinds: () => this.judged,
     });
     this.index = { version: PREBUILT_VERSION, ingestFormat: INGEST_FORMAT, builtAt, platforms: {} };
   }
@@ -145,6 +149,8 @@ export class CatalogueBuild {
   }
 
   private async build(slug: string): Promise<BuiltFiles> {
+    this.judged = JUDGED_PLATFORMS.has(slug) ? nonGames(this.ownMembers(slug), (titles) => this.launchBoxTitles(slug, titles)) : new Map();
+    if (this.judged.size > 0) console.log(`${slug}: ${this.judged.size} files judged not to be games`);
     const step = await this.ingest.platform(slug);
     if (step.state !== "ingested") throw new Error(`${step.state}${step.detail ? `: ${step.detail}` : ""}`);
     const meta = await this.store.platform(slug);
@@ -211,8 +217,7 @@ export class CatalogueBuild {
     this.boxArt(slug, stored, games);
     this.hasheousIds(slug, stored, games);
     const described: Record<string, number> = { Hasheous: [...games.values()].filter((game) => game.ids !== undefined).length };
-    if (this.launchbox === null && this.network[DB_URL] !== undefined) this.useLaunchBox(this.network[DB_URL].bytes);
-    const launchbox = this.launchbox?.match(slug, stored) ?? { games: new Map(), aliases: [] };
+    const launchbox = this.launchBox()?.match(slug, stored) ?? { games: new Map(), aliases: [] };
     for (const [id, record] of launchbox.games) games.set(id, { ...games.get(id), launchbox: record });
     described.LaunchBox = launchbox.games.size;
     described.OpenVGDB = await this.openVgdbFacts(stored, games);
@@ -225,6 +230,28 @@ export class CatalogueBuild {
     described.translations = borrowFromOriginals(stored, games, franchises);
     this.described[slug] = described;
     return { games, aliases: launchbox.aliases, franchises };
+  }
+
+  private launchBox(): LaunchBoxSource | null {
+    if (this.launchbox === null && this.network[DB_URL] !== undefined) this.useLaunchBox(this.network[DB_URL].bytes);
+    return this.launchbox;
+  }
+
+  /** Which of these titles LaunchBox has a game of the platform for. */
+  private launchBoxTitles(slug: string, titles: readonly string[]): Set<string> {
+    const found = this.launchBox()?.match(slug, titles.map((title, id) => ({ id, title }))).games;
+    return new Set(titles.filter((_, id) => found?.has(id)));
+  }
+
+  /** The members of the platform's own Hasheous dump; none for a platform with another source. */
+  private ownMembers(slug: string): Iterable<unknown> {
+    const dump = this.ownDump(slug);
+    return dump === undefined ? [] : hasheousMembers(dump);
+  }
+
+  private ownDump(slug: string): Uint8Array | undefined {
+    const platform = PINNED_PLATFORMS.find((candidate) => candidate.slug === slug);
+    return platform?.authority === "hasheous" && platform.format === "zip" ? this.network[platform.url!]?.bytes : undefined;
   }
 
   /** Each game's OpenVGDB year and genre, by its first part's CRC-32; how many games it described. */
@@ -352,8 +379,7 @@ export class CatalogueBuild {
   /** Each game's ids at other databases, from the members of the platform's Hasheous dump. */
   private hasheousIds(slug: string, stored: readonly StoredGame[], games: Map<number, GameMetadata>): void {
     const platform = PINNED_PLATFORMS.find((candidate) => candidate.slug === slug);
-    const own = platform?.authority === "hasheous" && platform.format === "zip" ? this.network[platform.url!]?.bytes : undefined;
-    const dumps = [own, ...hasheousIdDumps(slug).map((url) => this.network[url]?.bytes)].filter((bytes): bytes is Uint8Array => bytes !== undefined);
+    const dumps = [this.ownDump(slug), ...hasheousIdDumps(slug).map((url) => this.network[url]?.bytes)].filter((bytes): bytes is Uint8Array => bytes !== undefined);
     if (dumps.length === 0) return;
     const held = new Set(stored.flatMap((game) => game.parts.flatMap((part) => [part.sha1, ...(part.altSha1 ?? [])])).map((sha1) => sha1.toLowerCase()));
     held.delete("");

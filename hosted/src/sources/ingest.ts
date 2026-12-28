@@ -886,6 +886,11 @@ export interface IngestOptions {
    * its scan; each whose base the platform lists becomes a game of its own. Absent (an install), none.
    */
   romhacking?: (slug: string) => readonly RhdnPatch[];
+  /**
+   * The kind of release some of the platform's dumped files are, by SHA-1, where their own record does not say (ADR-0125):
+   * judged by the catalogue build, which has the whole dump. Absent (an install), each record's own word stands.
+   */
+  judgedKinds?: (slug: string) => ReadonlyMap<string, ReleaseKind>;
 }
 
 /** A DAT read beside a platform's own: a pinned further source, or En-ROMs' zipped one. */
@@ -1614,10 +1619,13 @@ export class Ingest {
     // **Only a member's name and ROM lists are decoded and parsed** (`signaturesInMember`). The
     // whole ~40 KiB member used to be decoded, parsed and walked, which measured live was half of a
     // slice, for metadata nothing here reads.
+    const judged = this.options.judgedKinds?.(platform.slug);
     for (const member of slice) {
       try {
         const bytes = fetched?.get(member.index) ?? (await archive.bytes(member));
         for (const signature of signaturesInMember(bytes)) {
+          const kind = judged?.get(signature.sha1);
+          if (kind !== undefined && (signature.kind === undefined || DEFAULT_LISTED.has(signature.kind))) signature.kind = kind;
           if (!isKept(signature.kind)) continue;
           // **Only the fields conversion reads.** A stored signature carried md5 and sha256 as
           // well, which nearly doubles every record for values nothing downstream looks at.

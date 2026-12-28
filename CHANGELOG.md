@@ -9,8 +9,14 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 ### Fixed
 
 - **The catalogue build reads the whole of Commodore 64's game list.** It stopped at 65,535 of 169,300 entries, so more than half
-  the games were missing, and which ones had cover art and details changed from build to build. The longer list is held back until it
-  has been tried on an install.
+  the games were missing, and which ones had cover art and details changed from build to build. An install lists 26,299
+  where it listed 15,377.
+
+### Changed
+
+- **Commodore 64 lists games only.** Some 3,200 disk magazines, demos, music disks and hobbyists' numbered disks were listed among its
+  games, because the list they come from says nothing of what they are. The catalogue now works it out. To see them, list
+  Demos or Pirate copies under What the catalogue lists.
 
 ## [1.0.4] - 2026-12-28
 
