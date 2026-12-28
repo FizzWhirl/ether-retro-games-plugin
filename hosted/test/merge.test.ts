@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { cartridgesOnly, foldBuilds, isTosecName, mergedHeader, mergeProviders, oneFormPerFile, releaseKey, tosecToNoIntro, withoutOthers, type ProviderRecords } from "../src/sources/merge.ts";
+import { cartridgesOnly, foldBuilds, isTosecName, mergedHeader, mergeProviders, oneFormPerFile, releaseKey, samePublisher, tosecPublisher, tosecToNoIntro, withoutOthers, type ProviderRecords } from "../src/sources/merge.ts";
 import type { DatRecord } from "../src/sources/dat.ts";
 
 const record = (gameName: string, romName: string, sha1: string, size = 1024): DatRecord => ({
@@ -66,21 +66,6 @@ describe("merging providers", () => {
     ]);
     assert.deepEqual(records.map((entry) => entry.gameName), ["Pitfall! (USA)", "River Raid"]);
     assert.equal(records[0]!.romName, "Pitfall! (USA).a26");
-    assert.equal(report.renamed, 1);
-  });
-
-  it("lets a better authority name a game that holds its dump only as a copy, whichever listed it first", () => {
-    // C64's `Back to Reality`: Hasheous lists TOSEC's `[a]` tape beside the tape, and No-Intro's
-    // `(Europe)` is that `[a]` dump.
-    const tosec = [
-      record("Back to Reality (1986)(Mastertronic)", "Back to Reality (1986)(Mastertronic).tap", sha("1")),
-      record("Back to Reality (1986)(Mastertronic)", "Back to Reality (1986)(Mastertronic)[a].tap", sha("2")),
-    ];
-    const { records, report } = mergeProviders(
-      { authority: "tosec", records: tosec },
-      [{ authority: "nointro", records: [record("Back to Reality (Europe)", "Back to Reality (Europe).tap", sha("2"))] }],
-    );
-    assert.deepEqual(records.map((entry) => [entry.gameName, entry.romName, entry.sha1, entry.altSha1]), [["Back to Reality (Europe)", "Back to Reality (Europe).tap", sha("2"), [sha("1")]]]);
     assert.equal(report.renamed, 1);
   });
 
@@ -266,5 +251,77 @@ describe("a platform whose source lists another platform's games", () => {
       [record("Speedway! (USA, Europe)", "Speedway! (USA, Europe).bin", sha("1"))],
     );
     assert.deepEqual(kept.map((entry) => entry.gameName), ["Backgammon (Europe)"]);
+  });
+});
+
+describe("a home computer's releases", () => {
+  const forms = ["d64", "t64", "prg", "crt", "tap"];
+  const merge = (primary: readonly DatRecord[], ...others: ProviderRecords[]) => mergeProviders({ authority: "tosec", records: primary }, others, { forms });
+  const file = (romName: string, digit: string, size?: number): DatRecord => record(romName.replace(/\.\w+$/, ""), romName, sha(digit), size);
+  const nointro = (...records: DatRecord[]): ProviderRecords => ({ authority: "nointro", records });
+  const shown = (records: readonly DatRecord[]) => records.map((entry) => [entry.gameName, entry.romName, ...(entry.altSha1 ?? [])]);
+
+  it("reads a TOSEC name's publisher, and none from a copyright mark or an unknown one", () => {
+    assert.deepEqual(tosecPublisher("Battle (1984)(Cascade Games)(Side A)"), { date: "1984", publisher: "Cascade Games" });
+    assert.equal(tosecPublisher("Battle (19xx)(-)"), null);
+    assert.equal(tosecPublisher("Battle (1998)(PD)"), null);
+    assert.equal(tosecPublisher("Battle (Europe)"), null);
+  });
+
+  it("takes two spellings of one company for one publisher", () => {
+    assert.equal(samePublisher("Hewson", "Hewson Consultants"), true);
+    assert.equal(samePublisher("U.S. Gold", "US Gold"), true);
+    assert.equal(samePublisher("Imagine Software", "Imagine - Konami"), true);
+    assert.equal(samePublisher("Elite", "CRL"), false);
+  });
+
+  it("lists one title by two publishers as two games, the first released under the plain name, in any order", () => {
+    const files = [file("Battle (1984)(Cascade Games).d64", "1"), file("Battle (1986)(Elwood).d64", "2"), file("Battle (1984)(Cascade).tap", "3"), file("Battle (19xx)(-).d64", "4")];
+    const expected = [["Battle", "Battle (1984)(Cascade Games).d64", sha("3"), sha("4")], ["Battle (Elwood)", "Battle (1986)(Elwood).d64"]];
+    const sorted = (list: readonly DatRecord[]) => shown(merge(list).records).map(([name, rom, ...copies]) => [name, rom, ...copies.sort()]).sort((a, b) => (a[0]! < b[0]! ? -1 : 1));
+    assert.deepEqual(sorted(files), expected);
+    assert.deepEqual(sorted([...files].reverse()), expected);
+  });
+
+  it("leaves a console's publishers joined, as they were", () => {
+    const { records } = mergeProviders({ authority: "tosec", records: [file("Battle (1984)(Cascade).d64", "1"), file("Battle (1986)(Elwood).d64", "2")] }, []);
+    assert.deepEqual(shown(records), [["Battle", "Battle (1984)(Cascade).d64", sha("2")]]);
+  });
+
+  it("takes a better authority's name and file for a game that holds that file only as a copy", () => {
+    const { records, report } = merge([file("Back (1986)(Mastertronic).tap", "1"), file("Back (1986)(Mastertronic)[a].tap", "2")], nointro(file("Back (Europe).tap", "2")));
+    assert.deepEqual(shown(records), [["Back (Europe)", "Back (Europe).tap", sha("1")]]);
+    assert.equal(report.renamed, 1);
+  });
+
+  it("takes only its name when its file is a worse form", () => {
+    const { records } = merge([file("Back (1986)(Mastertronic).d64", "1"), file("Back (1986)(Mastertronic).tap", "2")], nointro(file("Back (Europe).tap", "2")));
+    assert.deepEqual(shown(records), [["Back (Europe)", "Back (1986)(Mastertronic).d64", sha("2")]]);
+  });
+
+  it("takes neither when the name says more than a region, or another game has it", () => {
+    const tosec = [file("Back (1986)(Mastertronic).tap", "1"), file("Back (1986)(Mastertronic)[a].tap", "2")];
+    assert.equal(merge(tosec, nointro(file("Back (Europe) (Budget).tap", "2"))).records[0]!.gameName, "Back");
+    const { records } = merge(tosec, nointro(file("Back (Europe).crt", "3"), record("Back (Europe) ", "Back (Europe).tap", sha("2"))));
+    assert.deepEqual(records.map((entry) => entry.gameName).sort(), ["Back", "Back (Europe)"]);
+  });
+
+  it("gives a game of several files the region of the authority that lists one of them, and keeps its files", () => {
+    const { records } = merge(
+      [file("Soccer (1989)(Activision)(Side A).tap", "1"), file("Soccer (1989)(Activision)(Side B).tap", "2")],
+      nointro(record("Soccer (Europe)", "Soccer (Europe) (Side 2).tap", sha("2"))),
+    );
+    assert.deepEqual(shown(records), [["Soccer (Europe)", "Soccer (1989)(Activision)(Side A).tap"], ["Soccer (Europe)", "Soccer (1989)(Activision)(Side B).tap"]]);
+  });
+
+  it("never makes one side of a set a whole game", () => {
+    const { records } = merge([file("Back (1986)(Mastertronic).tap", "1"), file("Back (1986)(Mastertronic)[a].tap", "2")], nointro(record("Back (Europe)", "Back (Europe) (Side 2).tap", sha("2"))));
+    assert.deepEqual(shown(records), [["Back (Europe)", "Back (1986)(Mastertronic).tap", sha("2")]]);
+  });
+
+  it("lists a file in a form the platform names over one that is not, and keeps the other as a copy", () => {
+    const primary = { authority: "nointro" as const, records: [file("Karnov (Europe).nib", "1", 336128)] };
+    const { records } = mergeProviders(primary, [nointro(file("Karnov (Europe).tap", "2", 500000))], { forms });
+    assert.deepEqual(shown(records), [["Karnov (Europe)", "Karnov (Europe).tap", sha("1")]]);
   });
 });

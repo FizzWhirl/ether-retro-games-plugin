@@ -1023,7 +1023,7 @@ describe("a floppy game's TOSEC files kept beside another source's", () => {
   for (const [order, listed] of [["d64 first", files], ["tap first", [...files].reverse()]] as const) {
     it(`names the game by the form the platform ranks first, with the dump ${order}`, () => {
       const converted = convertDump([nointro, ...listed], { forms, played: forms });
-      const merged = mergeProviders({ authority: "nointro", records: [] }, converted.others);
+      const merged = mergeProviders({ authority: "nointro", records: [] }, converted.others, { forms });
       assert.deepEqual(merged.records.map((record) => record.romName), ["Cyborg (1986)(CRL).d64"]);
     });
   }

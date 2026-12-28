@@ -17,13 +17,15 @@
 // - **Anything else is a new game**, named in No-Intro's shape when it came from TOSEC
 //   (`tosecToNoIntro`), so 1G1R and the clients' tag filters see one convention.
 //
+// - **On a home computer a release has a publisher too, and its files a form** (ADR-0126): see `MergeOptions`.
+//
 // Multi-file games (discs, multi-disk floppies) are taken whole or not at all: a set that shares a file
 // with one already listed is the same game, and one whose release is listed is left out rather than
 // merged part by part.
 
 import type { DatRecord } from "./dat.ts";
 import { DISC_FILE, SHEET } from "./disc-files.ts";
-import { foldUnicode, parentheticals, parseQualifiers, regionsIn, sequenceNumber } from "./titles.ts";
+import { foldUnicode, groupName, parentheticals, parseQualifiers, regionsIn, sequenceNumber } from "./titles.ts";
 import { extensionSuffix } from "./names.ts";
 
 /** Who named a record, best first. */
@@ -39,6 +41,16 @@ const RANK: Record<Authority, number> = { nointro: 0, redump: 1, mame: 2, tosec:
 export interface ProviderRecords {
   authority: Authority;
   records: readonly DatRecord[];
+}
+
+/** How a merge reads its platform. */
+export interface MergeOptions {
+  /**
+   * A floppy or tape computer's extensions, best first. With them (ADR-0126) TOSEC's releases of one title
+   * by different publishers are games of their own, a game of several forms is listed as the first, and
+   * a better authority can name a game whose file it lists only as a copy.
+   */
+  forms?: readonly string[];
 }
 
 /** What a merge added, for the import's header and log. */
@@ -314,6 +326,98 @@ export function tosecToNoIntro(name: string): { name: string; media: string } {
   return { name: [parts.join(" "), ...flags].join(" ").trim(), media };
 }
 
+/** Words a publisher is written with and without: `Hewson` and `Hewson Consultants`, `Cascade Games` and `Cascade`. */
+const COMPANY_WORDS = new Set(["the", "software", "games", "game", "co", "corp", "inc", "ltd", "limited", "company"]);
+
+/** TOSEC's copyright marks, which follow the date where a name gives no publisher. */
+const TOSEC_COPYRIGHT = /^(?:CW|FW|GW|LW|PD|SW)(?:-R)?$/;
+
+/** The date and publisher a TOSEC name gives, `null` for one it does not know (`-`) or does not give. */
+export function tosecPublisher(name: string): { date: string; publisher: string } | null {
+  const found = /\(((?:19|20)[0-9x]{2}(?:-[0-9x]{2}){0,2}|-)\)\s?\(((?:[^()]|\([^()]*\))+)\)/i.exec(name);
+  const publisher = found?.[2]!.replace(/[()]/g, "").replace(/\s+/g, " ").trim() ?? "";
+  return publisher === "" || publisher === "-" || TOSEC_COPYRIGHT.test(publisher) ? null : { date: found![1]!.toLowerCase(), publisher };
+}
+
+/** The companies a publisher's name lists (`Firebird - Odin`, `DesignWare+Spinnaker`), each as its telling words. */
+function companiesOf(publisher: string): string[][] {
+  return publisher.split(/\s+-\s+|\+/).map((company) => {
+    const words = foldUnicode(company).toLowerCase().replace(/[.'!]/g, "").split(/[^\p{L}\p{N}]+/u).filter((word) => word !== "");
+    const telling = words.filter((word) => !COMPANY_WORDS.has(word));
+    return telling.length > 0 ? telling : words;
+  }).filter((words) => words.length > 0);
+}
+
+/** Whether two spellings are one publisher: a company of one begins with the whole of a company of the other. */
+export function samePublisher(left: string, right: string): boolean {
+  const theirs = companiesOf(right);
+  return companiesOf(left).some((a) => theirs.some((b) => {
+    const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+    return short.every((word, at) => word === long[at]) || a.join("") === b.join("");
+  }));
+}
+
+/**
+ * **One title by several publishers is several games** on a home computer, where TOSEC's `Battle` is seven
+ * programs that share nothing else and `tosecToNoIntro` leaves out what tells them apart. Taken as copies
+ * of one, a download of one could be any of them. Answers the name of a TOSEC record's release: the publisher
+ * with the earliest release (of two, the one with more files) keeps the plain name and each other adds its
+ * own (`Battle (Cascade Games)`), chosen from every provider's records at once, so no order of theirs
+ * changes it. A release of no known publisher keeps the plain name.
+ */
+function releaseNames(providers: readonly ProviderRecords[]): (gameName: string) => string {
+  const dates = new Map<string, Map<string, { date: string; files: number }>>();
+  for (const { records } of providers) {
+    for (const { gameName } of records) {
+      if (!isTosecName(gameName)) continue;
+      const known = tosecPublisher(gameName);
+      if (known === null) continue;
+      const { name } = tosecToNoIntro(gameName);
+      const publishers = dates.get(name) ?? new Map<string, { date: string; files: number }>();
+      if (publishers.size === 0) dates.set(name, publishers);
+      const held = publishers.get(known.publisher);
+      if (held === undefined) publishers.set(known.publisher, { date: known.date, files: 1 });
+      else {
+        held.files += 1;
+        if (known.date < held.date) held.date = known.date;
+      }
+    }
+  }
+  const named = new Map<string, Map<string, string>>();
+  for (const [name, publishers] of dates) {
+    if (publishers.size < 2) continue;
+    // Shortest first, so `Hewson` gathers `Hewson Consultants` whichever a source lists first.
+    const spellings = [...publishers.keys()].sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
+    const groups: Array<{ label: string; date: string; files: number; spellings: string[] }> = [];
+    for (const spelling of spellings) {
+      const { date, files } = publishers.get(spelling)!;
+      const group = groups.find(({ spellings: held }) => held.some((other) => samePublisher(other, spelling)));
+      if (group === undefined) groups.push({ label: spelling, date, files, spellings: [spelling] });
+      else {
+        group.spellings.push(spelling);
+        group.files += files;
+        if (date < group.date) group.date = date;
+      }
+    }
+    if (groups.length < 2) continue;
+    groups.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : b.files - a.files || (a.label < b.label ? -1 : 1)));
+    const flags = name.indexOf(" [");
+    const names = new Map<string, string>();
+    for (const { label, spellings: held } of groups.slice(1)) {
+      const tagged = flags < 0 ? `${name} (${label})` : `${name.slice(0, flags)} (${label})${name.slice(flags)}`;
+      // A publisher that reads as a part of a set (`Side B`) would join it to another game.
+      if (groupName(tagged) !== tagged) continue;
+      for (const spelling of held) names.set(spelling, tagged);
+    }
+    named.set(name, names);
+  }
+  return (gameName) => {
+    const { name } = tosecToNoIntro(gameName);
+    const names = named.get(name);
+    return names === undefined ? name : names.get(tosecPublisher(gameName)?.publisher ?? "") ?? name;
+  };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Release identity
 // ---------------------------------------------------------------------------------------------
@@ -356,6 +460,18 @@ function dumpKey(record: { sha1: string; crc32: string; size: number | null }): 
   return record.sha1 ? record.sha1.toLowerCase() : `${record.crc32.toLowerCase()}:${record.size ?? ""}`;
 }
 
+/** A file's place in the order of a platform's forms; one it does not name comes last. */
+function formRank(romName: string, forms: readonly string[]): number {
+  const at = forms.indexOf(extensionSuffix(romName).slice(1).toLowerCase());
+  return at < 0 ? forms.length : at;
+}
+
+/** Whether a file is one side, disk or tape of several, so never a whole game by itself. */
+function isPart(romName: string): boolean {
+  const name = stem(romName);
+  return sequenceNumber(name) > 0 || groupName(name) !== name.trim();
+}
+
 /** A file's name without its extension. */
 function stem(romName: string): string {
   const slash = Math.max(romName.lastIndexOf("/"), romName.lastIndexOf("\\"));
@@ -374,17 +490,22 @@ interface Listed {
  * game by file, a file listed twice (a TOSEC `[a]`) being one file with another good copy. A file keeps
  * its own name, which is what an archive's member is called.
  */
-function gamesOf(provider: ProviderRecords): DatRecord[][] {
+function gamesOf(provider: ProviderRecords, nameOf: (gameName: string) => string, forms: readonly string[]): DatRecord[][] {
   const tosec = provider.authority === "tosec";
   const games = new Map<string, DatRecord[]>();
   for (const source of provider.records) {
-    const record = tosec || isTosecName(source.gameName) ? { ...source, gameName: tosecToNoIntro(source.gameName).name } : source;
+    const record = tosec || isTosecName(source.gameName) ? { ...source, gameName: nameOf(source.gameName) } : source;
     const bucket = games.get(record.gameName);
     if (bucket === undefined) games.set(record.gameName, [record]);
     else bucket.push(record);
   }
   const out: DatRecord[][] = [];
   for (const records of games.values()) {
+    // The best form names a file of several, a disk before a tape, and of one form the first by name: never
+    // the one a source happened to list first, which moves between its builds.
+    if (forms.length > 0 && records.length > 1) {
+      records.sort((a, b) => formRank(a.romName, forms) - formRank(b.romName, forms) || (a.romName < b.romName ? -1 : a.romName > b.romName ? 1 : a.sha1 < b.sha1 ? -1 : 1));
+    }
     /**
      * **A disc's files are told apart by their extension** when the game has a sheet. A TOSEC disc's
      * sheet and image share a name (`X.ccd`, `X.img`, `X.sub`; `X.cue`, `X.bin`), and without the
@@ -435,7 +556,9 @@ function gamesOf(provider: ProviderRecords): DatRecord[][] {
  * Every provider's games as one list: the first provider's games as they are, then each further
  * provider's, best authority first, added by the rules at the top of this file.
  */
-export function mergeProviders(primary: ProviderRecords, others: readonly ProviderRecords[]): { records: DatRecord[]; report: MergeReport } {
+export function mergeProviders(primary: ProviderRecords, others: readonly ProviderRecords[], options: MergeOptions = {}): { records: DatRecord[]; report: MergeReport } {
+  const forms = (options.forms ?? []).map((form) => form.toLowerCase());
+  const nameOf = forms.length > 0 ? releaseNames([primary, ...others]) : (gameName: string): string => tosecToNoIntro(gameName).name;
   const report: MergeReport = { games: new Map(), alternates: 0, renamed: 0 };
   const listed: Listed[] = [];
   /** Every accepted digest, with the game that holds it. */
@@ -444,6 +567,9 @@ export function mergeProviders(primary: ProviderRecords, others: readonly Provid
   const byRelease = new Map<string, Listed>();
   /** Every release listed, one file or many. */
   const releases = new Set<string>();
+  /** Every listed game's name as the grouping compares it: a game given another's name would join it. */
+  const names = new Set<string>();
+  const nameKey = (gameName: string): string => groupName(gameName).toLowerCase();
 
   const add = (records: DatRecord[], authority: Authority): void => {
     const game: Listed = { records, authority };
@@ -452,16 +578,39 @@ export function mergeProviders(primary: ProviderRecords, others: readonly Provid
       byDump.set(dumpKey(record), game);
       for (const alt of record.altSha1 ?? []) byDump.set(alt.toLowerCase(), game);
     }
+    names.add(nameKey(records[0]!.gameName));
     const key = releaseKey(records[0]!.gameName);
     releases.add(key);
     if (records.length === 1 && !byRelease.has(key)) byRelease.set(key, game);
   };
 
-  for (const records of gamesOf(primary)) add(records, records[0]!.authority ?? primary.authority);
+  /**
+   * **A better authority names a game it lists another file of** (`forms`): a copy (No-Intro's dump is
+   * TOSEC's `[a]` alternate) or one side of a set. Its name brings the region TOSEC does not give. Its file
+   * stands for the game only when it is as good a form as the game's own, so a disk is not replaced by a tape; the
+   * other stays a copy. A name that says more than a region (`(Budget)`, `(Side 2)` of a one-file game) is
+   * that file's alone, and one another game has would join the two.
+   */
+  const nameByCopy = (owner: Listed, better: DatRecord, authority: Authority): void => {
+    const held = owner.records[0]!;
+    const gameName = owner.records.length > 1 ? groupName(better.gameName) : better.gameName;
+    if (better.sha1 === "" || !regionOnly(gameName) || names.has(nameKey(gameName))) return;
+    if (owner.records.length === 1 && !isPart(better.romName) && formRank(better.romName, forms) <= formRank(held.romName, forms)) {
+      owner.records[0] = withCopies({ ...better, gameName }, [held.sha1, ...(held.altSha1 ?? []), ...(better.altSha1 ?? [])]);
+    } else owner.records = owner.records.map((record) => ({ ...record, gameName }));
+    owner.authority = authority;
+    names.add(nameKey(gameName));
+    const key = releaseKey(gameName);
+    releases.add(key);
+    if (owner.records.length === 1 && !byRelease.has(key)) byRelease.set(key, owner);
+    report.renamed += 1;
+  };
+
+  for (const records of gamesOf(primary, nameOf, forms)) add(records, records[0]!.authority ?? primary.authority);
 
   const ranked = [...others].sort((a, b) => RANK[a.authority] - RANK[b.authority]);
   for (const provider of ranked) {
-    for (const records of gamesOf(provider)) {
+    for (const records of gamesOf(provider, nameOf, forms)) {
       const known = records.map((record) => byDump.get(dumpKey(record)));
       if (known.some((game) => game !== undefined)) {
         // Listed already. A better authority names a one-file game it lists the same dump of.
@@ -473,17 +622,9 @@ export function mergeProviders(primary: ProviderRecords, others: readonly Provid
             owner.records[0] = { ...held, gameName: better.gameName, romName: better.romName, ...(better.cloneOf !== undefined ? { cloneOf: better.cloneOf } : {}) };
             owner.authority = provider.authority;
             report.renamed += 1;
-          } else if (held.gameName !== better.gameName && better.sha1 !== "" && (held.altSha1 ?? []).some((alt) => alt.toLowerCase() === better.sha1.toLowerCase())) {
-            // **A better authority's dump the game holds only as a copy** (a TOSEC `[a]` alternate that
-            // is No-Intro's dump of the release): its name and file stand for the game, its region with them,
-            // and the file the game was is kept as a copy. Left as a copy, the release lost the region
-            // No-Intro names it by (C64's `Back to Reality (Europe)`), whichever dump listed it first.
-            const copies = new Set([held.sha1, ...(held.altSha1 ?? []), ...(better.altSha1 ?? [])].map((alt) => alt.toLowerCase()));
-            copies.delete(better.sha1.toLowerCase());
-            owner.records[0] = { ...better, altSha1: [...copies].sort() };
-            owner.authority = provider.authority;
-            report.renamed += 1;
-          }
+          } else if (forms.length > 0 && held.gameName !== better.gameName) nameByCopy(owner, better, provider.authority);
+        } else if (forms.length > 0 && records.length === 1 && owner !== undefined && owner.records.length > 1 && RANK[provider.authority] < RANK[owner.authority]) {
+          nameByCopy(owner, records[0]!, provider.authority);
         }
         // A file this provider lists beside a known one is another copy of it.
         for (const [at, record] of records.entries()) {
@@ -500,6 +641,12 @@ export function mergeProviders(primary: ProviderRecords, others: readonly Provid
         for (const sha1 of [record.sha1, ...(record.altSha1 ?? [])]) {
           if (sha1 && foldAlternate(release, record, sha1, byDump)) report.alternates += 1;
         }
+        // A listed file in no form the platform names (`.nib`) gives way to one that is.
+        const held = release.records[0]!;
+        if (formRank(held.romName, forms) === forms.length && formRank(record.romName, forms) < forms.length && release.records.length === 1 && !isPart(record.romName)) {
+          release.records[0] = withCopies({ ...record, gameName: held.gameName }, [held.sha1, ...(held.altSha1 ?? []), ...(record.altSha1 ?? [])]);
+          for (const sha1 of [record.sha1, ...(record.altSha1 ?? [])]) if (sha1) byDump.set(sha1.toLowerCase(), release);
+        }
         continue;
       }
       if (releases.has(key)) continue;
@@ -510,6 +657,20 @@ export function mergeProviders(primary: ProviderRecords, others: readonly Provid
   // **A game only En-ROMs lists keeps its authority** on its records, so the import can mark it as one
   // only an archive.org account downloads (ADR-0091). Every other game's records are as they came.
   return { records: listed.flatMap((game) => (game.authority === "enroms" ? game.records.map((record) => ({ ...record, authority: game.authority })) : game.records)), report };
+}
+
+/** Whether a name says nothing of its release but its regions and languages, with one region at least. */
+function regionOnly(gameName: string): boolean {
+  const [title, regions, revision] = releaseKey(gameName).split("|");
+  return regions !== "" && revision === "" && !/[()[\]]/.test(title!);
+}
+
+/** A record with these digests as its other good copies, its own aside. */
+function withCopies(record: DatRecord, sha1s: readonly string[]): DatRecord {
+  const copies = new Set(sha1s.filter((sha1) => sha1 !== "").map((sha1) => sha1.toLowerCase()));
+  copies.delete(record.sha1.toLowerCase());
+  const { altSha1: _, ...own } = record;
+  return copies.size > 0 ? { ...own, altSha1: [...copies].sort() } : own;
 }
 
 /**
