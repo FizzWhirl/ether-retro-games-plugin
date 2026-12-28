@@ -4,6 +4,12 @@
 measurements: search it for the feature or platform you are working on rather than reading it through.
 Move an entry to status.md's "Working" list once it has been seen on a device, and delete it here.*
 
+- **Listed file names are ones a device can save, and a download is found by the name Argosy cleans** (2026-12-28,
+  `fileSafe`, `sameFileName`). Found by comparing the plugin with RomM 5.5.2: of 91,337 listed games, 112 answered 404 to
+  the name Argosy 3.13.0 asks and 12 held a `%`. On the test instance all 167 games with such a name, or one shared with
+  another game, now answer 302 to Argosy's name on both routes, to Grout's, and to the name listed before; six were
+  downloaded whole at their listed size. Not yet seen: a handheld downloading one, and one downloaded under its old name
+  keeping its save.
 - **A multi-disc game of CHDs is listed to Argosy as RomM lists one, a folder of a file per disc** (2026-12-28, ADR-0062
   amended, `asDiscFolder`): listed as sibling games, all three discs of a game failed on the owner's device as they
   finished (Argosy 3.13.0). Not yet seen: such a game installed and started on a device, and a device that joined the discs

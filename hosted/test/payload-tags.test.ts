@@ -22,7 +22,19 @@ describe("a title's languages", () => {
   it("are the ones its language group names, by RomM's names", () => {
     assert.deepEqual(languagesIn("Mike Tyson Boxing (USA) (En,Fr,De,Es,It)"), ["English", "French", "German", "Spanish", "Italian"]);
     assert.deepEqual(languagesIn("Tetris (World)"), []);
-    assert.deepEqual(languagesIn("Pokemon (Brazil) (Pt-BR) (Japanese)"), ["Japanese"]);
+    assert.deepEqual(languagesIn("Pokemon (Brazil) (Pt-BR) (Japanese)"), ["Brazilian Portuguese", "Japanese"]);
     assert.deepEqual(languagesIn("Game (Europe) (En,En)"), ["English"]);
+  });
+
+  it("are read as RomM reads TOSEC's codes and a translation's tag", () => {
+    assert.deepEqual(languagesIn("Game (1988)(Publisher)(fr).dsk"), ["French"]);
+    assert.deepEqual(languagesIn("Game (1988)(Publisher)(en-fr)[a].adf"), ["English", "French"]);
+    assert.deepEqual(languagesIn("Game (1988)(Publisher)(SW-R)"), [], "a copyright status");
+    assert.deepEqual(languagesIn("Game (NL) (NO)"), [], "countries");
+    assert.deepEqual(languagesIn("Game (Japan) [T-En by Group v1.0]"), ["English"]);
+    assert.deepEqual(languagesIn("Game [T+Pt-BR1.1_Grp]"), ["Brazilian Portuguese"]);
+    assert.deepEqual(languagesIn("Game [T+Ge]"), ["German"]);
+    assert.deepEqual(languagesIn("Game (Japan)[tr fr]"), ["French"]);
+    assert.deepEqual(languagesIn("Game (Unl) [t1] (Trainer)"), []);
   });
 });
