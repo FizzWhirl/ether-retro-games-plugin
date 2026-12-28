@@ -1,7 +1,7 @@
 {
   "id": "community.fizzwhirl.retro-games",
   "name": "Retro Games",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "minEther": "0.4.2",
   "description": "A catalogue of verified retro games for your handheld, with downloads from your chosen sources. Saves sync between your devices. Works with the Argosy and Grout apps.",
   "ether": {

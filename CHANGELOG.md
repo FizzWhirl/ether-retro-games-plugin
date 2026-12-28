@@ -6,9 +6,12 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-28
+
 ### Fixed
 
 - **Connecting a device shows your own server's address.** The guided setup gave an example address that looked like a real one. It now points to the address Ether shows with the one-time code.
+- In rare cases a platform updated twice in quick succession kept using its out-of-date game list.
 
 ## [1.0.1] - 2026-12-27
 

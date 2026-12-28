@@ -1,6 +1,6 @@
 # Status
 
-*As of 2026-12-27, manifest version 1.0.1, Ether pinned to **v0.4.2** (`651eb9587`, [ADR-0122](adr/0122-adopt-ether-v0.4.2.md)). Update this
+*As of 2026-12-28, manifest version 1.0.2, Ether pinned to **v0.4.2** (`651eb9587`, [ADR-0122](adr/0122-adopt-ether-v0.4.2.md)). Update this
 page in the same commit as anything that changes it.*
 
 The plugin makes Ether look like a RomM server to two handheld clients, Grout and Argosy. It builds a
