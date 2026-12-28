@@ -86,12 +86,14 @@ To update, read the [changelog](CHANGELOG.md), take a backup in Ether, then inst
 
 ## Connect a client
 
-Turn on RomM under **Apps** in Ether first. The plugin's guided setup then shows your server's address when you press **Create one-time code**. It is the address you open Ether at, with `/romm` after it, so open Ether at its network address rather than `localhost`. For example, if Ether is at `http://192.168.1.10:32400`:
+Turn on RomM under **Apps** in Ether first. The plugin's guided setup then shows your server's address when you press **Create one-time code**. It is the address you open Ether at, with `/romm` after it, so open Ether the way the device will reach it: at its network address, not `localhost`. If the address starts with `https://`, choose **HTTPS** in Grout. For example, if Ether is at `http://192.168.1.10:32400`:
 
 | Client | What to enter |
 | --- | --- |
 | Argosy | `http://192.168.1.10:32400/romm` |
 | Grout | Protocol **HTTP**, Hostname `192.168.1.10:32400/romm`, and **Port left empty**. The port goes in Hostname because Grout adds its Port field after `/romm`, which breaks the address |
+
+For another device later, **Connect apps** shows the address too: choose the RomM app and press **Create connection**.
 
 Then sign in one of two ways:
 

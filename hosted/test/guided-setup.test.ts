@@ -351,7 +351,7 @@ describe("6. Connect a device", () => {
     assert.match(step("device").body, /press Create one-time code to see the server address/);
     assert.doesNotMatch(step("device").body, /\d+\.\d+\.\d+\.\d+|:\d{2,5}\b/);
     // Grout puts its Port field after the path (`Host.URL`), so the port has to go in Hostname.
-    assert.match(step("device").body, /in Hostname without http:\/\/ and leave Port empty/);
+    assert.match(step("device").body, /In Grout, set Protocol, put the rest in Hostname and leave Port empty/);
     // Ether cuts a step's text at 300 characters (`internal/plugins/setup.go`).
     assert.ok(step("device").body.length <= 300);
     assert.doesNotMatch(step("device").body, /open Viewers/i);
