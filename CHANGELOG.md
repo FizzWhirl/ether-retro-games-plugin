@@ -6,6 +6,8 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-28
+
 ### Added
 
 - **Prefer complete editions**, a setting beside one version per game, off by default. On, an edition that has all of a game and more, such as a Game of the Year edition, is shown instead of the original, unless you could not read it or no source has it.
