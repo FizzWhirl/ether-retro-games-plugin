@@ -4,6 +4,9 @@
 measurements: search it for the feature or platform you are working on rather than reading it through.
 Move an entry to status.md's "Working" list once it has been seen on a device, and delete it here.*
 
+- **Disc games that share a track keep their own ids** (2026-12-28, [ADR-0081](adr/0081-metadata-built-into-the-catalogue.md)):
+  seen in Argosy 2026-12-28 as Dreamcast games listed as variants of another. Not yet seen: Argosy taking them apart
+  on the sync after the rebuilt catalogue.
 - **A platform reaches a device once it is published, and Ether needs no language model** (1.0.1, 2026-12-27,
   [ADR-0073](adr/0073-a-lost-platform-is-unlisted-everywhere.md)). Seen on two installs with Ether v0.4.2 and no model. The clean
   install of 1.0.0, updated part-way through its build, went from 339,614 games on 82 platforms to 156,313 on the 76

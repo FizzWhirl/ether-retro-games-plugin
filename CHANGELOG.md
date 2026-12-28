@@ -6,6 +6,10 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Unrelated disc games no longer appear as variants of one another in Argosy.** On Dreamcast, PlayStation, Saturn, Sega CD and 3DO, games that share an identical track on their discs were given the same game's id, so they shared one tile and could show another game's achievements, rating and description. This comes with the catalogue, so it needs no plugin update.
+
 ## [1.0.2] - 2026-12-28
 
 ### Fixed

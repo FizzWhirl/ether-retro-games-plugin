@@ -15,6 +15,7 @@ import { INGEST_FORMAT, Ingest } from "../src/sources/ingest.ts";
 import { PINNED_PLATFORMS } from "../src/sources/pinned.ts";
 import { signaturesIn } from "../src/sources/hasheous.ts";
 import { hasheousIdDumps } from "./hasheous-ids.ts";
+import { idsByGame, type IdMember } from "./hasheous-match.ts";
 import { LIBRARY_KEY } from "../src/library.ts";
 import { unshadowedIgdb } from "../src/intake/items.ts";
 import { metadataFileName, metadataFileText, numericId, type GameMetadata, type OpenVgdbGame } from "../src/sources/catalogue-metadata.ts";
@@ -354,34 +355,22 @@ export class CatalogueBuild {
     const own = platform?.authority === "hasheous" && platform.format === "zip" ? this.network[platform.url!]?.bytes : undefined;
     const dumps = [own, ...hasheousIdDumps(slug).map((url) => this.network[url]?.bytes)].filter((bytes): bytes is Uint8Array => bytes !== undefined);
     if (dumps.length === 0) return;
-    const bySha1 = new Map<string, number[]>();
-    for (const game of stored) {
-      for (const part of game.parts) {
-        for (const sha1 of [part.sha1, ...(part.altSha1 ?? [])]) {
-          const key = sha1.toLowerCase();
-          const held = bySha1.get(key) ?? [];
-          if (!held.includes(game.id)) held.push(game.id);
-          bySha1.set(key, held);
-        }
-      }
-    }
+    const held = new Set(stored.flatMap((game) => game.parts.flatMap((part) => [part.sha1, ...(part.altSha1 ?? [])])).map((sha1) => sha1.toLowerCase()));
+    held.delete("");
     // **A collection's games by title and year** (`item-files.ts`, DOS), where no member holds their
     // ZIP's SHA-1: Hasheous's DOS dump holds 3 of the Total DOS Collection's (measured 2026-12-18).
     const collection = platform?.format === "files";
     const byTitle = new Map<string, Array<{ ids: Record<string, string>; years: Set<number> }>>();
+    const members: IdMember[] = [];
     for (const member of (function* () { for (const dump of dumps) yield* hasheousMembers(dump); })()) {
       const ids = matchedIds(member);
       if (Object.keys(ids).length === 0) continue;
-      const owners = new Set<number>();
-      for (const signature of signaturesIn(member)) for (const id of bySha1.get(signature.sha1) ?? []) owners.add(id);
-      for (const id of owners) {
-        const entry = games.get(id) ?? {};
-        // A game two members name keeps the first one's id at each source.
-        entry.ids = { ...ids, ...(entry.ids ?? {}) };
-        games.set(id, entry);
-      }
+      const sha1s = new Set(signaturesIn(member).map((signature) => signature.sha1.toLowerCase()).filter((sha1) => held.has(sha1)));
+      const name = (member as { Name?: unknown }).Name;
+      if (sha1s.size > 0) members.push({ name: typeof name === "string" ? name : "", ids, sha1s });
       if (collection) for (const [key, years] of memberTitles(member)) byTitle.set(key, [...(byTitle.get(key) ?? []), { ids, years }]);
     }
+    for (const [id, ids] of idsByGame(stored, members)) games.set(id, { ...games.get(id), ids });
     if (!collection) return;
     for (const game of stored) {
       if (games.get(game.id)?.ids !== undefined) continue;

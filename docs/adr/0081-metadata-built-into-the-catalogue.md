@@ -176,3 +176,11 @@ not.
   LaunchBox has none. The first local build with every IGDB field was 313 MB of metadata against
   201 MB before; IGDB's summaries alone were 71 MB, most behind LaunchBox's text. Nothing a client
   or an item shows changes; `igdb_metadata`, which neither client reads, carries less.
+
+  **Amended 2026-12-28: a game takes ids from the Hasheous members that hold its largest file**
+  (`scripts/hasheous-match.ts`), not from any that holds one of its files. Discs share whole tracks: 358
+  of the Dreamcast's 2,230 games hold the same second one, and Argosy joins games by IGDB id, so it
+  showed them as variants of one game. A member titled as the game is comes first, and one Hasheous
+  joined many titles in gives ids only to the game it names. Measured on `catalogue-45`: the most titles
+  sharing one IGDB id fell from 243 to 4 on Dreamcast, 87 to 15 on PlayStation and 81 to 5 on Saturn,
+  and on cartridges and PlayStation 2 no more than 2 games lost an id. A few wrong ids are Hasheous's own.
