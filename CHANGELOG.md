@@ -6,6 +6,8 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-28
+
 ### Changed
 
 - **Ether's History says where a game came from and how it was checked**, such as "Internet Archive · checksum verified" or "Minerva via TorBox · checksum matched". It showed a long technical sentence, or only the game's own title.
