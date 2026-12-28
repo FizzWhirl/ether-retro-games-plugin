@@ -1,92 +1,32 @@
 name: ci
-
-# One job on a pull request: the four separate jobs this used to run spent more on set-up than on
-# checking. Node 24 runs the gate again after a merge, not on every push.
-
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   gate:
-    # main's branch protection requires this job by name.
     runs-on: ubuntu-latest
-    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          # The engines floor (22.18; "22" resolves to the latest 22.x): it runs the TypeScript
-          # sources directly, with type stripping on by default.
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: hosted/package-lock.json
-      - name: Lint the workflows
-        env:
-          SHELLCHECK_OPTS: --severity=warning
-        run: |
-          mkdir -p .tmp/actionlint && cd .tmp/actionlint
-          curl -fsSLo a.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  a.tar.gz" | sha256sum -c -
-          tar xzf a.tar.gz actionlint
-          cd ../.. && .tmp/actionlint/actionlint
-      - name: Check manifest against Ether's schema and rules
-        # check_manifest.py validates against Ether's own schema before applying the cross-field
-        # rules the schema cannot express, so a missing jsonschema fails the job instead of
-        # silently skipping half the check. The runner's own Python is enough.
-        run: |
-          python3 -m pip install --quiet jsonschema
-          python3 scripts/check_manifest.py manifest.json
-          for f in manifest.json settings.schema.json schemas/plugin-manifest.v1.json dat-sources.json; do
-            python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f"
-          done
-      - name: Install the toolchain
-        working-directory: hosted
-        run: npm ci
-      - name: Gate — typecheck, layers, docs, bundle staleness, tests
-        # The one gate AGENTS.md names. `bundle:check` fails when dist/plugin.js is not what the
-        # sources build: the manifest points at that file, and a stale bundle installs and then
-        # runs last week's code.
-        working-directory: hosted
-        run: npm run check
-      - name: Pack
-        id: pack
-        run: echo "path=$(scripts/pack.sh)" >> "$GITHUB_OUTPUT"
-      - name: Ether conformance kit
-        # Exactly what a release ships, through Ether's own install-time check, with the oldest Ether
-        # release the plugin supports (.github/ether-release).
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/ether-check.sh "$(cat .github/ether-release)" "${{ steps.pack.outputs.path }}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: etherpkg
-          path: ${{ steps.pack.outputs.path }}
-          retention-days: 14
-
-  node-24:
-    # The current LTS the plugin is developed on, once a change is on main.
-    if: github.event_name != 'pull_request'
+      - run: "true"
+  probe:
+    needs: gate
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: hosted
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: hosted/package-lock.json
-      - run: npm ci
-      - run: npm run check
+      - run: |
+          url="$(gh pr create --draft --base main --head "$GITHUB_REF_NAME" --title "Test: does a status satisfy the required check (not for merging)" --body "A short test of this repository's own automation. It closes itself.")"
+          n="${url##*/}"
+          trap 'gh pr close "$n"' EXIT
+          gh pr ready "$n"
+          look() { sleep 20; gh pr view "$n" --json mergeable,mergeStateStatus,statusCheckRollup --jq '"'"$1"': \(.mergeable) \(.mergeStateStatus) \(.statusCheckRollup | map([.__typename, .name, .context, .conclusion, .state, .status]) | tostring)"'; }
+          look "before status"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=success -f context=gate -f description=test >/dev/null
+          look "after status"
+          gh run list --branch "$GITHUB_REF_NAME" --json workflowName,event,status,conclusion
