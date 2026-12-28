@@ -47,6 +47,7 @@ import { accountConfigured, accountNote, sessionForSources, signSources, signWit
 import { needsAccountReason, restrictedItems } from "../sources/restricted.ts";
 import { failedStreamUrl, forgetUnfetched, noteAbsent, noteOffered, noteUnread, passedBy, rememberRemote, streamGate, type RemoteRecord } from "../sources/remote-streams.ts";
 import { baseOf, extensionOf } from "../sources/names.ts";
+import { placeOf } from "../sources/source-label.ts";
 
 /**
  * Held back from a playback call's budget for what follows the index's answer: the member's digest
@@ -113,11 +114,19 @@ export function proofKey(part: { sha1: string; crc32: string; size: number | nul
   return part.crc32 && part.size !== null && part.size > 0 ? `crc32:${part.crc32.toLowerCase()}:${part.size}` : "";
 }
 
+/** The `from` of a kept copy downloaded from `url`. */
+export function fromUrl(url: string): Pick<VerifiedBlob, "from"> {
+  const from = placeOf(url);
+  return from === undefined ? {} : { from };
+}
+
 /** A blob we downloaded and proved, remembered by the digest that proved it. */
 export interface VerifiedBlob {
   blob: string;
   size: number;
   at: string;
+  /** Where it was downloaded from (`placeOf`), for its name in History; absent before 1.0.3. */
+  from?: string;
 }
 
 export async function rememberVerified(
@@ -139,7 +148,12 @@ export async function recallVerified(
   try {
     const parsed = JSON.parse(raw) as Partial<VerifiedBlob>;
     if (typeof parsed.blob !== "string" || typeof parsed.size !== "number") return null;
-    return { blob: parsed.blob, size: parsed.size, at: typeof parsed.at === "string" ? parsed.at : "" };
+    return {
+      blob: parsed.blob,
+      size: parsed.size,
+      at: typeof parsed.at === "string" ? parsed.at : "",
+      ...(typeof parsed.from === "string" ? { from: parsed.from } : {}),
+    };
   } catch {
     return null;
   }
@@ -324,6 +338,7 @@ async function fromVerified(host: Host, request: ResolveRequest & { listed: List
         mime: romMime(part.rom),
         size: cached.size,
         blobRef: cached.blob,
+        ...(cached.from === undefined ? {} : { from: cached.from }),
         label: part.sha1 ? `verified by sha1 ${part.sha1.slice(0, 12)}` : `verified by CRC-32 ${part.crc32} and size`,
       },
     ],
@@ -709,7 +724,7 @@ async function resolveTiers(
           label: `${verified.identifier}/${verified.name} (${isRestricted(verified) ? "signed in; " : ""}verified by downloading it)`,
         });
         if (verdict.ok) {
-          if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict.digests.blob, size: verdict.digests.size, at: now() });
+          if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict.digests.blob, size: verdict.digests.size, at: now(), ...fromUrl(verified.url) });
           return { sources: [verdict.source], reasons };
         }
         reasons.push(`${verified.identifier}/${verified.name}: ${verdict.reason}`);
@@ -841,7 +856,7 @@ async function resolveTiers(
         label: `${candidate.identifier}/${candidate.name} (verified by downloading it)`,
       });
       if (verdict.ok) {
-        if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict.digests.blob, size: verdict.digests.size, at: now() });
+        if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict.digests.blob, size: verdict.digests.size, at: now(), ...fromUrl(candidate.url) });
         return { sources: [verdict.source], reasons };
       }
       reasons.push(`${candidate.identifier}/${candidate.name}: ${verdict.reason}; offered as a stream instead`);
@@ -902,6 +917,7 @@ async function resolveTiers(
           blob: verdict.digests.blob,
           size: verdict.digests.size,
           at: now(),
+          ...fromUrl(candidate.url),
         });
       }
       return { sources: [verdict.source], reasons };
@@ -963,7 +979,7 @@ async function resolveTiers(
         label: `${label} (taken alone out of its ZIP, verified)`,
       });
       if (verdict.ok) {
-        if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: now() });
+        if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: now(), ...fromUrl(candidate.url) });
         return { sources: [verdict.source], reasons };
       }
       reasons.push(`${label}: ${verdict.reason}`);
@@ -983,6 +999,7 @@ async function resolveTiers(
           blob: verdict.blob,
           size: verdict.size,
           at: now(),
+          ...fromUrl(candidate.url),
         });
       }
       return {
@@ -1349,7 +1366,7 @@ async function lookupIndex(
   }
 
   if (proofKey(part)) {
-    await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: options.now() });
+    await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: options.now(), ...fromUrl(indexed.url) });
   }
   if (part.sha1 && !viewer) await forgetUnfetched(host.kv, part.sha1, indexed.url);
   return { kind: "verified", source: verdict.source, archive: { url: indexed.url, name: indexed.name, label } };
@@ -1415,7 +1432,7 @@ async function fromPackedMember(
       if (verdict.deferred !== true && (verdict.digests !== undefined || verdict.absent === true)) await rememberBadPackMember(host.kv, proofKey(part), label);
       continue;
     }
-    if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: options.now() });
+    if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: options.now(), from: "Internet Archive" });
     return { kind: "verified", source: verdict.source };
   }
   return null;
@@ -1586,7 +1603,7 @@ async function streamFromDigest(
       label: `${label} (verified by downloading it)`,
     });
     if (verdict.ok) {
-      await rememberVerified(host.kv, part.sha1, { blob: verdict.digests.blob, size: verdict.digests.size, at: new Date(stream.now()).toISOString() });
+      await rememberVerified(host.kv, part.sha1, { blob: verdict.digests.blob, size: verdict.digests.size, at: new Date(stream.now()).toISOString(), ...fromUrl(downloadUrl(entry.identifier, entry.name)) });
       return { kind: "verified", source: verdict.source };
     }
     // Not downloadable (a restricted item with no account) or not the file: the stream below is

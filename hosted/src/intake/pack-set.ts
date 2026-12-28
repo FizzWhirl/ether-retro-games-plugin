@@ -15,7 +15,7 @@ import { rangedMembersTogether } from "../sources/ranged-zip.ts";
 import { restrictedItems } from "../sources/restricted.ts";
 import { verifyInArchive } from "../sources/verify.ts";
 import { EARLY_PACK_MAX_BYTES, badPackMembers, packOrigin } from "./early-pack.ts";
-import { checkVerified, proofKey, rememberVerified, type Part } from "./resolve.ts";
+import { checkVerified, fromUrl, proofKey, rememberVerified, type Part } from "./resolve.ts";
 
 /** The most of a set read together, unpacked: past it a call would run long and the loop takes the rest. */
 const TOGETHER_SET_BYTES = 32 * 1024 * 1024;
@@ -67,7 +67,7 @@ export async function preparePackSet(host: Host, platformSlug: string, files: re
           console.log(`[pack-set] ${origin}: ${verdict.reason}`);
           continue;
         }
-        await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: new Date().toISOString() });
+        await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: new Date().toISOString(), ...fromUrl(url) });
         done.add(proofKey(part));
       }
     } catch (caught) {

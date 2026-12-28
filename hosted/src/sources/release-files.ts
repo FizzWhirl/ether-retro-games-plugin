@@ -35,6 +35,8 @@ interface Stored {
   few?: string[];
   /** The debrid lists the torrent as one or two archives of its own: it zipped it whole (#667). */
   zipped?: boolean;
+  /** The debrid service Ether would open it from, by the name the owner gave it (`cachedBy`). */
+  by?: string;
 }
 
 export interface ReleaseHolds {
@@ -70,7 +72,7 @@ function parse(raw: string | null | undefined): Stored | null {
   try {
     const value = JSON.parse(raw) as Partial<Stored>;
     if (typeof value.at !== "number" || typeof value.cached !== "boolean" || typeof value.names !== "string") return null;
-    return { at: value.at, cached: value.cached, names: value.names, ...(Array.isArray(value.few) ? { few: value.few } : {}), ...(value.zipped === true ? { zipped: true } : {}) };
+    return { at: value.at, cached: value.cached, names: value.names, ...(Array.isArray(value.few) ? { few: value.few } : {}), ...(value.zipped === true ? { zipped: true } : {}), ...(typeof value.by === "string" ? { by: value.by } : {}) };
   } catch {
     return null;
   }
@@ -81,9 +83,9 @@ function fromAnswer(answer: unknown, infoHash: string, now: number): Stored | nu
   const candidates = (answer as { candidates?: unknown } | null)?.candidates;
   if (!Array.isArray(candidates)) return null;
   const wanted = infoHash.trim().toUpperCase();
-  const candidate = (candidates as Array<{ infoHash?: unknown; cached?: unknown; files?: unknown }>).find(
+  const candidate = (candidates as Array<{ infoHash?: unknown; cached?: unknown; files?: unknown; cachedBy?: unknown }>).find(
     (entry) => typeof entry?.infoHash === "string" && entry.infoHash.toUpperCase() === wanted,
-  ) ?? (candidates.length === 1 ? (candidates[0] as { cached?: unknown; files?: unknown }) : undefined);
+  ) ?? (candidates.length === 1 ? (candidates[0] as { cached?: unknown; files?: unknown; cachedBy?: unknown }) : undefined);
   if (candidate === undefined || (candidate.files !== undefined && !Array.isArray(candidate.files))) return null;
   // `cached` and `files` are omitted when empty (`omitempty` in Ether's `core`): a bare candidate is
   // a torrent the debrid does not hold, with no files listed.
@@ -99,7 +101,8 @@ function fromAnswer(answer: unknown, infoHash: string, now: number): Stored | nu
   // since the answer is kept six hours).
   if (paths.length > 0 && paths.length <= 3) console.log(`[debrid] ${wanted.slice(0, 12)} lists only ${JSON.stringify(paths).slice(0, 300)}`);
   const zipped = paths.length > 0 && paths.length <= 2 && paths.every((path) => /\.zip$/i.test(path));
-  return { at: now, cached: candidate.cached === true, names: [...codes].sort().join(""), ...(paths.length <= FEW_FILES ? { few: paths.map(nameOf) } : {}), ...(zipped ? { zipped } : {}) };
+  const by = Array.isArray(candidate.cachedBy) ? (candidate.cachedBy[0] as { name?: unknown } | undefined)?.name : undefined;
+  return { at: now, cached: candidate.cached === true, names: [...codes].sort().join(""), ...(paths.length <= FEW_FILES ? { few: paths.map(nameOf) } : {}), ...(zipped ? { zipped } : {}), ...(typeof by === "string" && by !== "" ? { by } : {}) };
 }
 
 function holds(stored: Stored, file: string): ReleaseHolds {
@@ -150,6 +153,19 @@ export async function releaseListsNames(
   }
   const codes = new Set(stored.names.match(/.{8}/g) ?? []);
   return new Set(names.filter((name) => codes.has(nameCode(name))));
+}
+
+/** The debrid service a torrent opens from, as last read; null when unknown. Asks the debrid nothing. */
+export async function debridOf(host: Host, infoHash: string | undefined): Promise<string | null> {
+  if (infoHash === undefined) return null;
+  const key = releaseFilesKey(infoHash);
+  const held = memo.get(key);
+  if (held !== undefined) return held.by ?? null;
+  try {
+    return parse(await host.kv.get(key))?.by ?? null;
+  } catch {
+    return null;
+  }
 }
 
 async function releaseRecord(

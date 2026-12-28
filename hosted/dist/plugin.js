@@ -23952,7 +23952,7 @@ ${zip}`;
     try {
       const value = JSON.parse(raw);
       if (typeof value.at !== "number" || typeof value.cached !== "boolean" || typeof value.names !== "string") return null;
-      return { at: value.at, cached: value.cached, names: value.names, ...Array.isArray(value.few) ? { few: value.few } : {}, ...value.zipped === true ? { zipped: true } : {} };
+      return { at: value.at, cached: value.cached, names: value.names, ...Array.isArray(value.few) ? { few: value.few } : {}, ...value.zipped === true ? { zipped: true } : {}, ...typeof value.by === "string" ? { by: value.by } : {} };
     } catch {
       return null;
     }
@@ -23973,7 +23973,8 @@ ${zip}`;
     const paths = (candidate.files ?? []).map((file) => String(file?.path ?? file?.name ?? ""));
     if (paths.length > 0 && paths.length <= 3) console.log(`[debrid] ${wanted.slice(0, 12)} lists only ${JSON.stringify(paths).slice(0, 300)}`);
     const zipped2 = paths.length > 0 && paths.length <= 2 && paths.every((path) => /\.zip$/i.test(path));
-    return { at: now, cached: candidate.cached === true, names: [...codes].sort().join(""), ...paths.length <= FEW_FILES ? { few: paths.map(nameOf) } : {}, ...zipped2 ? { zipped: zipped2 } : {} };
+    const by = Array.isArray(candidate.cachedBy) ? candidate.cachedBy[0]?.name : void 0;
+    return { at: now, cached: candidate.cached === true, names: [...codes].sort().join(""), ...paths.length <= FEW_FILES ? { few: paths.map(nameOf) } : {}, ...zipped2 ? { zipped: zipped2 } : {}, ...typeof by === "string" && by !== "" ? { by } : {} };
   }
   function holds(stored, file) {
     const code = nameCode(file);
@@ -24001,6 +24002,17 @@ ${zip}`;
     }
     const codes = new Set(stored.names.match(/.{8}/g) ?? []);
     return new Set(names2.filter((name) => codes.has(nameCode(name))));
+  }
+  async function debridOf(host, infoHash) {
+    if (infoHash === void 0) return null;
+    const key = releaseFilesKey(infoHash);
+    const held2 = memo3.get(key);
+    if (held2 !== void 0) return held2.by ?? null;
+    try {
+      return parse3(await host.kv.get(key))?.by ?? null;
+    } catch {
+      return null;
+    }
   }
   async function releaseRecord(host, release, now) {
     const key = releaseFilesKey(release.infoHash);
@@ -26931,6 +26943,48 @@ ${zip}`;
     };
   }
 
+  // src/sources/source-label.ts
+  var HOSTS = [
+    ["archive.org", "Internet Archive"],
+    ["playstation.net", "PlayStation Network"],
+    ["tic80.com", "TIC-80"]
+  ];
+  var INTERNET_ARCHIVE = HOSTS[0][1];
+  function placeOf2(url) {
+    const host = /^https?:\/\/(?:[^/@]*@)?([^/:?#]+)/i.exec(url)?.[1]?.toLowerCase();
+    if (host === void 0) return void 0;
+    return HOSTS.find(([suffix]) => host === suffix || host.endsWith(`.${suffix}`))?.[1] ?? host;
+  }
+  function sourceLabel(source, debrid) {
+    if (source.origin === "structure") return source.label;
+    const extra = source.origin === "extra" ? /^update/i.test(source.label ?? "") ? "Update" : "DLC" : void 0;
+    const disc2 = /^(?:archive|chd|chd-set):(\d+)$/.exec(source.id)?.[1];
+    return [extra, whereFrom(source, debrid), disc2 === void 0 ? void 0 : `disc ${disc2}`, extra === void 0 ? howChecked(source) : void 0].filter((part) => part !== void 0).join(" \xB7 ");
+  }
+  function whereFrom(source, debrid) {
+    if (source.release !== void 0) {
+      const indexer = source.release.candidate?.indexer;
+      if (source.origin === "usenet") return indexer === void 0 ? "Usenet" : `${indexer} (Usenet)`;
+      return `${source.origin === "torrent" ? indexer ?? "Torrent" : "Minerva"} via ${debrid ?? "debrid"}`;
+    }
+    const url = source.url ?? source.container?.volumes[0]?.url;
+    if (url !== void 0) return placeOf2(url) ?? "Unknown source";
+    return source.from ?? (source.origin === "verified" ? "Saved copy" : INTERNET_ARCHIVE);
+  }
+  function howChecked(source) {
+    if (source.origin === "listed" || source.origin === "whole" || source.origin === "trusted") return "matched by name";
+    if (source.origin === "verified" && source.url === void 0) return "checksum verified";
+    if ((source.sha1s?.length ?? 0) > 0 || (source.crc32s?.length ?? 0) > 0) return "checksum matched";
+    return source.origin === "verified" ? "checksum verified" : "matched by name";
+  }
+  async function wireSource(host, source) {
+    const { origin: _origin, from: _from, ...wire } = source;
+    const label = sourceLabel(source, await debridOf(host, source.release?.infoHash));
+    if (label === void 0) return wire;
+    if (wire.release === void 0 || wire.release.candidate !== void 0) return { ...wire, label };
+    return { ...wire, label, release: { ...wire.release, candidate: { title: label } } };
+  }
+
   // src/intake/resolve.ts
   var INDEX_RESERVE_MS = 250;
   var VIEWER_INDEX_READ_MS = 2e3;
@@ -26944,6 +26998,10 @@ ${zip}`;
     if (part.sha1) return part.sha1;
     return part.crc32 && part.size !== null && part.size > 0 ? `crc32:${part.crc32.toLowerCase()}:${part.size}` : "";
   }
+  function fromUrl(url) {
+    const from = placeOf2(url);
+    return from === void 0 ? {} : { from };
+  }
   async function rememberVerified(kv, sha1, blob) {
     await kv.put(verifiedKey(sha1), JSON.stringify(blob));
     noteKept(blob.blob);
@@ -26954,7 +27012,12 @@ ${zip}`;
     try {
       const parsed2 = JSON.parse(raw);
       if (typeof parsed2.blob !== "string" || typeof parsed2.size !== "number") return null;
-      return { blob: parsed2.blob, size: parsed2.size, at: typeof parsed2.at === "string" ? parsed2.at : "" };
+      return {
+        blob: parsed2.blob,
+        size: parsed2.size,
+        at: typeof parsed2.at === "string" ? parsed2.at : "",
+        ...typeof parsed2.from === "string" ? { from: parsed2.from } : {}
+      };
     } catch {
       return null;
     }
@@ -27035,6 +27098,7 @@ ${zip}`;
           mime: romMime(part.rom),
           size: cached.size,
           blobRef: cached.blob,
+          ...cached.from === void 0 ? {} : { from: cached.from },
           label: part.sha1 ? `verified by sha1 ${part.sha1.slice(0, 12)}` : `verified by CRC-32 ${part.crc32} and size`
         }
       ],
@@ -27217,7 +27281,7 @@ ${zip}`;
             label: `${verified2.identifier}/${verified2.name} (${isRestricted(verified2) ? "signed in; " : ""}verified by downloading it)`
           });
           if (verdict.ok) {
-            if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict.digests.blob, size: verdict.digests.size, at: now() });
+            if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict.digests.blob, size: verdict.digests.size, at: now(), ...fromUrl(verified2.url) });
             return { sources: [verdict.source], reasons };
           }
           reasons.push(`${verified2.identifier}/${verified2.name}: ${verdict.reason}`);
@@ -27315,7 +27379,7 @@ ${zip}`;
           label: `${candidate.identifier}/${candidate.name} (verified by downloading it)`
         });
         if (verdict2.ok) {
-          if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict2.digests.blob, size: verdict2.digests.size, at: now() });
+          if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict2.digests.blob, size: verdict2.digests.size, at: now(), ...fromUrl(candidate.url) });
           return { sources: [verdict2.source], reasons };
         }
         reasons.push(`${candidate.identifier}/${candidate.name}: ${verdict2.reason}; offered as a stream instead`);
@@ -27368,7 +27432,8 @@ ${zip}`;
           await rememberVerified(host.kv, proofKey(part), {
             blob: verdict.digests.blob,
             size: verdict.digests.size,
-            at: now()
+            at: now(),
+            ...fromUrl(candidate.url)
           });
         }
         return { sources: [verdict.source], reasons };
@@ -27412,7 +27477,7 @@ ${zip}`;
           label: `${label} (taken alone out of its ZIP, verified)`
         });
         if (verdict2.ok) {
-          if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict2.blob, size: verdict2.size, at: now() });
+          if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict2.blob, size: verdict2.size, at: now(), ...fromUrl(candidate.url) });
           return { sources: [verdict2.source], reasons };
         }
         reasons.push(`${label}: ${verdict2.reason}`);
@@ -27431,7 +27496,8 @@ ${zip}`;
           await rememberVerified(host.kv, proofKey(part), {
             blob: verdict.blob,
             size: verdict.size,
-            at: now()
+            at: now(),
+            ...fromUrl(candidate.url)
           });
         }
         return {
@@ -27616,7 +27682,7 @@ ${zip}`;
       return { kind: "none", reason: `${label}: ${verdict.reason}` };
     }
     if (proofKey(part)) {
-      await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: options.now() });
+      await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: options.now(), ...fromUrl(indexed.url) });
     }
     if (part.sha1 && !viewer) await forgetUnfetched(host.kv, part.sha1, indexed.url);
     return { kind: "verified", source: verdict.source, archive: { url: indexed.url, name: indexed.name, label } };
@@ -27659,7 +27725,7 @@ ${zip}`;
         if (verdict.deferred !== true && (verdict.digests !== void 0 || verdict.absent === true)) await rememberBadPackMember(host.kv, proofKey(part), label);
         continue;
       }
-      if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: options.now() });
+      if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: options.now(), from: "Internet Archive" });
       return { kind: "verified", source: verdict.source };
     }
     return null;
@@ -27747,7 +27813,7 @@ ${zip}`;
         label: `${label} (verified by downloading it)`
       });
       if (verdict.ok) {
-        await rememberVerified(host.kv, part.sha1, { blob: verdict.digests.blob, size: verdict.digests.size, at: new Date(stream.now()).toISOString() });
+        await rememberVerified(host.kv, part.sha1, { blob: verdict.digests.blob, size: verdict.digests.size, at: new Date(stream.now()).toISOString(), ...fromUrl(downloadUrl(entry2.identifier, entry2.name)) });
         return { kind: "verified", source: verdict.source };
       }
       if (verdict.digests !== void 0) return null;
@@ -28560,7 +28626,7 @@ ${zip}`;
     const at = (/* @__PURE__ */ new Date()).toISOString();
     for (const name of disc2.absent) {
       const extracted = await blobs.extract(archive.blob, byName.get(name.toLowerCase()));
-      await rememberVerified(ctx.host.kv, extracted.sha1, { blob: extracted.ref, size: extracted.size, at });
+      await rememberVerified(ctx.host.kv, extracted.sha1, { blob: extracted.ref, size: extracted.size, at, ...fromUrl(candidate.url) });
       parts.push({ rom: name, size: extracted.size, sha1: extracted.sha1.toLowerCase(), crc32: extracted.crc32.toLowerCase() });
       await ctx.keepAlive?.();
     }
@@ -28833,7 +28899,7 @@ ${zip}`;
       await blobs.discard([ref2], "a patched file that is not the catalogue's");
       return { note: `${part.rom}: patched, but its CRC-32 is ${got.crc32} and its SHA-1 ${got.sha1}, not the scan's`, found: false };
     }
-    await rememberVerified(host.kv, proofKey(part), { blob: ref2, size: target.length, at: (/* @__PURE__ */ new Date()).toISOString() });
+    await rememberVerified(host.kv, proofKey(part), { blob: ref2, size: target.length, at: (/* @__PURE__ */ new Date()).toISOString(), from: "Patched copy" });
     return { note: `${part.rom}: patched from ${recipe.base.rom} with Romhacking.net's ${recipe.member}, checksums matched, in ${Date.now() - started} ms`, found: true };
   }
   async function make(host, part, commit, recipe, prepareBase) {
@@ -28859,7 +28925,7 @@ ${zip}`;
       await blobs.discard([ref2], "a patched file that is not the catalogue's");
       return { note: `${part.rom}: patched, but its CRC-32 is ${got.crc32}, not ${part.crc32}`, found: false };
     }
-    await rememberVerified(host.kv, proofKey(part), { blob: ref2, size: target.length, at: (/* @__PURE__ */ new Date()).toISOString() });
+    await rememberVerified(host.kv, proofKey(part), { blob: ref2, size: target.length, at: (/* @__PURE__ */ new Date()).toISOString(), from: "Patched copy" });
     return { note: `${part.rom}: patched from ${recipe.base.rom} with RetroAchievements' ${recipe.member}, CRC-32 matched, in ${Date.now() - started} ms`, found: true };
   }
   async function readWhole(host, ref2, size) {
@@ -29351,7 +29417,7 @@ ${zip}`;
             console.log(`[pack-set] ${origin}: ${verdict.reason}`);
             continue;
           }
-          await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: (/* @__PURE__ */ new Date()).toISOString() });
+          await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: (/* @__PURE__ */ new Date()).toISOString(), ...fromUrl(url) });
           done.add(proofKey(part));
         }
       } catch (caught) {
@@ -29439,7 +29505,7 @@ ${zip}`;
         { name: hint.name, label: hint.label, member: part.rom, siblings }
       );
       if (verdict.ok) {
-        if (proofKey(part)) await rememberVerified(ctx.host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: (/* @__PURE__ */ new Date()).toISOString() });
+        if (proofKey(part)) await rememberVerified(ctx.host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: (/* @__PURE__ */ new Date()).toISOString(), ...fromUrl(hint.url) });
         return { note: `${part.rom}: verified`, found: true, archive: hint };
       }
     }
@@ -29740,25 +29806,25 @@ ${zip}`;
     if (scope.kind !== "game") {
       const answer2 = await scopedAnswer(ctx.host, scope, body, hints, budget.deadlineAt);
       await noteSources(ctx, body, answer2);
-      return wireReply(answer2);
+      return await wireReply(ctx.host, answer2);
     }
-    if (!hints) return wireReply({ sources: [], reasons: ["the item carries no file hints"] });
+    if (!hints) return await wireReply(ctx.host, { sources: [], reasons: ["the item carries no file hints"] });
     if (hints.chdSet !== void 0) {
       const answer2 = await chdSetAnswer(ctx.host, { ...hints.chdSet, title: requestTitle(body) || hints.chdSet.zipName });
       await noteSources(ctx, body, answer2);
-      return wireReply(answer2);
+      return await wireReply(ctx.host, answer2);
     }
     const answer = await play(ctx.host, { hints, title: requestTitle(body) }, budget.deadlineAt);
     await noteSources(ctx, body, answer);
-    return playReply(answer);
+    return await playReply(ctx.host, answer);
   }
   async function noteSources(ctx, body, answer) {
     const sources = answer.sources;
     await noteResolved(ctx.host.kv, itemIdOf(body), Array.isArray(sources) ? sources.length : 0).catch(() => void 0);
   }
-  function playReply(answer) {
-    if (answer.kind === "settled") return wireReply({ sources: answer.sources, reasons: answer.reasons });
-    return wireReply({
+  async function playReply(host, answer) {
+    if (answer.kind === "settled") return await wireReply(host, { sources: answer.sources, reasons: answer.reasons });
+    return await wireReply(host, {
       // An empty list when nothing is ready: `sources` is part of the reply shape, and `pending: true`
       // is what Ether acts on. Beside `pending`, only torrents (Ether v0.3.23, ether#853).
       sources: answer.sources,
@@ -29771,14 +29837,12 @@ ${zip}`;
       reasons: answer.reasons
     });
   }
-  function wireReply(reply) {
+  async function wireReply(host, reply) {
     const sources = reply.sources;
     if (!Array.isArray(sources)) return pageResponse(reply);
-    return pageResponse({ ...reply, allowStereo: true, sources: sources.map((source) => wireSource(source)) });
-  }
-  function wireSource(source) {
-    const { origin: _origin, ...wire } = source;
-    return wire;
+    const wired = [];
+    for (const source of sources) wired.push(await wireSource(host, source));
+    return pageResponse({ ...reply, allowStereo: true, sources: wired });
   }
   async function scopedAnswer(host, scope, body, hints, deadlineAt) {
     switch (scope.kind) {

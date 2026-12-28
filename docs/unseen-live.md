@@ -4,6 +4,8 @@
 measurements: search it for the feature or platform you are working on rather than reading it through.
 Move an entry to status.md's "Working" list once it has been seen on a device, and delete it here.*
 
+- **History names a source by where it came from and how it was checked** (2026-12-28, `sources/source-label.ts`). Not yet
+  seen: an indexer's torrent or NZB, and an update.
 - **The first disc of a game published as its CHDs downloads in Argosy** (2026-12-28, `content` in `romm/routes.ts`): it
   answered 404 from 1.0.0 on, seen on the owner's device; reproduced and fixed on the test instance. Not yet seen: a handheld
   downloading one.
