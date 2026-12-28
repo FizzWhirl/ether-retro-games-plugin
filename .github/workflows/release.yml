@@ -6,6 +6,8 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # release-pr.yml starts it on the tag it makes, which starts nothing by itself.
+  workflow_dispatch:
 
 permissions:
   contents: read

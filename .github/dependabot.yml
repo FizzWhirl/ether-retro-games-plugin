@@ -4,7 +4,9 @@ updates:
     directory: /hosted
     schedule:
       interval: weekly
-    assignees: [FizzWhirl]
+    # A bad version of a package is usually found within days; auto-merge.yml merges what is left (ADR-0127).
+    cooldown:
+      default-days: 7
     groups:
       toolchain:
         patterns: ["*"]
@@ -14,7 +16,8 @@ updates:
       - /
       - /.github/actions/*
     schedule:
-      interval: weekly
+      # The owner merges these, since no workflow's token may change a workflow.
+      interval: monthly
     assignees: [FizzWhirl]
     groups:
       actions:

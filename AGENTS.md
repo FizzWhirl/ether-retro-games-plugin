@@ -68,8 +68,9 @@ issue it waits on. The contract is long; search it for the host call you need.
 
 `.github/ether-release` is the oldest Ether release the plugin supports; CI runs its `ether plugin
 check`. A new finished Ether release opens an issue and a draft pull request on `ether/<tag>`, where
-Claude Code works through the checklist ([ADR-0086](docs/adr/0086-releases-adopted-by-pull-request.md));
-review it like any other change.
+Claude Code works through the checklist ([ADR-0086](docs/adr/0086-releases-adopted-by-pull-request.md)).
+Automatic pull requests are reviewed and merged by `auto-merge.yml`, and releases asked for by
+`release-pr.yml` ([ADR-0127](docs/adr/0127-automatic-pull-requests-merge-themselves.md)).
 
 ## Agent skills
 

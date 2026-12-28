@@ -3,7 +3,7 @@ name: catalogue-review
 # After a catalogue build that moved some platform's counts or names more than a week's corrections do
 # (`hosted/scripts/catalogue-review.ts`), Claude Code finds out why (ADR-0117). A fault in this plugin's
 # import becomes a pull request with the fix; anything else is said on the held-platforms issue, or on
-# one of its own when nothing is held. It merges nothing, and accepts no drop.
+# one of its own when nothing is held. Held counts it finds right are accepted within limits (ADR-0127).
 #
 # Two jobs, because game names come from other projects: the one that reads them holds a token that can
 # only read, and hands over a patch and a report. The other never runs the patch, only commits it.
@@ -54,6 +54,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 50 # what was merged since the last build
       - if: steps.which.outputs.look == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -76,6 +77,8 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # This job's own token, which can only read, in place of the Claude app's.
           github_token: ${{ github.token }}
+          # auto-merge.yml starts the build after a merge.
+          allowed_bots: "github-actions[bot]"
           claude_args: >-
             --max-turns 150
             --allowedTools "Read,Edit,Write,Glob,Grep,Bash(cd:*),Bash(npm:*),Bash(node:*),Bash(npx:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(grep:*),Bash(sed:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(ls:*),Bash(mkdir:*),Bash(diff:*),Bash(jq:*)"
@@ -100,8 +103,8 @@ jobs:
               files as games, or depended on the order a source lists things in. Fix the rule in
               hosted/src/, for the kind of name rather than the one game, with a test in hosted/test/
               that fails without the fix.
-            - **The source corrected itself**: duplicates joined, wrong names put right. Change
-              nothing; give the `accept_drop` value that lets it go (`slug:field`).
+            - **The source corrected itself**, or a change merged here meant it (`git log`, the pull request's measured
+              counts): duplicates joined, wrong names put right. Change nothing, and answer `accept:`.
             - **The source is damaged**: change nothing; the platform stays held and is compared again
               at the next build. Say what is wrong there, for a person to report.
 
@@ -111,8 +114,9 @@ jobs:
             (the bundle is committed). Leave the changes uncommitted: the next job opens the pull request.
 
             Write your report to .tmp/report.md. Its first line is exactly one of `fix: <a pull request
-            title under 70 characters>`, `look: <what a person must decide>` or `fine: <why nothing needs
-            doing>`. Then, for each platform, what moved, why, three or so example names, what you
+            title under 70 characters>`, `accept: <slug:field, slug:field>` (the held counts that are right, each checked
+            against the files themselves, when every held platform is), `look: <what a person must decide>` or
+            `fine: <why nothing needs doing>`. Then, for each platform, what moved, why, three or so example names, what you
             checked, and what is left for a person. Plain words, no preamble.
       - name: Hand over the patch and the report
         if: steps.which.outputs.look == 'true'
@@ -145,9 +149,14 @@ jobs:
       RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: catalogue-fix
           path: .tmp/fix
       - name: Open the pull request, or say what was found
+        env:
+          AUTO_MERGE: ${{ vars.AUTO_MERGE }}
         run: scripts/propose-fix.sh catalogue .tmp/fix "$RUN"

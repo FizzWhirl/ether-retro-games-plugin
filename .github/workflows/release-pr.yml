@@ -1,0 +1,67 @@
+name: release-pr
+
+# Ask the owner for one release at a time (ADR-0127): a pull request, "Release <version>", with everything merged
+# since the last one. Merging it tags the version and publishes it; closing it waits a week. One is
+# opened at most once a week, or at once when a merge was marked `release-soon`.
+
+on:
+  schedule:
+    - cron: "41 8 * * *" # daily, 08:41 UTC; most days nothing is due
+  workflow_dispatch:
+    inputs:
+      now:
+        description: Ask even if the last release is under a week old
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: [manifest.json]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-pr-${{ github.event_name == 'push' }}
+  cancel-in-progress: false
+
+jobs:
+  ask:
+    if: github.event_name != 'push' && (vars.AUTO_MERGE == 'on' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the release branch
+      pull-requests: write
+      issues: read
+      actions: write # start its checks
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - run: node hosted/scripts/release-pr.ts ${{ inputs.now && '--now' || '' }}
+
+  tag:
+    # A version reaches main only through the owner: `auto-merge.ts` never merges a change to it.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # the tag
+      actions: write # start the release, which a tag made with this token does not
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          version="$(jq -r .version manifest.json)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a version: $version"; exit 1; }
+          if gh release view "v$version" >/dev/null 2>&1; then echo "v$version is out already"; exit 0; fi
+          if ! grep -qF "## [$version]" CHANGELOG.md; then echo "no notes for $version yet, so it is not released"; exit 0; fi
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" >/dev/null 2>&1 ||
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$version" -f "sha=$GITHUB_SHA" >/dev/null
+          gh workflow run release.yml --ref "v$version"

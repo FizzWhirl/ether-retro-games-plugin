@@ -1,6 +1,6 @@
 # ADR-0117: Automated catalogue builds are checked, looked at by Claude Code, and can be undone
 
-- **Status:** Accepted
+- **Status:** Accepted, but a review can accept held counts within limits ([ADR-0127](0127-automatic-pull-requests-merge-themselves.md))
 - **Date:** 2026-12-24
 - **Related:** [ADR-0076](0076-the-catalogue-built-once-and-downloaded.md),
   [ADR-0086](0086-releases-adopted-by-pull-request.md), [ADR-0116](0116-a-platform-that-got-worse-is-held.md),

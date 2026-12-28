@@ -1,6 +1,6 @@
 # ADR-0123: Claude Code looks at upstream drift once, and automatic pull requests are assigned
 
-- **Status:** Accepted
+- **Status:** Accepted, but decision 3 is replaced: the owner is assigned only what needs them ([ADR-0127](0127-automatic-pull-requests-merge-themselves.md))
 - **Date:** 2026-12-28
 - **Related:** [ADR-0086](0086-releases-adopted-by-pull-request.md),
   [ADR-0117](0117-automated-catalogue-builds-are-checked-looked-at-and-undone.md),
