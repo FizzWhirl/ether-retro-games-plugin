@@ -72,7 +72,9 @@ translation, by name tag and, in a Hasheous dump, by the flags and categories it
 files and programs are never listed. The owner chooses in Settings ("What the catalogue lists") which of
 the rest are; by default fixes and translations are, the others are not. Every kind is imported, each
 game marked with its kind, and the choice acts when the catalogue is published, so a change republishes
-and imports nothing (ADR-0076). Which providers are combined
+and imports nothing (ADR-0076). A TOSEC record with no category is taken for a game, except on the
+Commodore 64, where the catalogue build judges it by the rest of the dump
+([ADR-0125](adr/0125-a-computers-dump-is-judged-for-what-is-not-a-game.md)). Which providers are combined
 per platform, and why, is the [DAT sources study](audits/2026-12-09-dat-sources.md).
 
 **Disc platforms come from Hasheous, not MAME** ([ADR-0018](adr/0018-disc-platforms-from-redump-records.md)).

@@ -20694,10 +20694,13 @@ ${zip}`;
       }
       const readMs = Date.now() - readStartedAt;
       const parseStartedAt = Date.now();
+      const judged = this.options.judgedKinds?.(platform2.slug);
       for (const member of slice) {
         try {
           const bytes = fetched?.get(member.index) ?? await archive.bytes(member);
           for (const signature of signaturesInMember(bytes)) {
+            const kind = judged?.get(signature.sha1);
+            if (kind !== void 0 && (signature.kind === void 0 || DEFAULT_LISTED.has(signature.kind))) signature.kind = kind;
             if (!isKept(signature.kind)) continue;
             signature.md5 = "";
             signature.sha256 = "";
