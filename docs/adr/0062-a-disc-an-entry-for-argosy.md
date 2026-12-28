@@ -57,3 +57,21 @@ the one ZIP.
 - A multi-disc game with a disc outside the trusted sets still fails in Argosy's built-in emulator.
 - Telling the clients apart by `User-Agent` is a guess about OkHttp: another Android client on
   OkHttp gets the sibling model too.
+
+## Amendment, 2026-12-28: discs that are CHDs are the files of one game
+
+On the owner's device (Argosy 3.13.0) every disc of a three-disc game listed as sibling CHDs failed as it finished
+downloading, and Play then said all three were missing. Argosy saves a bare disc in the platform's folder, then makes the
+game's folder there, named after the game's own entry, whose `fs_name` is disc 1's file name, and moves the disc in
+(`DownloadManager.kt`, `organizeDiscFile`; `GameFolders.kt`). A file already has that name, so the folder is never made. A ZIP
+escapes it, being moved aside before it is unpacked (`ZipExtractor.kt`, `extractFolderRom`).
+
+RomM's own multi-disc game is a folder holding a file per disc, the first row of the table above. It was turned down because
+Argosy does not unpack those files, which a CHD does not need. So **a game whose every disc is a CHD is listed that way**
+(`asDiscFolder`): `fs_name` the game's title, `has_multiple_files` true, a file per disc of category `game`. Argosy registers the
+discs (`promoteFolderDiscsToDiscModel`), downloads each into the game's folder by `/api/roms/{fileId}/files/content/<name>`, and
+writes the playlist. As with any RomM game of several files, it shows its file picker first, every disc chosen.
+
+- A disc's file id is the id its entry had, so disc 1's is the game's. A later disc's id is still answered as an entry, for a
+  device that joined them as siblings. Such a device takes the new shape at a sync once the game is not downloaded.
+- Discs that are ZIPs stay sibling entries.

@@ -32082,6 +32082,39 @@ ${zip}`;
     const state2 = await wholeState(host, { platformSlug, setName: disc2.title, title: disc2.title, roms: disc2.roms });
     return state2.kind === "held" ? state2.copy.size : state2.kind === "candidate" ? state2.candidate.size : null;
   }
+  function asDiscGame(payload, game, discs) {
+    return discs.every((entry2) => entry2.chd === true) ? asDiscFolder(payload, game, discs) : asDisc(payload, game, discs, 1);
+  }
+  function asDiscFolder(payload, game, discs) {
+    const filePath = `roms/${game.platformSlug}/${game.fsName}`;
+    const size = discs.reduce((sum, entry2) => sum + entry2.size, 0);
+    return {
+      ...payload,
+      fs_name: game.fsName,
+      fs_name_no_ext: game.fsName,
+      fs_name_no_tags: withoutTags(game.fsName, false),
+      fs_extension: "",
+      fs_size_bytes: size,
+      size,
+      multi: true,
+      has_multiple_files: true,
+      has_simple_single_file: false,
+      has_nested_single_file: false,
+      files: discs.map((entry2) => ({
+        id: discRomId(game.id, entry2.disc),
+        rom_id: game.id,
+        file_name: discFileName(entry2),
+        file_path: filePath,
+        full_path: `${filePath}/${discFileName(entry2)}`,
+        file_size_bytes: entry2.size,
+        category: "game",
+        crc_hash: null,
+        md5_hash: null,
+        sha1_hash: null,
+        missing_from_fs: false
+      }))
+    };
+  }
   function asDisc(payload, game, discs, disc2) {
     const entry2 = discs.find((candidate) => candidate.disc === disc2) ?? discs[0];
     const id = discRomId(game.id, entry2.disc);
@@ -32407,7 +32440,7 @@ ${zip}`;
         ...sizes.has(game.id) ? { wholeSize: sizes.get(game.id) } : {}
       });
       const discs = discEntries && game.parts.length > 1 ? await discPlan(ctx.host, game).catch(() => null) : null;
-      items.push(discs === null ? payload : asDisc(payload, game, discs, 1));
+      items.push(discs === null ? payload : asDiscGame(payload, game, discs));
     }
     return json(200, {
       items,
@@ -32447,7 +32480,7 @@ ${zip}`;
       fullTitle: wantsFullTitles(ctx.headers),
       ...await listedShape(ctx, game)
     });
-    const answered = discs === null ? payload : asDisc(payload, game, discs, Math.max(disc2, 1));
+    const answered = discs === null ? payload : disc2 > 0 ? asDisc(payload, game, discs, disc2) : asDiscGame(payload, game, discs);
     return json(200, {
       ...answered,
       ...channelFields(answered.files),
@@ -32490,7 +32523,7 @@ ${zip}`;
       ...await listedShape(ctx, game)
     });
     const discs = wantsDiscEntries(ctx.headers) && game.parts.length > 1 ? await discPlan(ctx.host, game).catch(() => null) : null;
-    return discs === null ? payload : asDisc(payload, game, discs, 1);
+    return discs === null ? payload : asDiscGame(payload, game, discs);
   }
   async function byHash(ctx) {
     const sha1 = ctx.query.get("sha1_hash") ?? void 0;
@@ -32546,7 +32579,11 @@ ${zip}`;
       if (index !== 0) continue;
       const { served } = await servedOf(ctx, game);
       const names2 = downloadNames(game, served);
-      if (!(game.parts.length > 1 ? names2[0] === filename : names2.includes(filename))) continue;
+      if (!(game.parts.length > 1 ? names2[0] === filename : names2.includes(filename))) {
+        const first = game.parts.length > 1 ? await content(ctx, game.id, filename) : null;
+        if (first === null || first.status === 404) continue;
+        return first;
+      }
       return await serveContent(ctx, game, filename, served);
     }
     return error(404, `no file with id ${fileId} named ${filename}`);

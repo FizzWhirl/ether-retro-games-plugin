@@ -14,6 +14,7 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ### Fixed
 
+- **A multi-disc game sent as one CHD a disc failed in Argosy as each disc finished downloading**, and Play then said every disc was missing. Its discs are now listed the way RomM lists them, as the files of one game. If it failed for you, delete the game in Argosy, sync the platform and download it again.
 - **A torrent your debrid service has not confirmed is described as "not known to be cached"**, no longer as one it does not hold. Real-Debrid, AllDebrid and Debrid-Link cannot always say. What plays, and in what order, is the same.
 
 ## [1.0.3] - 2026-12-28
