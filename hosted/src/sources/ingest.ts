@@ -38,7 +38,7 @@ import type { Host, KvService } from "../host.ts";
 import { adoptPrebuilt } from "./prebuilt.ts";
 import { packRecords } from "../packed.ts";
 import { PINNED_PLATFORMS, type PinnedSource } from "./pinned.ts";
-import { cartridgesOnly, foldBuilds, mergedHeader, mergeProviders, oneFormPerFile, withoutOthers, type MergeReport, type ProviderRecords } from "./merge.ts";
+import { cartridgesOnly, foldBuilds, mergedHeader, mergeProviders, oneFormPerFile, withoutOthers, type MergeOptions, type MergeReport, type ProviderRecords } from "./merge.ts";
 import { utf8Decode } from "./bytes.ts";
 import { CATALOGUE_URL, PS3_ADD_ONS, PS3_CATALOGUE, PSN_PLATFORM, parseCatalogue, psnGames } from "./psn.ts";
 import { appendAll } from "../guest-limits.ts";
@@ -514,6 +514,12 @@ export function convertKinds(signatures: readonly RomSignature[], options: Conve
   return { records, header, others };
 }
 
+/** A floppy or tape computer's extensions, best first; none for any other platform. */
+function floppyForms(slug: string): readonly string[] {
+  const platform = resolvePlatform(slug);
+  return platform?.media === "floppy" ? platform.extensions : [];
+}
+
 /** One file of a merged group, as a record names it and as the game grouped from it names its part. */
 function recordKey(rom: string, sha1: string, crc32: string): string {
   return `${rom}|${sha1}|${crc32}`;
@@ -529,6 +535,7 @@ export function byKind(
   authority: ProviderRecords["authority"],
   records: readonly DatRecord[],
   providers: readonly ProviderRecords[],
+  options: MergeOptions = {},
 ): { games: StoredGame[]; records: DatRecord[]; report: MergeReport; firstGroup: number; accountOnly: Set<StoredGame> } {
   const report: MergeReport = { games: new Map(), alternates: 0, renamed: 0, folded: 0 };
   const games: StoredGame[] = [];
@@ -540,7 +547,7 @@ export function byKind(
     const own = ofGroup(records, group);
     const theirs = providers.map((provider) => ({ authority: provider.authority, records: ofGroup(provider.records, group) })).filter((provider) => provider.records.length > 0);
     if (own.length > 0 || theirs.length > 0) {
-      const merged = theirs.length > 0 ? mergeProviders({ authority, records: own }, theirs) : { records: own, report: { games: new Map(), alternates: 0, renamed: 0 } as MergeReport };
+      const merged = theirs.length > 0 ? mergeProviders({ authority, records: own }, theirs, options) : { records: own, report: { games: new Map(), alternates: 0, renamed: 0 } as MergeReport };
       const folded = foldBuilds(merged.records);
       for (const [from, count] of merged.report.games) report.games.set(from, (report.games.get(from) ?? 0) + count);
       report.alternates += merged.report.alternates;
@@ -1217,7 +1224,7 @@ export class Ingest {
       // its kind for the publish to filter by the owner's choice. A kind is merged, folded and grouped
       // apart from the others, so a hack or a bad dump never names, joins or replaces a plain game:
       // the games of any choice of kinds are the games an import of only those kinds would make.
-      const { games, records: kept, report, firstGroup, accountOnly } = byKind(platform.names ?? "nointro", records, providers);
+      const { games, records: kept, report, firstGroup, accountOnly } = byKind(platform.names ?? "nointro", records, providers, { forms: floppyForms(platform.slug) });
       records.length = 0;
       appendAll(records, kept);
       const header = mergedHeader(parsed.name, report);
@@ -1838,7 +1845,7 @@ export class Ingest {
       disc: isDiscPlatform(platform.slug),
       notPlayStation: !PLAYSTATION_PLATFORMS.has(platform.slug),
       played: resolvePlatform(platform.slug)?.extensions ?? [],
-      ...(resolvePlatform(platform.slug)?.media === "floppy" ? { forms: resolvePlatform(platform.slug)?.extensions ?? [] } : {}),
+      forms: floppyForms(platform.slug),
       ...(ONE_FILE_PER_GAME.has(platform.slug)
         ? { extensions: ONE_FILE_PER_GAME.get(platform.slug) ?? resolvePlatform(platform.slug)?.extensions ?? [], oneFilePerGame: true, source: "NoIntros" }
         : pinnedSignature(platform.slug) !== ""

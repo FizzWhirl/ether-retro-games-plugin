@@ -85,6 +85,12 @@ describe("the ids a build publishes as former", () => {
     assert.deepEqual(formerIds([], lost, [games[0]!], only(2)), [], "its file is gone");
   });
 
+  it("goes with the file itself when its accepted copies are now other games", () => {
+    const lost = [game(1, [{ ...part("own", 600), altSha1: ["another"] }])];
+    const games = [game(2, [part("another", 600)]), game(3, [part("own", 600)])];
+    assert.deepEqual(formerIds([], lost, games, only(2, 3)), [[1, 3]]);
+  });
+
   it("prefers the game sharing the most files, then the same platform", () => {
     const lost = [game(1, [part("a", 9), part("b", 3)], "gb")];
     assert.deepEqual(formerIds([], lost, [game(2, [part("a", 9)], "gb"), game(3, [part("a", 9), part("b", 3)], "gbc")], only(2, 3)), [[1, 3]]);

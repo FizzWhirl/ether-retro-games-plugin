@@ -9,8 +9,13 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 ### Fixed
 
 - **The catalogue build reads the whole of Commodore 64's game list.** It stopped at 65,535 of 169,300 entries, so more than half
-  the games were missing, and which ones had cover art and details changed from build to build. An install lists 26,299
-  where it listed 15,377.
+  the games were missing, and which ones had cover art and details changed from build to build. An install lists about 29,000
+  where it listed 15,377, or 21,000 with one version per game on.
+- **Different games with one title are listed apart on home computers.** The Commodore 64 has seven unrelated games called `Battle`. They were
+  listed as one, and a download could give you any of them. The first released keeps the plain title and the others add their publisher.
+- **A computer game's disk is listed ahead of its tape, every time.** Which one you got depended on the order the source listed
+  them in, so it could change from one catalogue to the next.
+- **More computer games keep their region.** No-Intro's name now stands wherever No-Intro lists any file of the game.
 
 ### Changed
 

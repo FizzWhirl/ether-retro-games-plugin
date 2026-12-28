@@ -70,6 +70,9 @@ Move an entry to status.md's "Working" list once it has been seen on a device, a
   switches stay in Settings: Ether's `visibleWhen` compares a whole value and cannot ask what a list holds. The Essential
   picker leaves out the same platforms. "Main platforms" is now every console that sold more than about five million, 23 of
   them, and arcade; it was 16. Not yet seen: the added Essential shelves in Argosy.
+- **A home computer's releases told apart by publisher** (2026-12-29, [ADR-0126](adr/0126-a-computers-releases-are-told-apart-by-publisher.md)).
+  Compared on the captured sources of 66 platforms: twelve home computers change, no other platform does. Not yet seen: the new lists on an
+  install, and saves following the games whose file changed.
 - **Commodore 64's dump read whole, and judged** (2026-12-29, [ADR-0125](adr/0125-a-computers-dump-is-judged-for-what-is-not-a-game.md)).
   Hasheous's dump has 169,300 members and the build read 65,535; the other 82 dumps have 43,015 at most, so no other platform
   changes. Built on a Mac in 262 s: 228,913 games (was 91,742), 26,299 listed (was 15,377), 21,189 with one version per game on

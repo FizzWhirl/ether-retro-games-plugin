@@ -16745,6 +16745,85 @@ ${zip}`;
     if (status !== "") parts.push(`(${status})`);
     return { name: [parts.join(" "), ...flags].join(" ").trim(), media };
   }
+  var COMPANY_WORDS = /* @__PURE__ */ new Set(["the", "software", "games", "game", "co", "corp", "inc", "ltd", "limited", "company"]);
+  var TOSEC_COPYRIGHT = /^(?:CW|FW|GW|LW|PD|SW)(?:-R)?$/;
+  function tosecPublisher(name) {
+    const found = /\(((?:19|20)[0-9x]{2}(?:-[0-9x]{2}){0,2}|-)\)\s?\(((?:[^()]|\([^()]*\))+)\)/i.exec(name);
+    const publisher = found?.[2].replace(/[()]/g, "").replace(/\s+/g, " ").trim() ?? "";
+    return publisher === "" || /^(?:-|unknown)$/i.test(publisher) || TOSEC_COPYRIGHT.test(publisher) ? null : { date: found[1] === "-" ? "unknown" : found[1].toLowerCase(), publisher };
+  }
+  function companiesOf(publisher) {
+    return publisher.split(/\s+-\s+|\+/).map((company) => {
+      const words = foldUnicode(company).toLowerCase().replace(/[.'!]/g, "").split(/[^\p{L}\p{N}]+/u).filter((word) => word !== "");
+      const telling = words.filter((word) => !COMPANY_WORDS.has(word));
+      return telling.length > 0 ? telling : words;
+    }).filter((words) => words.length > 0);
+  }
+  function samePublisher2(left, right) {
+    const theirs = companiesOf(right);
+    return companiesOf(left).some((a) => theirs.some((b) => {
+      const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+      return short.every((word, at) => word === long[at]) || a.join("") === b.join("");
+    }));
+  }
+  function releaseNames(providers) {
+    const keys = /* @__PURE__ */ new Map();
+    const keyOf4 = (gameName) => {
+      const held2 = keys.get(gameName);
+      if (held2 !== void 0) return held2;
+      const key = releaseKey(gameName);
+      keys.set(gameName, key);
+      return key;
+    };
+    const dates = /* @__PURE__ */ new Map();
+    for (const { records } of providers) {
+      for (const { gameName } of records) {
+        if (!isTosecName(gameName)) continue;
+        const known = tosecPublisher(gameName);
+        if (known === null) continue;
+        const release = keyOf4(gameName);
+        const publishers = dates.get(release) ?? /* @__PURE__ */ new Map();
+        if (publishers.size === 0) dates.set(release, publishers);
+        const held2 = publishers.get(known.publisher);
+        if (held2 === void 0) publishers.set(known.publisher, { date: known.date, files: 1 });
+        else {
+          held2.files += 1;
+          if (known.date < held2.date) held2.date = known.date;
+        }
+      }
+    }
+    const named2 = /* @__PURE__ */ new Map();
+    for (const [release, publishers] of dates) {
+      if (publishers.size < 2) continue;
+      const spellings = [...publishers.keys()].sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
+      const groups = [];
+      for (const spelling of spellings) {
+        const { date, files } = publishers.get(spelling);
+        const group = groups.find(({ spellings: held2 }) => held2.some((other) => samePublisher2(other, spelling)));
+        if (group === void 0) groups.push({ label: spelling, date, files, spellings: [spelling] });
+        else {
+          group.spellings.push(spelling);
+          group.files += files;
+          if (date < group.date) group.date = date;
+        }
+      }
+      if (groups.length < 2) continue;
+      groups.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : b.files - a.files || (a.label < b.label ? -1 : 1));
+      const labels = /* @__PURE__ */ new Map();
+      for (const { label, spellings: held2 } of groups.slice(1)) {
+        if (groupName(`x (${label})`) !== `x (${label})`) continue;
+        for (const spelling of held2) labels.set(spelling, label);
+      }
+      named2.set(release, labels);
+    }
+    return (gameName) => {
+      const { name } = tosecToNoIntro(gameName);
+      const label = named2.get(keyOf4(gameName))?.get(tosecPublisher(gameName)?.publisher ?? "");
+      if (label === void 0) return name;
+      const flags = name.indexOf(" [");
+      return flags < 0 ? `${name} (${label})` : `${name.slice(0, flags)} (${label})${name.slice(flags)}`;
+    };
+  }
   var HASH_TAIL = /\s*\[[0-9a-f]{8,40}\]\s*$/i;
   function releaseKey(name) {
     let text4 = foldUnicode(name).replace(HASH_TAIL, "");
@@ -16767,23 +16846,36 @@ ${zip}`;
   function dumpKey(record) {
     return record.sha1 ? record.sha1.toLowerCase() : `${record.crc32.toLowerCase()}:${record.size ?? ""}`;
   }
+  function formRank(romName, forms) {
+    const at = forms.indexOf(extensionSuffix(romName).slice(1).toLowerCase());
+    return at < 0 ? forms.length : at;
+  }
+  function isPart(romName) {
+    const name = stem(romName);
+    return sequenceNumber(name) > 0 || groupName(name) !== name.trim();
+  }
   function stem(romName) {
     const slash = Math.max(romName.lastIndexOf("/"), romName.lastIndexOf("\\"));
     const base2 = romName.slice(slash + 1);
     const dot = base2.lastIndexOf(".");
     return dot > 0 ? base2.slice(0, dot) : base2;
   }
-  function gamesOf(provider) {
+  function gamesOf(provider, nameOf3, forms) {
     const tosec2 = provider.authority === "tosec";
     const games = /* @__PURE__ */ new Map();
     for (const source of provider.records) {
-      const record = tosec2 || isTosecName(source.gameName) ? { ...source, gameName: tosecToNoIntro(source.gameName).name } : source;
+      const record = tosec2 || isTosecName(source.gameName) ? { ...source, gameName: nameOf3(source.gameName) } : source;
       const bucket = games.get(record.gameName);
       if (bucket === void 0) games.set(record.gameName, [record]);
       else bucket.push(record);
     }
     const out = [];
     for (const records of games.values()) {
+      const alternate = (record) => /\[a[0-9]*(?:\s[^\]]*)?\]/.test(record.romName);
+      const ordered = forms.length > 0 && !records.some((record) => SHEET.test(record.romName)) && records.some((record) => formRank(record.romName, forms) < forms.length);
+      if (ordered) {
+        records.sort((a, b) => formRank(a.romName, forms) - formRank(b.romName, forms) || Number(alternate(a)) - Number(alternate(b)) || (a.romName < b.romName ? -1 : a.romName > b.romName ? 1 : a.sha1 < b.sha1 ? -1 : 1));
+      }
       const disc2 = records.some((record) => SHEET.test(record.romName));
       const fileKey = (record) => {
         const name = stem(record.romName);
@@ -16791,7 +16883,6 @@ ${zip}`;
         const file = tosecToNoIntro(name);
         return `${file.name} ${file.media}${disc2 ? extensionSuffix(record.romName) : ""}`.toLowerCase();
       };
-      const alternate = (record) => /\[a[0-9]*(?:\s[^\]]*)?\]/.test(record.romName);
       const byFile = /* @__PURE__ */ new Map();
       for (const record of records) {
         const key = fileKey(record);
@@ -16800,7 +16891,7 @@ ${zip}`;
           byFile.set(key, record);
           continue;
         }
-        const [kept3, other] = alternate(held2) && !alternate(record) ? [record, held2] : [held2, record];
+        const [kept3, other] = !ordered && alternate(held2) && !alternate(record) ? [record, held2] : [held2, record];
         const alt = /* @__PURE__ */ new Set([...kept3.altSha1 ?? [], ...other.altSha1 ?? []]);
         if (other.sha1 && other.sha1.toLowerCase() !== kept3.sha1.toLowerCase()) alt.add(other.sha1.toLowerCase());
         alt.delete(kept3.sha1.toLowerCase());
@@ -16815,12 +16906,16 @@ ${zip}`;
     }
     return out;
   }
-  function mergeProviders(primary, others) {
+  function mergeProviders(primary, others, options = {}) {
+    const forms = (options.forms ?? []).map((form) => form.toLowerCase());
+    const nameOf3 = forms.length > 0 ? releaseNames([primary, ...others]) : (gameName) => tosecToNoIntro(gameName).name;
     const report = { games: /* @__PURE__ */ new Map(), alternates: 0, renamed: 0 };
     const listed = [];
     const byDump = /* @__PURE__ */ new Map();
     const byRelease = /* @__PURE__ */ new Map();
     const releases = /* @__PURE__ */ new Set();
+    const names2 = /* @__PURE__ */ new Set();
+    const nameKey3 = (gameName) => groupName(gameName).toLowerCase();
     const add = (records, authority) => {
       const game = { records, authority };
       listed.push(game);
@@ -16828,25 +16923,66 @@ ${zip}`;
         byDump.set(dumpKey(record), game);
         for (const alt of record.altSha1 ?? []) byDump.set(alt.toLowerCase(), game);
       }
+      names2.add(nameKey3(records[0].gameName));
       const key = releaseKey(records[0].gameName);
       releases.add(key);
       if (records.length === 1 && !byRelease.has(key)) byRelease.set(key, game);
     };
-    for (const records of gamesOf(primary)) add(records, records[0].authority ?? primary.authority);
+    const nameByCopy = (owner, better2, authority) => {
+      const held2 = owner.records[0];
+      const gameName = owner.records.length > 1 ? groupName(better2.gameName) : better2.gameName;
+      if (better2.sha1 === "" || !regionOnly(gameName) || names2.has(nameKey3(gameName))) return;
+      if (owner.records.length === 1 && !isPart(better2.romName) && formRank(better2.romName, forms) <= formRank(held2.romName, forms)) {
+        owner.records[0] = withCopies({ ...better2, gameName }, [held2.sha1, ...held2.altSha1 ?? [], ...better2.altSha1 ?? []]);
+      } else owner.records = owner.records.map((record) => ({ ...record, gameName }));
+      owner.authority = authority;
+      names2.add(nameKey3(gameName));
+      const key = releaseKey(gameName);
+      releases.add(key);
+      if (owner.records.length === 1 && !byRelease.has(key)) byRelease.set(key, owner);
+      report.renamed += 1;
+    };
+    const setNames = [];
+    const joinByCopy = (record) => {
+      const owners = (record.altSha1 ?? []).map((sha1) => byDump.get(sha1.toLowerCase())).filter((game) => game !== void 0 && game.records.length === 1 && regionOnly(game.records[0].gameName));
+      const owner = owners.sort((a, b) => a.records[0].gameName < b.records[0].gameName ? -1 : 1)[0];
+      if (owner === void 0 || isPart(record.romName)) return false;
+      const held2 = owner.records[0];
+      const own = [record.sha1, ...record.altSha1 ?? []].map((sha1) => sha1.toLowerCase()).filter((sha1) => sha1 !== "" && (byDump.get(sha1) ?? owner) === owner);
+      const best3 = formRank(record.romName, forms) < formRank(held2.romName, forms) ? { ...record, gameName: held2.gameName } : held2;
+      owner.records[0] = withCopies(best3, [held2.sha1, ...held2.altSha1 ?? [], ...own]);
+      for (const sha1 of own) byDump.set(sha1, owner);
+      return true;
+    };
+    for (const records of gamesOf(primary, nameOf3, forms)) add(records, records[0].authority ?? primary.authority);
     const ranked = [...others].sort((a, b) => RANK[a.authority] - RANK[b.authority]);
     for (const provider of ranked) {
-      for (const records of gamesOf(provider)) {
-        const known = records.map((record) => byDump.get(dumpKey(record)));
+      for (let records of gamesOf(provider, nameOf3, forms)) {
+        let known = records.map((record) => byDump.get(dumpKey(record)));
+        if (forms.length > 0 && known.some((game) => game !== void 0)) {
+          const rest = records.filter((_, at) => known[at] === void 0);
+          if (rest.length > 1 && rest.every((record) => isPart(record.romName)) && records.every((record, at) => known[at] === void 0 || !isPart(record.romName))) {
+            records = rest;
+            known = rest.map(() => void 0);
+          }
+        }
         if (known.some((game) => game !== void 0)) {
           const owner = known[0];
           if (records.length === 1 && owner !== void 0 && owner.records.length === 1 && RANK[provider.authority] < RANK[owner.authority]) {
             const held2 = owner.records[0];
             const better2 = records[0];
-            if (dumpKey(held2) === dumpKey(better2) && held2.gameName !== better2.gameName) {
+            const free = forms.length === 0 || nameKey3(held2.gameName) === nameKey3(better2.gameName) || !names2.has(nameKey3(better2.gameName));
+            if (dumpKey(held2) === dumpKey(better2) && held2.gameName !== better2.gameName && free) {
               owner.records[0] = { ...held2, gameName: better2.gameName, romName: better2.romName, ...better2.cloneOf !== void 0 ? { cloneOf: better2.cloneOf } : {} };
               owner.authority = provider.authority;
+              names2.add(nameKey3(better2.gameName));
               report.renamed += 1;
-            }
+            } else if (forms.length > 0 && held2.gameName !== better2.gameName) nameByCopy(owner, better2, provider.authority);
+          } else if (forms.length > 0 && records.length === 1 && owner !== void 0 && owner.records.length > 1 && RANK[provider.authority] < RANK[owner.authority]) {
+            const better2 = records[0];
+            setNames.push(() => {
+              if (RANK[provider.authority] < RANK[owner.authority]) nameByCopy(owner, better2, provider.authority);
+            });
           }
           for (const [at, record] of records.entries()) {
             const game = known[at];
@@ -16855,21 +16991,47 @@ ${zip}`;
           }
           continue;
         }
+        if (forms.length > 0 && records.length === 1 && joinByCopy(records[0])) {
+          report.alternates += 1;
+          continue;
+        }
         const key = releaseKey(records[0].gameName);
         const release = byRelease.get(key);
         if (records.length === 1 && release !== void 0) {
           const record = records[0];
+          if (forms.length > 0 && publishersDiffer(release.records[0].romName, record.romName)) continue;
           for (const sha1 of [record.sha1, ...record.altSha1 ?? []]) {
             if (sha1 && foldAlternate(release, record, sha1, byDump)) report.alternates += 1;
+          }
+          const held2 = release.records[0];
+          if (formRank(held2.romName, forms) === forms.length && formRank(record.romName, forms) < forms.length && release.records.length === 1 && !isPart(record.romName)) {
+            release.records[0] = withCopies({ ...record, gameName: held2.gameName }, [held2.sha1, ...held2.altSha1 ?? [], ...record.altSha1 ?? []]);
+            for (const sha1 of [record.sha1, ...record.altSha1 ?? []]) if (sha1) byDump.set(sha1.toLowerCase(), release);
           }
           continue;
         }
         if (releases.has(key)) continue;
+        if (forms.length > 0) records = records.map((record) => record.altSha1?.some((sha1) => byDump.has(sha1.toLowerCase())) ? withCopies(record, record.altSha1.filter((sha1) => !byDump.has(sha1.toLowerCase()))) : record);
         add(records, provider.authority);
         report.games.set(provider.authority, (report.games.get(provider.authority) ?? 0) + 1);
       }
     }
+    for (const name of setNames) name();
     return { records: listed.flatMap((game) => game.authority === "enroms" ? game.records.map((record) => ({ ...record, authority: game.authority })) : game.records), report };
+  }
+  function publishersDiffer(left, right) {
+    const [a, b] = [tosecPublisher(left), tosecPublisher(right)];
+    return a !== null && b !== null && !samePublisher2(a.publisher, b.publisher);
+  }
+  function regionOnly(gameName) {
+    const [title, regions, revision] = releaseKey(gameName).split("|");
+    return regions !== "" && revision === "" && !/[()[\]]/.test(title);
+  }
+  function withCopies(record, sha1s) {
+    const copies = new Set(sha1s.filter((sha1) => sha1 !== "").map((sha1) => sha1.toLowerCase()));
+    copies.delete(record.sha1.toLowerCase());
+    const { altSha1: _, ...own } = record;
+    return copies.size > 0 ? { ...own, altSha1: [...copies].sort() } : own;
   }
   function foldAlternate(game, record, sha1, byDump) {
     if (game.records.length !== 1) return false;
@@ -19951,10 +20113,14 @@ ${zip}`;
     if (header === null) throw failure ?? new HasheousError("the dump has no readable ROM records");
     return { records, header, others };
   }
+  function floppyForms(slug) {
+    const platform2 = resolvePlatform(slug);
+    return platform2?.media === "floppy" ? platform2.extensions : [];
+  }
   function recordKey(rom2, sha1, crc323) {
     return `${rom2}|${sha1}|${crc323}`;
   }
-  function byKind(authority, records, providers) {
+  function byKind(authority, records, providers, options = {}) {
     const report = { games: /* @__PURE__ */ new Map(), alternates: 0, renamed: 0, folded: 0 };
     const games = [];
     const accountOnly = /* @__PURE__ */ new Set();
@@ -19965,7 +20131,7 @@ ${zip}`;
       const own = ofGroup(records, group);
       const theirs = providers.map((provider) => ({ authority: provider.authority, records: ofGroup(provider.records, group) })).filter((provider) => provider.records.length > 0);
       if (own.length > 0 || theirs.length > 0) {
-        const merged2 = theirs.length > 0 ? mergeProviders({ authority, records: own }, theirs) : { records: own, report: { games: /* @__PURE__ */ new Map(), alternates: 0, renamed: 0 } };
+        const merged2 = theirs.length > 0 ? mergeProviders({ authority, records: own }, theirs, options) : { records: own, report: { games: /* @__PURE__ */ new Map(), alternates: 0, renamed: 0 } };
         const folded = foldBuilds(merged2.records);
         for (const [from, count6] of merged2.report.games) report.games.set(from, (report.games.get(from) ?? 0) + count6);
         report.alternates += merged2.report.alternates;
@@ -20397,7 +20563,7 @@ ${zip}`;
           if (patched.length > 0) providers.push({ authority: "romhacking", records: patched });
           console.log(`[ingest] ${platform2.slug}: ${grouped(patched.length)} of ${grouped(results.length)} Romhacking.net patched games have their base here`);
         }
-        const { games, records: kept3, report, firstGroup, accountOnly } = byKind(platform2.names ?? "nointro", records, providers);
+        const { games, records: kept3, report, firstGroup, accountOnly } = byKind(platform2.names ?? "nointro", records, providers, { forms: floppyForms(platform2.slug) });
         records.length = 0;
         appendAll(records, kept3);
         const header = mergedHeader(parsed2.name, report);
@@ -20812,7 +20978,7 @@ ${zip}`;
         disc: isDiscPlatform(platform2.slug),
         notPlayStation: !PLAYSTATION_PLATFORMS.has(platform2.slug),
         played: resolvePlatform(platform2.slug)?.extensions ?? [],
-        ...resolvePlatform(platform2.slug)?.media === "floppy" ? { forms: resolvePlatform(platform2.slug)?.extensions ?? [] } : {},
+        forms: floppyForms(platform2.slug),
         ...ONE_FILE_PER_GAME.has(platform2.slug) ? { extensions: ONE_FILE_PER_GAME.get(platform2.slug) ?? resolvePlatform(platform2.slug)?.extensions ?? [], oneFilePerGame: true, source: "NoIntros" } : pinnedSignature(platform2.slug) !== "" ? { source: pinnedSignature(platform2.slug) } : {}
       });
       appendAll(records, converted);
@@ -27159,7 +27325,7 @@ ${zip}`;
       return path;
     }
   }
-  function releaseNames(source) {
+  function releaseNames2(source) {
     const release = source.release;
     if (source.pattern !== "release" || release === void 0 || (release.fileIndex ?? 0) < 0) {
       return { title: source.label, files: [source.container?.member ?? (source.url !== void 0 ? urlPath(source.url) : void 0)] };
@@ -27174,7 +27340,7 @@ ${zip}`;
     };
   }
   function refusedAsExecutable(source) {
-    const { title, files } = releaseNames(source);
+    const { title, files } = releaseNames2(source);
     return title !== void 0 && executableTitle(title) || files.some((name) => name !== void 0 && executableFile(name));
   }
 
