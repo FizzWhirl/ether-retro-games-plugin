@@ -342,13 +342,16 @@ describe("6. Connect a device", () => {
     }
   });
 
-  it("comes before every extra that does not help a game download, links Apps in its text, and names /romm", () => {
+  it("comes before every extra that does not help a game download, links Apps in its text, and points at Ether's address", () => {
     const keys = steps.map((s) => s.key);
     for (const later of ["extras", "collections"]) assert.ok(keys.indexOf("device") < keys.indexOf(later), later);
     assert.match(step("device").body, /\[Apps\]\(\/ether\/apps\/plugin:community\.fizzwhirl\.retro-games:romm\)/);
-    assert.match(step("device").body, /\/romm/);
+    // Ether shows the real address, path and port included, beside the one-time code (`PairingCodeField`,
+    // `showAddress`). The step's text is fixed, so an address in it would be somebody else's.
+    assert.match(step("device").body, /press Create one-time code to see the server address/);
+    assert.doesNotMatch(step("device").body, /\d+\.\d+\.\d+\.\d+|:\d{2,5}\b/);
     // Grout puts its Port field after the path (`Host.URL`), so the port has to go in Hostname.
-    assert.match(step("device").body, /Grout Hostname [\d.]+:\d+\/romm with Port left empty/);
+    assert.match(step("device").body, /In Grout, set Protocol, put the rest in Hostname and leave Port empty/);
     // Ether cuts a step's text at 300 characters (`internal/plugins/setup.go`).
     assert.ok(step("device").body.length <= 300);
     assert.doesNotMatch(step("device").body, /open Viewers/i);

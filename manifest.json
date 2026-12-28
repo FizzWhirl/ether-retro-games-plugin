@@ -367,7 +367,7 @@
           {
             "key": "device",
             "title": "Connect a device",
-            "body": "Turn on RomM in [Apps](/ether/apps/plugin:community.fizzwhirl.retro-games:romm). On the device, add a server: in Argosy http://192.168.1.10:8080/romm, in Grout Hostname 192.168.1.10:8080/romm with Port left empty, using your Ether address. Then choose who it is for and approve its code below.",
+            "body": "Turn on RomM in [Apps](/ether/apps/plugin:community.fizzwhirl.retro-games:romm). Choose who the device is for and press Create one-time code to see the server address. Argosy takes it as shown. In Grout, set Protocol, put the rest in Hostname and leave Port empty. Then enter the code on the device.",
             "fields": [],
             "pairing": {
               "adapter": "romm"
