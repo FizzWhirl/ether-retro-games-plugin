@@ -97,8 +97,8 @@ For another device later, **Connect apps** shows the address too: choose the Rom
 
 Then sign in one of two ways:
 
-- **Pair with another device** (the default). The client shows a code. The person the device is for approves it in Ether at `/ether/me`, or the owner approves it under that person on **Connect apps**.
-- **Pairing code.** Create a one-time code for the RomM app on **Connect apps** and type its 8 characters into the client.
+- **Approve the device** (the default in both). Start signing in on the device, then press **Approve** in Ether. During setup the request appears in the **Connect a device** step within ten seconds. Later, the owner finds it under that person on **Connect apps**, or the person approves it at `/ether/me`. Argosy also shows a 6-character code, which works in **Approve a TV code** on the person's page in Ether. Grout shows only a QR code, which opens `/ether/me`.
+- **Pairing code.** Press **Create one-time code**, in setup or for the RomM app on **Connect apps**, and type its 8 characters into the client.
 
 Each paired device is listed on **Connect apps**, where you can revoke it. Add more devices there too.
 
