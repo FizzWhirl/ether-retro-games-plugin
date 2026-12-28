@@ -70,6 +70,8 @@ Move an entry to status.md's "Working" list once it has been seen on a device, a
   switches stay in Settings: Ether's `visibleWhen` compares a whole value and cannot ask what a list holds. The Essential
   picker leaves out the same platforms. "Main platforms" is now every console that sold more than about five million, 23 of
   them, and arcade; it was 16. Not yet seen: the added Essential shelves in Argosy.
+- **Argosy 3.13.0 adopted** (2026-12-29). It changed no RomM call; it now fetches the artwork of the game on screen ahead of
+  the rest. Its own client code passed against the fixture server. Not yet seen: the app itself on a handheld.
 - **Argosy 3.12.0 adopted** (2026-12-27; [romm-api.md](romm-api.md#argosy-3120)). Its own client code ran against the
   fixture server: sign-in, sync, download, a save, and a save state updated and read back. On the test instance (0.60.248)
   its page sizes of 100 and 50 mixed listed whole platforms with no game twice or missing. Not yet seen: the app
