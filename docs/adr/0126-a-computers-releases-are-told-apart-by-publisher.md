@@ -41,5 +41,6 @@ For platforms whose `media` is `floppy`, and no others:
 - Measured on the same sources: the Commodore 64 lists 29,092 where it listed 26,304, and 21,144 where 21,189 with one version per game on.
   The Amiga gains 37, the Atari ST 74 and the Atari 8-bit 96. The 54 platforms that are not home computers are unchanged.
 - Listing the Commodore 64's games the other way round changes 165, from 2,668.
-- 838 Commodore 64 files that named a game are now a copy or replaced by a better file. A viewer's saves follow (ADR-0112).
+- 838 Commodore 64 files that named a game are now a copy or replaced by a better file, and 482 games' ids are gone. A viewer's saves
+  follow 481 of them (ADR-0112), to the game that holds the file itself, not to one that held it as a copy.
 - Two unrelated programs by one publisher, or by none TOSEC knows, still join.

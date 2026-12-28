@@ -5,9 +5,10 @@
 //
 // A lost id goes to the game holding the lost game's **largest** file, by SHA-1 (or CRC-32 and size
 // where a DAT gives none): the small files of disc games, such as a silent track, are the same in many.
-// Among several, the one sharing the most files, then the same platform, then the lowest id. The
-// previous build's own pairs are carried on, each followed to where its game went since. An id whose
-// file no game holds is left out, and one that came back is dropped.
+// Among several, one holding that file itself rather than another accepted copy of it (one title by two
+// publishers was one game with both files, ADR-0126), then the one sharing the most files, then the same
+// platform, then the lowest id. The previous build's own pairs are carried on, each followed to where its
+// game went since. An id whose file no game holds is left out, and one that came back is dropped.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,8 +46,10 @@ export function formerIds(carried: readonly FormerId[], lost: readonly HeldGame[
       const keys = new Set(other.parts.flatMap(keysOf));
       return game.parts.filter((part) => keysOf(part).some((key) => keys.has(key))).length;
     };
+    const own = keysOf({ ...largest, altSha1: [] })[0];
+    const holdsOwn = (other: HeldGame): boolean => own !== undefined && other.parts.some((part) => keysOf(part).includes(own));
     const found = [...new Set(keysOf(largest).flatMap((key) => holders.get(key) ?? []))].sort(
-      (a, b) => shares(b) - shares(a) || Number(b.slug === game.slug) - Number(a.slug === game.slug) || a.id - b.id,
+      (a, b) => Number(holdsOwn(b)) - Number(holdsOwn(a)) || shares(b) - shares(a) || Number(b.slug === game.slug) - Number(a.slug === game.slug) || a.id - b.id,
     )[0];
     if (found !== undefined) moved.set(game.id, found.id);
   }
