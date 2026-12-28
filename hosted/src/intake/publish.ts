@@ -356,6 +356,26 @@ export class Publisher {
     const artCurrent = previous?.art === byArt;
     const hashes = new PublishedHashes(this.host);
 
+    // **What the record already describes is settled before any 1G1R choice.** A new built catalogue adopts
+    // every platform again, those it did not change too, and one with no kept choice then spent a call
+    // beginning one nothing went on with (live: five platforms, 11 to 16 s each). With 1G1R off, the games are read
+    // and compared below.
+    if (
+      selection.enabled &&
+      previous !== null &&
+      previous.builtAt === meta.builtAt &&
+      previous.shape === shape &&
+      previous.selection === bySelection &&
+      (previous.cloneList ?? "") === byCloneList &&
+      artCurrent &&
+      previous.leaving === undefined &&
+      (await hashes.has(slug)) &&
+      !(await hashes.open(slug))
+    ) {
+      await this.forgetPlanBuild(slug);
+      return { slug, items: 0, written: 0, batches: 0, removed: 0, unchanged: true, partial: false, art: previous.art ?? "" };
+    }
+
     let plan = await this.readPlan(slug, fingerprint);
     /** The choice a finished plan holds, for when what it published is decided again below. */
     let chosen: Pick<PublishPlan, "ids" | "positions"> | null = null;

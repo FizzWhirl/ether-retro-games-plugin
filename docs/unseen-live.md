@@ -7,6 +7,9 @@ Move an entry to status.md's "Working" list once it has been seen on a device, a
 - **The 1G1R choice is kept between builds of the same games** (2026-12-28, `Publisher.publish`): a plan is keyed by the index
   blob's hash instead of when the catalogue was built. Before, on the test instance: PlayStation 2 8 min 40 s to write 4 games,
   Nintendo DS 10 min 30 s. Four builds in two days moved up to 52 platforms' metadata and no index.
+  Seen: five platforms a new build left alone, with a kept choice, were settled at once (16:51). Those published before this
+  version, with none, each spent 11 to 16 s beginning a choice they did not need; a platform the record already describes is
+  now settled first. Not yet seen: a new build that moves a platform's metadata after its choice is kept.
 - **A newer built catalogue is taken at the next maintenance run** (2026-12-28, [ADR-0076](adr/0076-the-catalogue-built-once-and-downloaded.md)
   point 5): one HEAD of its list a run, for every platform from it. Seen on the test instance: PlayStation 2 adopted at the first run
   after a new build. Not yet seen: every platform moved in one go, timed.
