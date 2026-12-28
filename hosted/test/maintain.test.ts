@@ -983,7 +983,7 @@ describe("curated clone lists", () => {
   // `ps2` has a list upstream (`Sony - PlayStation 2 (Redump)`), so the fetch path can be driven
   // without inventing a platform mapping.
   const PS2 = "ps2";
-  const LIST_URL = cloneListUrl("clonelists", CLONE_LISTS[PS2]!, CLONE_LIST_SOURCE.ref);
+  const LIST_URL = cloneListUrl({ folder: "clonelists", name: CLONE_LISTS[PS2]! }, CLONE_LIST_SOURCE.ref);
   const LIST = JSON.stringify({
     description: { name: "Sony - PlayStation 2 (Redump)", lastUpdated: "2026-01-02 11:07:19" },
     variants: [{ group: "Air Raiders", titles: [{ searchTerm: "Air Raiders" }, { searchTerm: "Bogey Blaster" }] }],
@@ -1053,13 +1053,13 @@ describe("curated clone lists", () => {
     };
     const slice = await maintain(host, { budgetMs: 120_000, sources: [pinned(PS2)], dumps: false, buildIndex: false, now: () => Date.now() });
     assert.deepEqual(slice.cloneLists, [PS2], slice.detail);
-    assert.ok(asked.includes(cloneListUrl("clonelists", CLONE_LISTS[PS2]!, commit)));
+    assert.ok(asked.includes(cloneListUrl({ folder: "clonelists", name: CLONE_LISTS[PS2]! }, commit)));
     assert.deepEqual(await host.kv.list("clonelists:v1:"), []);
   });
 
   it("stores nothing when a list's languages could not be read, but does without those it has none of", async () => {
     const host = hostWithList();
-    const metadata = cloneListUrl("metadata", CLONE_LISTS[PS2]!, CLONE_LIST_SOURCE.ref);
+    const metadata = cloneListUrl({ folder: "metadata", name: CLONE_LISTS[PS2]! }, CLONE_LIST_SOURCE.ref);
     const fetch = host.http.fetch.bind(host.http);
     let status = 500;
     host.http.fetch = async (request) => (request.url === metadata ? { ...(await fetch(request)), status } : await fetch(request));
@@ -1071,7 +1071,7 @@ describe("curated clone lists", () => {
 
   it("keeps the releases RetroAchievements supports with the list", async () => {
     const host = hostWithList();
-    const supported = cloneListUrl("retroachievements", SUPPORTED_LISTS[PS2]![0]!, CLONE_LIST_SOURCE.ref);
+    const supported = cloneListUrl({ folder: "retroachievements", name: SUPPORTED_LISTS[PS2]![0]! }, CLONE_LIST_SOURCE.ref);
     const fetch = host.http.fetch.bind(host.http);
     host.http.fetch = async (request) =>
       request.url === supported ? { ...(await fetch({ ...request, url: LIST_URL })), body: JSON.stringify({ retroachievements: [{ name: "Air Raiders (USA)", sha1: "" }] }) } : await fetch(request);
@@ -1080,7 +1080,7 @@ describe("curated clone lists", () => {
     assert.ok(list?.supports!(["Air Raiders (USA)"], []));
   });
 
-  it("waits six hours after a list that could not be fetched, then asks again", async () => {
+  it("waits an hour after a list that could not be fetched, then asks again", async () => {
     const host = hostWithList();
     await new Ingest({ blobs: new BlobStore(host, LIBRARY_KEY), store: new IndexStore(host.kv, host), kv: host.kv }).platform(PS2);
     let asked = 0;

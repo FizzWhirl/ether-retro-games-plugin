@@ -12,7 +12,7 @@ import { MemoryHost } from "../src/testing/memory-host.ts";
 import { ART_SOURCE } from "../src/sources/artwork.ts";
 import { withBoxArt, withMetadata } from "./covers.ts";
 import { PublishedHashes } from "../src/intake/published-hashes.ts";
-import { CLONE_LIST_SOURCE, CLONE_LISTS, cloneListKey, cloneListUrl, parseCloneList, saveCloneList } from "../src/sources/clonelists.ts";
+import { CLONE_LIST_SOURCE, CLONE_LISTS, cloneListDueKey, cloneListKey, cloneListUrl, parseCloneList, saveCloneList } from "../src/sources/clonelists.ts";
 import { utf8Encode } from "../src/sources/bytes.ts";
 import { Publisher, publishKey, publishRevKey } from "../src/intake/publish.ts";
 import { IndexStore } from "../src/sources/store.ts";
@@ -356,7 +356,7 @@ describe("a curated clone list arriving", () => {
 
 describe("a platform whose list is not stored yet", () => {
   // As after an upgrade that reads new lists, or a new install.
-  const url = cloneListUrl("clonelists", CLONE_LISTS.gb!, CLONE_LIST_SOURCE.ref);
+  const url = cloneListUrl({ folder: "clonelists", name: CLONE_LISTS.gb! }, CLONE_LIST_SOURCE.ref);
   const list = { variants: [{ group: "Alpha", titles: [{ searchTerm: "Alpha" }, { searchTerm: "Beta" }] }] };
   const hostOf = (enabled: boolean, network = { [url]: { bytes: utf8Encode(JSON.stringify(list)), contentType: "application/json" } }): MemoryHost => {
     const host = new MemoryHost({ network });
@@ -369,6 +369,26 @@ describe("a platform whose list is not stored yet", () => {
     const host = hostOf(true);
     await new Publisher(host, fakeStore(games)).publish("gb");
     assert.deepEqual(host.storedItems(KIND_KEY).map((item) => item.id).sort(), ["game.gb.1", "game.gb.3"]);
+  });
+
+  it("is left as it is while a list it was chosen with is gone and cannot be fetched", async () => {
+    const host = hostOf(true);
+    const ids = () => host.storedItems(KIND_KEY).map((item) => item.id).sort();
+    const publisher = new Publisher(host, fakeStore(games));
+    await publisher.publish("gb");
+    const fetch = host.http.fetch.bind(host.http);
+    host.http.fetch = async (request) => ({ ...(await fetch(request)), status: 503 });
+    // As an upgrade leaves it, and as the cache's sweep does.
+    const ref = (await host.kv.get(cloneListKey("gb")))!;
+    await host.kv.delete(cloneListKey("gb"));
+    await assert.rejects(publisher.publish("gb"), /could not be fetched/);
+    await host.kv.put(cloneListKey("gb"), ref);
+    await host.cache.delete!(ref);
+    await assert.rejects(publisher.publish("gb"), /could not be fetched/);
+    assert.deepEqual(ids(), ["game.gb.1", "game.gb.3"]);
+    host.http.fetch = fetch;
+    await host.kv.delete(cloneListDueKey("gb"));
+    assert.equal((await publisher.publish("gb")).unchanged, true);
   });
 
   it("is published without it when it cannot be fetched, and asks for none with 1G1R off", async () => {

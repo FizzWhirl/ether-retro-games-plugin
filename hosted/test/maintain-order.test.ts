@@ -130,7 +130,7 @@ describe("a platform not yet listed", () => {
     const listed = pinned("ps2");
     const LIST = JSON.stringify({ description: { name: "x" }, variants: [{ group: "Alpha", titles: [{ searchTerm: "Alpha" }] }] });
     for (const enabled of [false, true]) {
-      const host = hostWith({ network: { [listed.url]: { bytes: utf8Encode(softlist("Alpha", "1")) }, [cloneListUrl("clonelists", CLONE_LISTS.ps2!, CLONE_LIST_SOURCE.ref)]: { bytes: utf8Encode(LIST) } } });
+      const host = hostWith({ network: { [listed.url]: { bytes: utf8Encode(softlist("Alpha", "1")) }, [cloneListUrl({ folder: "clonelists", name: CLONE_LISTS.ps2! }, CLONE_LIST_SOURCE.ref)]: { bytes: utf8Encode(LIST) } } });
       host.settings.get = () => ({ oneGameOneRomEnabled: enabled });
       const now = Date.now();
       assert.ok(await claimPlatform(host.kv, SECOND.slug, "build"));

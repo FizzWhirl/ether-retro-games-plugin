@@ -524,7 +524,8 @@ Measured over the 55 platforms with a clone list, 156,864 releases, for an owner
    not less surely held. An edition of several files (a PS3 package and its licence) cannot be asked about, so it
    replaces a game that cannot be either. It is off because an owner looking for the original finds it gone.
 4. **A platform's list is fetched before its first choice** (`Publisher.publish`). Chosen without, 86,679 games are
-   listed instead of 78,866, until the list arrives and the platform is chosen again.
+   listed instead of 78,866, until the list arrives and the platform is chosen again. When it cannot be fetched, a platform chosen with a list
+   is left as it is; only one never listed does without.
 5. **Not adopted**: hiding compilations, ranking by the curator's `priority`, and detecting trimmed files.
 
 Also measured, and not built: looking for a missing file in other platforms' sets. Of 8,912 games with no known copy, 37

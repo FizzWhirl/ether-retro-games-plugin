@@ -8,7 +8,7 @@ import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { countsOf, faults, listsAt } from "../scripts/catalogue-clone-lists.ts";
-import { CLONE_LISTS, SUPPORTED_LISTS } from "../src/sources/clonelists.ts";
+import { CLONE_LIST_SOURCE, CLONE_LISTS, SUPPORTED_LISTS } from "../src/sources/clonelists.ts";
 import type { PrebuiltIndex } from "../src/sources/prebuilt.ts";
 
 const counts = (groups: number, languages = 1000, supported = 500) => ({ groups, languages, supported });
@@ -42,10 +42,10 @@ describe("whether newer clone lists are taken", () => {
     assert.deepEqual(faults(counts(400), counts(400), 2000, 101), ["101 of 2000 chosen releases change"]);
   });
 
-  it("reads a platform's lists from a copy of the repository, and throws for one it lacks", async () => {
+  it("reads a platform's lists from a copy of the repository, and throws for one it lacks", () => {
     const dir = repository("read", 1);
-    assert.deepEqual(countsOf(await listsAt(dir, "snes")), counts(1, 1, 2));
-    await assert.rejects(listsAt(dir, "gb"), /must be an object/);
+    assert.deepEqual(countsOf(listsAt(dir, "snes")), counts(1, 1, 2));
+    assert.throws(() => listsAt(dir, "gb"), /must be an object/);
   });
 });
 
@@ -108,5 +108,11 @@ describe("the commit a build names", () => {
     const { index, notes } = build({ since: old });
     assert.deepEqual(index.cloneLists, { ref: HELD, since: old });
     assert.match(notes, /^\*\*Clone lists not checked/m);
+  });
+
+  it("is the plugin's own when the last build could not be read, and says so", () => {
+    const { index, notes } = build({});
+    assert.equal(index.cloneLists?.ref, CLONE_LIST_SOURCE.ref);
+    assert.match(notes, refused);
   });
 });

@@ -9626,7 +9626,7 @@ ${credentials.password}`;
      */
     ref: "28a2f0da4e615fd7daa541b5cff346f5d1daefc2"
   };
-  function cloneListUrl(folder, name, ref2) {
+  function cloneListUrl({ folder, name }, ref2) {
     return `https://raw.githubusercontent.com/${CLONE_LIST_SOURCE.repo}/${ref2}/${folder}/${encodeURIComponent(name)}.json`;
   }
   function parseLanguageMetadata(json2) {
@@ -10058,16 +10058,21 @@ ${credentials.password}`;
     await kv.put(CLONE_LIST_REF_KEY, published);
   }
   var FORMER_CLONE_LISTS = "clonelists:v1:";
-  async function readCloneLists(slug, read2) {
-    const lists = [];
-    for (const name of cloneListsFor(slug)) {
-      const list = parseCloneList(await read2("clonelists", name));
-      const metadata = await read2("metadata", name);
-      lists.push(metadata === null ? list : { ...list, languages: parseLanguageMetadata(metadata) });
-    }
-    const supported2 = [];
-    for (const name of SUPPORTED_LISTS[slug] ?? []) for (const release of parseSupported(await read2("retroachievements", name))) supported2.push(release);
-    return { ...joinCloneLists(lists), supported: supported2 };
+  function cloneListFiles(slug) {
+    const names2 = cloneListsFor(slug);
+    if (names2.length === 0) return [];
+    return [
+      ...names2.flatMap((name) => [{ folder: "clonelists", name }, { folder: "metadata", name }]),
+      ...(SUPPORTED_LISTS[slug] ?? []).map((name) => ({ folder: "retroachievements", name }))
+    ];
+  }
+  function readCloneLists(slug, read2) {
+    const lists = cloneListsFor(slug).map((name) => {
+      const list = parseCloneList(read2({ folder: "clonelists", name }));
+      const metadata = read2({ folder: "metadata", name });
+      return metadata === null ? list : { ...list, languages: parseLanguageMetadata(metadata) };
+    });
+    return { ...joinCloneLists(lists), supported: (SUPPORTED_LISTS[slug] ?? []).flatMap((name) => parseSupported(read2({ folder: "retroachievements", name }))) };
   }
 
   // src/sources/refresh.ts
@@ -14507,7 +14512,8 @@ ${zip}`;
   };
 
   // src/intake/clone-list.ts
-  var CLONELIST_RETRY_MS = 6 * 60 * 60 * 1e3;
+  var CLONELIST_RETRY_MS = 60 * 60 * 1e3;
+  var FILE_TIMEOUT_MS = 1e4;
   async function blobExists(host, ref2) {
     try {
       return (await host.cache.read(ref2, { offset: 0, length: 1 })).byteLength !== 0;
@@ -14520,21 +14526,28 @@ ${zip}`;
     const commit = await cloneListRef(host.kv);
     const version = cloneListVersion(slug, commit);
     const ref2 = await host.kv.get(cloneListKey(slug));
-    if (ref2 !== null && ref2 !== "" && await host.kv.get(cloneListFetchedKey(slug)) === version && await blobExists(host, ref2)) return "fresh";
+    if (ref2 !== null && ref2 !== "") {
+      if (!await blobExists(host, ref2)) await host.kv.delete(cloneListKey(slug));
+      else if (await host.kv.get(cloneListFetchedKey(slug)) === version) return "fresh";
+    }
     if (now() < Number(await host.kv.get(cloneListDueKey(slug)) ?? "0")) return "waiting";
     try {
-      const list = await readCloneLists(slug, async (folder, name) => {
-        const url = cloneListUrl(folder, name, commit);
-        const response = await host.http.fetch({ url, headers: { accept: "application/json" } });
-        if (response.status === 404) return null;
-        if (response.status !== 200) throw new Error(`${url} answered ${response.status}`);
-        return JSON.parse(response.body);
+      const urls = cloneListFiles(slug).map((file) => cloneListUrl(file, commit));
+      const answers = await host.http.fetchMany(urls.map((url) => ({ url, headers: { accept: "application/json" }, timeoutMs: FILE_TIMEOUT_MS })));
+      const list = readCloneLists(slug, (file) => {
+        const url = cloneListUrl(file, commit);
+        const answer = answers[urls.indexOf(url)];
+        if ("error" in answer) throw new Error(`${url}: ${answer.error.message}`);
+        if (answer.status === 404) return null;
+        if (answer.status !== 200) throw new Error(`${url} answered ${answer.status}`);
+        return JSON.parse(answer.body);
       });
       await saveCloneList(host.kv, new BlobStore(host, LIBRARY_KEY), slug, list);
       await host.kv.put(cloneListFetchedKey(slug), version);
       for (const key of await host.kv.list(FORMER_CLONE_LISTS)) await host.kv.delete(key);
       return "fetched";
-    } catch {
+    } catch (caught) {
+      console.log(`[clone-list] ${slug}: not fetched: ${caught instanceof Error ? caught.message : String(caught)}`);
       await host.kv.put(cloneListDueKey(slug), String(now() + CLONELIST_RETRY_MS));
       return "failed";
     }
@@ -18371,15 +18384,14 @@ ${zip}`;
       const hidden = new Set((meta.accountOnly?.length ?? 0) > 0 && !await accountConfigured(this.host) ? meta.accountOnly : []);
       const sourcesAt = selection.enabled ? await sourcesBuiltAt(this.host, slug) : null;
       const bySelection = publishedSelection(selectionFingerprint(selection), hidden.size > 0, sourcesAt, await chdSetsToken(this.host, slug));
-      if (selection.enabled && await refreshCloneList(this.host, slug, this.now) === "failed") {
-        console.log(`[publish] ${slug}: the clone list could not be fetched; choosing with what is stored`);
-      }
+      const previous = await this.readPublished(slug);
+      if (selection.enabled) await refreshCloneList(this.host, slug, this.now);
       const byCloneList = selection.enabled ? await this.host.kv.get(cloneListKey(slug)) ?? "" : "";
+      if (selection.enabled && byCloneList === "" && (previous?.cloneList ?? "") !== "") throw new Error("the list its games are matched up by could not be fetched; left as it is for now");
       const services = await readServices(this.host);
       const byArt = decoration(services);
       const fingerprint = [meta.blob?.ref ?? meta.builtAt, shape, bySelection, byCloneList, hidden.size === 0 ? "" : crc32(utf8Encode([...hidden].join(",")))].join("\n");
       const pass = [meta.builtAt, byArt].join("\n");
-      const previous = await this.readPublished(slug);
       const artCurrent = previous?.art === byArt;
       const hashes = new PublishedHashes(this.host);
       if (selection.enabled && previous !== null && previous.builtAt === meta.builtAt && previous.shape === shape && previous.selection === bySelection && (previous.cloneList ?? "") === byCloneList && artCurrent && previous.leaving === void 0 && await hashes.has(slug) && !await hashes.open(slug)) {

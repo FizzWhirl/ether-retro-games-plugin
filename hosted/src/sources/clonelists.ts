@@ -122,7 +122,7 @@ export interface CloneList {
 export type CloneListFolder = "clonelists" | "metadata" | "retroachievements";
 
 /** Where one file of a commit lives. One GET, no session. */
-export function cloneListUrl(folder: CloneListFolder, name: string, ref: string): string {
+export function cloneListUrl({ folder, name }: CloneListFile, ref: string): string {
   return `https://raw.githubusercontent.com/${CLONE_LIST_SOURCE.repo}/${ref}/${folder}/${encodeURIComponent(name)}.json`;
 }
 
@@ -792,19 +792,32 @@ export async function keepCloneListRef(kv: KvService, published: unknown): Promi
 /** The keys 1.0.3 and earlier kept lists under, deleted once a list is stored again. */
 export const FORMER_CLONE_LISTS = "clonelists:v1:";
 
+/** One file of retool's repository. */
+export interface CloneListFile {
+  folder: CloneListFolder;
+  name: string;
+}
+
+/** Every file a platform's list is read from; none for a platform without a clone list upstream. */
+export function cloneListFiles(slug: string): CloneListFile[] {
+  const names = cloneListsFor(slug);
+  if (names.length === 0) return [];
+  return [
+    ...names.flatMap((name): CloneListFile[] => [{ folder: "clonelists", name }, { folder: "metadata", name }]),
+    ...(SUPPORTED_LISTS[slug] ?? []).map((name): CloneListFile => ({ folder: "retroachievements", name })),
+  ];
+}
+
 /**
- * A platform's lists read into one: the groups, each release's languages, and the releases
- * RetroAchievements supports. `read` answers a file's JSON, or null when there is none; a platform with no
- * clone list upstream throws, and the other two are additions a list does without.
+ * A platform's lists as one: the groups, each release's languages, and the releases RetroAchievements
+ * supports. `read` answers a file's JSON, or null when there is none; a platform with no clone list upstream
+ * throws, and the other two are additions a list does without.
  */
-export async function readCloneLists(slug: string, read: (folder: CloneListFolder, name: string) => Promise<unknown>): Promise<CloneList> {
-  const lists: CloneList[] = [];
-  for (const name of cloneListsFor(slug)) {
-    const list = parseCloneList(await read("clonelists", name));
-    const metadata = await read("metadata", name);
-    lists.push(metadata === null ? list : { ...list, languages: parseLanguageMetadata(metadata) });
-  }
-  const supported: string[] = [];
-  for (const name of SUPPORTED_LISTS[slug] ?? []) for (const release of parseSupported(await read("retroachievements", name))) supported.push(release);
-  return { ...joinCloneLists(lists), supported };
+export function readCloneLists(slug: string, read: (file: CloneListFile) => unknown): CloneList {
+  const lists = cloneListsFor(slug).map((name): CloneList => {
+    const list = parseCloneList(read({ folder: "clonelists", name }));
+    const metadata = read({ folder: "metadata", name });
+    return metadata === null ? list : { ...list, languages: parseLanguageMetadata(metadata) };
+  });
+  return { ...joinCloneLists(lists), supported: (SUPPORTED_LISTS[slug] ?? []).flatMap((name) => parseSupported(read({ folder: "retroachievements", name }))) };
 }

@@ -195,7 +195,7 @@ describe("where the lists live", () => {
   it("builds a raw URL that needs no session", () => {
     // The whole point of this source: one GET, no CSRF, no rate ceiling to trip, no ZIP to open.
     assert.equal(
-      cloneListUrl("clonelists", "Commodore - Amiga (No-Intro)", CLONE_LIST_SOURCE.ref),
+      cloneListUrl({ folder: "clonelists", name: "Commodore - Amiga (No-Intro)" }, CLONE_LIST_SOURCE.ref),
       `https://raw.githubusercontent.com/${CLONE_LIST_SOURCE.repo}/${CLONE_LIST_SOURCE.ref}/clonelists/Commodore%20-%20Amiga%20(No-Intro).json`,
     );
   });

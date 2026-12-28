@@ -337,12 +337,13 @@ export class Publisher {
     const sourcesAt = selection.enabled ? await sourcesBuiltAt(this.host, slug) : null;
     const bySelection = publishedSelection(selectionFingerprint(selection), hidden.size > 0, sourcesAt, await chdSetsToken(this.host, slug));
     // Read only by 1G1R: with it off, a list arriving mid-publish started the pass again for nothing.
-    // **Its list first**, else a platform is chosen without one and again once it arrives: an upgrade that reads
-    // new lists would list some 7,800 copies of other games until then.
-    if (selection.enabled && (await refreshCloneList(this.host, slug, this.now)) === "failed") {
-      console.log(`[publish] ${slug}: the clone list could not be fetched; choosing with what is stored`);
-    }
+    const previous = await this.readPublished(slug);
+    // **Its clone list first** (read only by 1G1R), else a platform is chosen without one and again once it
+    // arrives: an upgrade that reads new lists would list some 7,800 copies of other games until then.
+    if (selection.enabled) await refreshCloneList(this.host, slug, this.now);
     const byCloneList = selection.enabled ? ((await this.host.kv.get(cloneListKey(slug))) ?? "") : "";
+    // One chosen with a list is left as it is until there is one again; one never listed does without.
+    if (selection.enabled && byCloneList === "" && (previous?.cloneList ?? "") !== "") throw new Error("the list its games are matched up by could not be fetched; left as it is for now");
     // **The metadata services the owner has on** (ADR-0079) are part of the cover fingerprint: a switch
     // moved restarts the pass like a new cover source, and the hashes write only the items it changed.
     // The covers themselves come with the catalogue (ADR-0081), so there is no listing to wait on.
@@ -359,7 +360,6 @@ export class Publisher {
     // write 4 games. The build is part of the pass, so every item is still compared with what Ether holds.
     const fingerprint = [meta.blob?.ref ?? meta.builtAt, shape, bySelection, byCloneList, hidden.size === 0 ? "" : crc32(utf8Encode([...hidden].join(",")))].join("\n");
     const pass = [meta.builtAt, byArt].join("\n");
-    const previous = await this.readPublished(slug);
     const artCurrent = previous?.art === byArt;
     const hashes = new PublishedHashes(this.host);
 

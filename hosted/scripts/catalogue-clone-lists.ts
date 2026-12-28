@@ -59,8 +59,8 @@ export function faults(before: ListCounts, after: ListCounts, kept: number, chan
 }
 
 /** One platform's lists in the repository checked out at `dir`; throws for one that cannot be read. */
-export async function listsAt(dir: string, slug: string): Promise<CloneList> {
-  return await readCloneLists(slug, async (folder, name) => {
+export function listsAt(dir: string, slug: string): CloneList {
+  return readCloneLists(slug, ({ folder, name }) => {
     const path = join(dir, folder, `${name}.json`);
     return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as unknown) : null;
   });
@@ -85,13 +85,17 @@ async function compareLists(held: string, newer: string, catalogue: string, slug
     if (CLONE_LISTS[slug] === undefined) continue;
     let after: CloneList;
     try {
-      after = await listsAt(newer, slug);
+      after = listsAt(newer, slug);
     } catch (caught) {
       out.unreadable.push(`${slug}: ${messageOf(caught)}`);
       continue;
     }
-    // One the held commit lacks is a file renamed since, or a platform new to the plugin: nothing to lose.
-    const before = await listsAt(held, slug).catch((): CloneList => ({ name: "", lastUpdated: "", groups: [] }));
+    let before: CloneList = { name: "", lastUpdated: "", groups: [] };
+    try {
+      before = listsAt(held, slug);
+    } catch {
+      // The held commit lacks it: a file renamed since, or a platform new to the plugin. Nothing to lose.
+    }
     const games = ((await catalogueGames(catalogue, slug)) ?? []).filter((game) => isListed(game.kind, listed));
     const chosen = (list: CloneList) => new Set(oneGameOneRom(games, SELECTION, cloneMatcher(list)).map((game) => game.id));
     const was = chosen(before);
@@ -127,6 +131,7 @@ async function main(previousDir: string, newDir: string, accept: boolean): Promi
   // build would count the time again.
   const name = (cloneLists: NonNullable<PrebuiltIndex["cloneLists"]>) => writeFileSync(path, JSON.stringify({ ...index, cloneLists }));
   name(held);
+  if (previous === null) return `**Clone lists not checked**: the last build could not be read, so this one names the plugin's own commit, ${held.ref}. If the last build named a newer one, put it back with \`accept_drop: clone-lists\`.`;
   if (!accept && Date.parse(index.builtAt) - Date.parse(held.since) < KEPT_MS) return `Clone lists: ${held.ref}, held since ${held.since.slice(0, 10)}.`;
 
   const root = mkdtempSync(join(tmpdir(), "clone-lists-"));
