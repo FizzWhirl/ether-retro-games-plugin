@@ -324,4 +324,47 @@ describe("a home computer's releases", () => {
     const { records } = mergeProviders(primary, [nointro(file("Karnov (Europe).tap", "2", 500000))], { forms });
     assert.deepEqual(shown(records), [["Karnov (Europe)", "Karnov (Europe).tap", sha("1")]]);
   });
+
+  it("joins a new disk to the game whose tape it holds as a copy, in either order", () => {
+    const expected = [["Mag (Europe)", "Mag (1988)(Firm).d64", sha("1")]];
+    const tosec: ProviderRecords = { authority: "tosec", records: [file("Mag (1988)(Firm).tap", "1"), file("Mag (1988)(Firm).d64", "2")] };
+    const tape = nointro(file("Mag (Europe).tap", "1"));
+    assert.deepEqual(shown(mergeProviders(tape, [tosec], { forms }).records), expected);
+    assert.deepEqual(shown(mergeProviders(tosec, [tape], { forms }).records), expected);
+  });
+
+  it("tells publishers apart where two titles differ only in case", () => {
+    const { records } = merge([file("Wargames (1983)(Coleco).d64", "1"), file("WarGames (1984)(Sparks).tap", "2")], nointro(file("Other (Europe).tap", "9")));
+    assert.deepEqual(records.map((entry) => entry.gameName), ["Wargames", "WarGames (Sparks)", "Other (Europe)"]);
+  });
+
+  it("lists a set of disks beside a tape that another source lists", () => {
+    const tosec: ProviderRecords = { authority: "tosec", records: [file("Games (1988)(Firm)(Side A).d64", "1"), file("Games (1988)(Firm)(Side B).d64", "2"), file("Games (1988)(Firm).tap", "3")] };
+    const { records } = mergeProviders(nointro(file("Games (Europe).tap", "3")), [tosec], { forms });
+    assert.deepEqual(records.map((entry) => entry.romName), ["Games (Europe).tap", "Games (1988)(Firm)(Side A).d64", "Games (1988)(Firm)(Side B).d64"]);
+  });
+
+  it("lists an alternate disk over a tape, and an alternate only behind a file of its own form", () => {
+    assert.deepEqual(shown(merge([file("Back (1986)(Firm).t64", "1"), file("Back (1986)(Firm)[a].d64", "2")]).records), [["Back", "Back (1986)(Firm)[a].d64", sha("1")]]);
+    assert.deepEqual(shown(merge([file("Back (1985)(Firm)[a].d64", "1"), file("Back (1986)(Firm).d64", "2")]).records)[0]![1], "Back (1986)(Firm).d64");
+  });
+
+  it("does not give a game a name another has, even for the same file", () => {
+    const { records } = merge([file("Soccer (1982)(Firm)(GB).d64", "1"), record("Soccer", "Soccer.d64", sha("2"))], { authority: "mame", records: [record("Soccer", "soccer.d64", sha("1"))] });
+    assert.deepEqual(records.map((entry) => entry.gameName), ["Soccer (UK)", "Soccer"]);
+  });
+
+  it("does not rename a set to a name a lone disk already has", () => {
+    const disks = [record("Foo (Europe) (Disk 1)", "Foo (Europe) (Disk 1).d64", sha("1")), record("Foo (Europe) (Disk 2)", "Foo (Europe) (Disk 2).d64", sha("3"))];
+    for (const order of [disks, [...disks].reverse()]) {
+      const { records } = merge([file("Foo (1988)(Firm)(Disk 1 of 2).d64", "1"), file("Foo (1988)(Firm)(Disk 2 of 2).d64", "2")], nointro(...order));
+      assert.deepEqual(records.map((entry) => entry.gameName), ["Foo", "Foo", "Foo (Europe) (Disk 2)"]);
+    }
+  });
+
+  it("takes no copy from another publisher's chip, and no publisher from Unknown", () => {
+    const { records } = merge([file("Battle (1984)(Firm).d64", "1")], { authority: "mame", records: [record("Battle", "battle (1986)(ocean).80", sha("2"))] });
+    assert.deepEqual(shown(records), [["Battle", "Battle (1984)(Firm).d64"]]);
+    assert.equal(tosecPublisher("Battle (19xx)(Unknown)"), null);
+  });
 });

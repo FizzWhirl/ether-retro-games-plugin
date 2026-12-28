@@ -23,9 +23,11 @@ For platforms whose `media` is `floppy`, and no others:
    more files. The others add theirs: `Battle (Publisher)`. Two spellings are one publisher when a company of one begins
    with the whole of a company of the other, leaving out words such as `Software` and `Ltd`. An unknown publisher keeps the
    plain name.
-2. **The platform's order of forms chooses the file**, a disk before a tape, then the file's name. The others stay copies.
-3. **A better authority names a game it lists any file of**, a copy or one side of a set included, when its name says nothing more
-   than a region and no other game has it. Its file is taken only when it is as good a form, and never when it is one side of a set.
+2. **The platform's order of forms chooses the file**, a disk before a tape, then one that is no alternate, then by name. The
+   others stay copies. A disc's files and a set of raw chips are parts of one thing and keep their order.
+3. **Two sources' games that hold one file are one game**, under the better authority's name when that says nothing more than a
+   region and no other game has it, and with the better form as its file. One side of a set never stands for a whole game,
+   and a set of disks stays listed beside a tape of the whole game.
 4. **A file in a form the platform does not name (`.nib`) gives way to one it does.** With no other file it stays listed,
    since RetroArch's VICE plays it.
 
@@ -38,9 +40,9 @@ For platforms whose `media` is `floppy`, and no others:
 
 ## Consequences
 
-- Measured on the same sources: the Commodore 64 lists 29,092 where it listed 26,304, and 21,144 where 21,189 with one version per game on.
-  The Amiga gains 37, the Atari ST 74 and the Atari 8-bit 96. The 54 platforms that are not home computers are unchanged.
-- Listing the Commodore 64's games the other way round changes 165, from 2,668.
-- 838 Commodore 64 files that named a game are now a copy or replaced by a better file, and 482 games' ids are gone. A viewer's saves
-  follow 481 of them (ADR-0112), to the game that holds the file itself, not to one that held it as a copy.
+- Measured on the same sources: the Commodore 64 lists 28,873 where it listed 26,304, and 21,139 where 21,189 with one version per game on.
+  The Amiga gains 59, the Atari ST 77 and the Atari 8-bit 93. The 54 platforms that are not home computers are unchanged.
+- Listing the Commodore 64's games the other way round changes 134, from 2,668.
+- 703 of its games' ids are gone, and a viewer's saves follow every one (ADR-0112), to the game that holds the file itself, not to one that
+  held it as a copy.
 - Two unrelated programs by one publisher, or by none TOSEC knows, still join.

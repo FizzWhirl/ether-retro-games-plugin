@@ -332,11 +332,11 @@ const COMPANY_WORDS = new Set(["the", "software", "games", "game", "co", "corp",
 /** TOSEC's copyright marks, which follow the date where a name gives no publisher. */
 const TOSEC_COPYRIGHT = /^(?:CW|FW|GW|LW|PD|SW)(?:-R)?$/;
 
-/** The date and publisher a TOSEC name gives, `null` for one it does not know (`-`) or does not give. */
+/** The date and publisher a TOSEC name gives, `null` for a publisher it does not know (`-`) or does not give. */
 export function tosecPublisher(name: string): { date: string; publisher: string } | null {
   const found = /\(((?:19|20)[0-9x]{2}(?:-[0-9x]{2}){0,2}|-)\)\s?\(((?:[^()]|\([^()]*\))+)\)/i.exec(name);
   const publisher = found?.[2]!.replace(/[()]/g, "").replace(/\s+/g, " ").trim() ?? "";
-  return publisher === "" || publisher === "-" || TOSEC_COPYRIGHT.test(publisher) ? null : { date: found![1]!.toLowerCase(), publisher };
+  return publisher === "" || /^(?:-|unknown)$/i.test(publisher) || TOSEC_COPYRIGHT.test(publisher) ? null : { date: found![1] === "-" ? "unknown" : found![1]!.toLowerCase(), publisher };
 }
 
 /** The companies a publisher's name lists (`Firebird - Odin`, `DesignWare+Spinnaker`), each as its telling words. */
@@ -366,15 +366,24 @@ export function samePublisher(left: string, right: string): boolean {
  * changes it. A release of no known publisher keeps the plain name.
  */
 function releaseNames(providers: readonly ProviderRecords[]): (gameName: string) => string {
+  // By release, not by name, which `Wargames` and `WarGames` share.
+  const keys = new Map<string, string>();
+  const keyOf = (gameName: string): string => {
+    const held = keys.get(gameName);
+    if (held !== undefined) return held;
+    const key = releaseKey(gameName);
+    keys.set(gameName, key);
+    return key;
+  };
   const dates = new Map<string, Map<string, { date: string; files: number }>>();
   for (const { records } of providers) {
     for (const { gameName } of records) {
       if (!isTosecName(gameName)) continue;
       const known = tosecPublisher(gameName);
       if (known === null) continue;
-      const { name } = tosecToNoIntro(gameName);
-      const publishers = dates.get(name) ?? new Map<string, { date: string; files: number }>();
-      if (publishers.size === 0) dates.set(name, publishers);
+      const release = keyOf(gameName);
+      const publishers = dates.get(release) ?? new Map<string, { date: string; files: number }>();
+      if (publishers.size === 0) dates.set(release, publishers);
       const held = publishers.get(known.publisher);
       if (held === undefined) publishers.set(known.publisher, { date: known.date, files: 1 });
       else {
@@ -383,8 +392,9 @@ function releaseNames(providers: readonly ProviderRecords[]): (gameName: string)
       }
     }
   }
+  /** The publisher each release adds to its name, by release and spelling. */
   const named = new Map<string, Map<string, string>>();
-  for (const [name, publishers] of dates) {
+  for (const [release, publishers] of dates) {
     if (publishers.size < 2) continue;
     // Shortest first, so `Hewson` gathers `Hewson Consultants` whichever a source lists first.
     const spellings = [...publishers.keys()].sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
@@ -401,20 +411,20 @@ function releaseNames(providers: readonly ProviderRecords[]): (gameName: string)
     }
     if (groups.length < 2) continue;
     groups.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : b.files - a.files || (a.label < b.label ? -1 : 1)));
-    const flags = name.indexOf(" [");
-    const names = new Map<string, string>();
+    const labels = new Map<string, string>();
     for (const { label, spellings: held } of groups.slice(1)) {
-      const tagged = flags < 0 ? `${name} (${label})` : `${name.slice(0, flags)} (${label})${name.slice(flags)}`;
       // A publisher that reads as a part of a set (`Side B`) would join it to another game.
-      if (groupName(tagged) !== tagged) continue;
-      for (const spelling of held) names.set(spelling, tagged);
+      if (groupName(`x (${label})`) !== `x (${label})`) continue;
+      for (const spelling of held) labels.set(spelling, label);
     }
-    named.set(name, names);
+    named.set(release, labels);
   }
   return (gameName) => {
     const { name } = tosecToNoIntro(gameName);
-    const names = named.get(name);
-    return names === undefined ? name : names.get(tosecPublisher(gameName)?.publisher ?? "") ?? name;
+    const label = named.get(keyOf(gameName))?.get(tosecPublisher(gameName)?.publisher ?? "");
+    if (label === undefined) return name;
+    const flags = name.indexOf(" [");
+    return flags < 0 ? `${name} (${label})` : `${name.slice(0, flags)} (${label})${name.slice(flags)}`;
   };
 }
 
@@ -501,10 +511,13 @@ function gamesOf(provider: ProviderRecords, nameOf: (gameName: string) => string
   }
   const out: DatRecord[][] = [];
   for (const records of games.values()) {
-    // The best form names a file of several, a disk before a tape, and of one form the first by name: never
-    // the one a source happened to list first, which moves between its builds.
-    if (forms.length > 0 && records.length > 1) {
-      records.sort((a, b) => formRank(a.romName, forms) - formRank(b.romName, forms) || (a.romName < b.romName ? -1 : a.romName > b.romName ? 1 : a.sha1 < b.sha1 ? -1 : 1));
+    const alternate = (record: DatRecord): boolean => /\[a[0-9]*(?:\s[^\]]*)?\]/.test(record.romName);
+    // The best form names a file of several, a disk before a tape, and of one form one that is no alternate, then
+    // the first by name: never the one a source happened to list first, which moves between its builds. A disc's
+    // files, and a set of raw chips, are parts of one thing and stay as they came.
+    const ordered = forms.length > 0 && !records.some((record) => SHEET.test(record.romName)) && records.some((record) => formRank(record.romName, forms) < forms.length);
+    if (ordered) {
+      records.sort((a, b) => formRank(a.romName, forms) - formRank(b.romName, forms) || Number(alternate(a)) - Number(alternate(b)) || (a.romName < b.romName ? -1 : a.romName > b.romName ? 1 : a.sha1 < b.sha1 ? -1 : 1));
     }
     /**
      * **A disc's files are told apart by their extension** when the game has a sheet. A TOSEC disc's
@@ -521,7 +534,6 @@ function gamesOf(provider: ProviderRecords, nameOf: (gameName: string) => string
       const file = tosecToNoIntro(name);
       return `${file.name} ${file.media}${disc ? extensionSuffix(record.romName) : ""}`.toLowerCase();
     };
-    const alternate = (record: DatRecord): boolean => /\[a[0-9]*(?:\s[^\]]*)?\]/.test(record.romName);
     const byFile = new Map<string, DatRecord>();
     for (const record of records) {
       const key = fileKey(record);
@@ -531,8 +543,8 @@ function gamesOf(provider: ProviderRecords, nameOf: (gameName: string) => string
         continue;
       }
       // The same file again: another good copy, unless it is the same dump listed twice. The one that
-      // is not an alternate names it.
-      const [kept, other] = alternate(held) && !alternate(record) ? [record, held] : [held, record];
+      // is not an alternate names it, unless the forms have ordered them.
+      const [kept, other] = !ordered && alternate(held) && !alternate(record) ? [record, held] : [held, record];
       const alt = new Set([...(kept.altSha1 ?? []), ...(other.altSha1 ?? [])]);
       if (other.sha1 && other.sha1.toLowerCase() !== kept.sha1.toLowerCase()) alt.add(other.sha1.toLowerCase());
       alt.delete(kept.sha1.toLowerCase());
@@ -606,25 +618,58 @@ export function mergeProviders(primary: ProviderRecords, others: readonly Provid
     report.renamed += 1;
   };
 
+  /** Sets to name, once every game is listed: a set given a name a later lone disk has would take the disk in. */
+  const setNames: Array<() => void> = [];
+
+  /**
+   * **A new one-file game with a copy that is another game's own file is that game** (`forms`), under the better
+   * authority's name: No-Intro lists the tape, and TOSEC the tape beside its disk. The better form stands for it. A
+   * game whose name says more than a region is that file's alone, and so keeps the file to itself.
+   */
+  const joinByCopy = (record: DatRecord): boolean => {
+    const owners = (record.altSha1 ?? []).map((sha1) => byDump.get(sha1.toLowerCase())).filter((game): game is Listed => game !== undefined && game.records.length === 1 && regionOnly(game.records[0]!.gameName));
+    const owner = owners.sort((a, b) => (a.records[0]!.gameName < b.records[0]!.gameName ? -1 : 1))[0];
+    if (owner === undefined || isPart(record.romName)) return false;
+    const held = owner.records[0]!;
+    const own = [record.sha1, ...(record.altSha1 ?? [])].map((sha1) => sha1.toLowerCase()).filter((sha1) => sha1 !== "" && (byDump.get(sha1) ?? owner) === owner);
+    const best = formRank(record.romName, forms) < formRank(held.romName, forms) ? { ...record, gameName: held.gameName } : held;
+    owner.records[0] = withCopies(best, [held.sha1, ...(held.altSha1 ?? []), ...own]);
+    for (const sha1 of own) byDump.set(sha1, owner);
+    return true;
+  };
+
   for (const records of gamesOf(primary, nameOf, forms)) add(records, records[0]!.authority ?? primary.authority);
 
   const ranked = [...others].sort((a, b) => RANK[a.authority] - RANK[b.authority]);
   for (const provider of ranked) {
-    for (const records of gamesOf(provider, nameOf, forms)) {
-      const known = records.map((record) => byDump.get(dumpKey(record)));
+    for (let records of gamesOf(provider, nameOf, forms)) {
+      let known = records.map((record) => byDump.get(dumpKey(record)));
+      if (forms.length > 0 && known.some((game) => game !== undefined)) {
+        // A set beside a whole-game file that is listed already (two disk sides and a tape) is still a set.
+        const rest = records.filter((_, at) => known[at] === undefined);
+        if (rest.length > 1 && rest.every((record) => isPart(record.romName)) && records.every((record, at) => known[at] === undefined || !isPart(record.romName))) {
+          records = rest;
+          known = rest.map(() => undefined);
+        }
+      }
       if (known.some((game) => game !== undefined)) {
         // Listed already. A better authority names a one-file game it lists the same dump of.
         const owner = known[0];
         if (records.length === 1 && owner !== undefined && owner.records.length === 1 && RANK[provider.authority] < RANK[owner.authority]) {
           const held = owner.records[0]!;
           const better = records[0]!;
-          if (dumpKey(held) === dumpKey(better) && held.gameName !== better.gameName) {
+          const free = forms.length === 0 || nameKey(held.gameName) === nameKey(better.gameName) || !names.has(nameKey(better.gameName));
+          if (dumpKey(held) === dumpKey(better) && held.gameName !== better.gameName && free) {
             owner.records[0] = { ...held, gameName: better.gameName, romName: better.romName, ...(better.cloneOf !== undefined ? { cloneOf: better.cloneOf } : {}) };
             owner.authority = provider.authority;
+            names.add(nameKey(better.gameName));
             report.renamed += 1;
           } else if (forms.length > 0 && held.gameName !== better.gameName) nameByCopy(owner, better, provider.authority);
         } else if (forms.length > 0 && records.length === 1 && owner !== undefined && owner.records.length > 1 && RANK[provider.authority] < RANK[owner.authority]) {
-          nameByCopy(owner, records[0]!, provider.authority);
+          const better = records[0]!;
+          setNames.push(() => {
+            if (RANK[provider.authority] < RANK[owner.authority]) nameByCopy(owner, better, provider.authority);
+          });
         }
         // A file this provider lists beside a known one is another copy of it.
         for (const [at, record] of records.entries()) {
@@ -634,10 +679,16 @@ export function mergeProviders(primary: ProviderRecords, others: readonly Provid
         }
         continue;
       }
+      if (forms.length > 0 && records.length === 1 && joinByCopy(records[0]!)) {
+        report.alternates += 1;
+        continue;
+      }
       const key = releaseKey(records[0]!.gameName);
       const release = byRelease.get(key);
       if (records.length === 1 && release !== undefined) {
         const record = records[0]!;
+        // MAME names a chip's publisher in its file's name only, and one of another's game is no copy.
+        if (forms.length > 0 && publishersDiffer(release.records[0]!.romName, record.romName)) continue;
         for (const sha1 of [record.sha1, ...(record.altSha1 ?? [])]) {
           if (sha1 && foldAlternate(release, record, sha1, byDump)) report.alternates += 1;
         }
@@ -650,13 +701,22 @@ export function mergeProviders(primary: ProviderRecords, others: readonly Provid
         continue;
       }
       if (releases.has(key)) continue;
+      // A file that is a listed game's own is not another's copy too.
+      if (forms.length > 0) records = records.map((record) => (record.altSha1?.some((sha1) => byDump.has(sha1.toLowerCase())) ? withCopies(record, record.altSha1.filter((sha1) => !byDump.has(sha1.toLowerCase()))) : record));
       add(records, provider.authority);
       report.games.set(provider.authority, (report.games.get(provider.authority) ?? 0) + 1);
     }
   }
+  for (const name of setNames) name();
   // **A game only En-ROMs lists keeps its authority** on its records, so the import can mark it as one
   // only an archive.org account downloads (ADR-0091). Every other game's records are as they came.
   return { records: listed.flatMap((game) => (game.authority === "enroms" ? game.records.map((record) => ({ ...record, authority: game.authority })) : game.records)), report };
+}
+
+/** Whether two files' own names give two publishers that are not one. */
+function publishersDiffer(left: string, right: string): boolean {
+  const [a, b] = [tosecPublisher(left), tosecPublisher(right)];
+  return a !== null && b !== null && !samePublisher(a.publisher, b.publisher);
 }
 
 /** Whether a name says nothing of its release but its regions and languages, with one region at least. */
