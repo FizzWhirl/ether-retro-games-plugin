@@ -35,7 +35,7 @@ No single list covers everything, so the plugin merges the main ones into a sing
 - **Different versions of the same game:** Retool's clone lists, which link a game's other names and regional releases so that one version per game can pick between them.
 - **Descriptions, ratings and box art:** LaunchBox, OpenVGDB and libretro.
 
-Where several lists have the same game, it appears once, under its best name. The plugin checks for a newer catalogue every day, so there's nothing for you to update.
+Where several lists have the same game, it appears once, under its best name. The plugin checks for a newer catalogue every 15 minutes, so there's nothing for you to update.
 
 ### Every copy is checked
 

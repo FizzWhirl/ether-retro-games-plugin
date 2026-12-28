@@ -6,6 +6,10 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ## [Unreleased]
 
+### Changed
+
+- **A newer catalogue arrives within the hour, not up to a day later.** The plugin asks for it every 15 minutes, with one small request.
+
 ## [1.0.3] - 2026-12-28
 
 ### Changed

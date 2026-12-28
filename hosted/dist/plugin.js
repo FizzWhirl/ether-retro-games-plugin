@@ -9666,17 +9666,22 @@ ${credentials.password}`;
      * budget for the work the sync exists to do. The bound is deliberately small: these
      * are 73 requests to one host, and the platform survey already observed
      * rate-limiting behaviour, so it is not a licence for 73 parallel connections.
+     *
+     * An address several platforms share, as those from the built catalogue do, is asked once.
      */
     async changed(sources, stored) {
       const out = new Array(sources.length);
       let next = 0;
+      const asked = /* @__PURE__ */ new Map();
       const worker = async () => {
         for (; ; ) {
           const index = next;
           next += 1;
           const source = sources[index];
           if (source === void 0) return;
-          const answer = await this.print(source.url);
+          const asking = asked.get(source.url) ?? this.print(source.url);
+          asked.set(source.url, asking);
+          const answer = await asking;
           if ("detail" in answer) {
             out[index] = {
               slug: source.slug,
@@ -24454,6 +24459,13 @@ ${zip}`;
     const meta = prebuilt === null ? null : await store.platform(source.slug);
     return meta?.source?.prebuilt ? { ...source, url: prebuilt + prebuiltIndexName() } : source;
   }
+  var RELEASE_PRINT = "built-catalogue";
+  async function newRelease(kv, refresher, base2) {
+    if (base2 === null) return null;
+    const answer = await refresher.print(base2 + prebuiltIndexName());
+    if ("detail" in answer) return null;
+    return compare(await recalled(kv, RELEASE_PRINT), answer.print) === "changed" ? answer.print : null;
+  }
   var LEFT_OUT_MIN_MS = 5e3;
   function pinnedSources() {
     return PINNED_PLATFORMS.filter((platform2) => platform2.url !== null).map((platform2) => ({
@@ -24983,11 +24995,13 @@ ${zip}`;
         name: "check",
         run: async (budget) => {
           const before2 = refreshed + partial;
+          const built = (slug) => stateFor(slug).meta?.prebuilt === true;
+          const released = await newRelease(host.kv, refresher, prebuilt !== null && sources.some(({ slug }) => built(slug)) && budget.canStart(CHECK_ESTIMATE_MS) ? prebuilt : null);
           const due = [];
           for (const source of sources) {
             const work = checkWork(stateFor(source.slug), at());
             if (work === null) continue;
-            if (work === "fresh") {
+            if (work === "fresh" && !(released !== null && built(source.slug))) {
               checkedRecently += 1;
               continue;
             }
@@ -24997,7 +25011,9 @@ ${zip}`;
             if (!budget.canStart(CHECK_ESTIMATE_MS)) {
               deferred += due.length;
             } else {
-              for (const check of await refresher.changed(due, (slug) => recalled(host.kv, slug))) {
+              const checks = await refresher.changed(due, (slug) => recalled(host.kv, slug));
+              if (released !== null && checks.every((check) => !built(check.slug) || check.freshness === "unchanged")) await remember(host.kv, RELEASE_PRINT, released);
+              for (const check of checks) {
                 if (check.detail) {
                   recordFailure(`${check.slug}: could not check (${check.detail})`);
                   continue;
