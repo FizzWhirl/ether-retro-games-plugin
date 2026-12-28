@@ -134,7 +134,7 @@ describe("releases offered to a viewer", () => {
     assert.deepEqual(both.sources.map((entry: { id: string }) => entry.id), ["AA".repeat(20), "BB".repeat(20)]);
     const none = await rankByDebridCache(host, [source("BB".repeat(20))]);
     assert.deepEqual(none.sources.map((entry: { id: string }) => entry.id), ["BB".repeat(20)]);
-    assert.match(none.reasons[0]!, /holds none of this torrent/);
+    assert.match(none.reasons[0]!, /this torrent is not known to be cached/);
   });
 
   it("put copies of one SHA-1 in one tier, ahead of the rest, so Ether can race them (ether#734)", async () => {

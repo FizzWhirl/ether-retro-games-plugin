@@ -11,6 +11,10 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 - **A newer catalogue starts arriving within 15 minutes, not up to a day later.** The plugin asks for it every 15 minutes, with one small request, then brings the platforms up to date one after another.
 - **An update of a platform whose games did not change is much quicker.** With one release per game on, every update chose each game's release again, eight minutes for PlayStation 2. The choice is now kept until the games, your choices or the known copies change, so the first update after installing this version still takes the time.
 
+### Fixed
+
+- **A torrent your debrid service has not confirmed is described as "not known to be cached"**, no longer as one it does not hold. Real-Debrid, AllDebrid and Debrid-Link cannot always say. What plays, and in what order, is the same.
+
 ## [1.0.3] - 2026-12-28
 
 ### Changed

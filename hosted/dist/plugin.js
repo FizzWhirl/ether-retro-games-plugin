@@ -29324,7 +29324,7 @@ ${zip}`;
     return {
       sources: [...held2, ...uncached],
       reasons: [
-        held2.length === 0 ? `the operator's debrid holds none of ${sources.length === 1 ? "this torrent" : `these ${sources.length} torrents`}; Ether downloads one if the owner allows uncached torrents` : `${held2.length} of ${sources.length} are cached by the operator's debrid and come first`
+        held2.length === 0 ? `${sources.length === 1 ? "this torrent is not" : `none of these ${sources.length} torrents is`} known to be cached by the operator's debrid; Ether tries at play` : `${held2.length} of ${sources.length} are known to be cached by the operator's debrid and come first`
       ]
     };
   }

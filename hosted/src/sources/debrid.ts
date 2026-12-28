@@ -49,7 +49,11 @@ export interface SourceCandidate {
 export interface Availability {
   /** False when nothing could be asked, so a caller must not read {@link cached} as "none". */
   checked: boolean;
-  /** Upper-cased hashes the debrid already holds. */
+  /**
+   * Upper-cased hashes the debrid is known to hold already. **One left out is not known to be uncached**:
+   * Real-Debrid, AllDebrid and Debrid-Link have no such check (`CheckCached` is `ErrUnsupported`,
+   * Ether v0.4.2), and Ether answers their torrents, and a throttled service's, as it answers an uncached one.
+   */
   cached: Set<string>;
   /** Why the check could not run, for the answer's `reasons`. Empty when it ran. */
   reason: string;
