@@ -76,7 +76,8 @@ platform already holding the build's blob is not downloaded or published again.
 
 **5. The daily check asks the build.** A platform adopted from the build is marked
 (`source.prebuilt`); its freshness check is a HEAD of `catalogue.json` rather than of its sources, and
-a change adopts it again.
+a change adopts it again. Since 2026-12-28 maintenance asks for that file at every run (15 minutes), one HEAD
+for all platforms, so an install starts on a new build within 15 minutes rather than within a day.
 
 **6. Building on the device stays, as the fallback.** It is the code CI runs, not a second path. It
 runs for a platform when the build cannot be had: no release for this import format (a plugin

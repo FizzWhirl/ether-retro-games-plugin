@@ -54,7 +54,7 @@ import { INGEST_FORMAT, Ingest, pinnedSignature, type IngestStatus } from "../so
 import { prebuiltBase, prebuiltIndexName, prebuiltPrint } from "../sources/prebuilt.ts";
 import { prebuiltLibrary } from "../sources/software-library.ts";
 import { PINNED_PLATFORMS } from "../sources/pinned.ts";
-import { Refresher, recalled, remember } from "../sources/refresh.ts";
+import { compare, Refresher, recalled, remember, type Fingerprint } from "../sources/refresh.ts";
 import { advanceSetIndex } from "../providers/set-index-build.ts";
 import { ArchiveOrgProvider } from "../providers/archiveorg.ts";
 import { KEY as RROMS_KEY, RRomsIndexer, readyRRoms, repairRRoms } from "../sources/rroms.ts";
@@ -430,6 +430,20 @@ export async function adoptSource(
 export async function checkedSource(store: Pick<IndexStore, "platform">, source: { slug: string; url: string }, prebuilt: string | null): Promise<{ slug: string; url: string }> {
   const meta = prebuilt === null ? null : await store.platform(source.slug);
   return meta?.source?.prebuilt ? { ...source, url: prebuilt + prebuiltIndexName() } : source;
+}
+
+/** Where the built catalogue every platform from it holds is remembered, beside the platforms' own fingerprints. */
+const RELEASE_PRINT = "built-catalogue";
+
+/**
+ * The fingerprint of the built catalogue at `base` when it is not the one every platform from it is
+ * known to hold, else null. One that does not answer is null too: the daily check says so.
+ */
+async function newRelease(kv: KvService, refresher: Pick<Refresher, "print">, base: string | null): Promise<Fingerprint | null> {
+  if (base === null) return null;
+  const answer = await refresher.print(base + prebuiltIndexName());
+  if ("detail" in answer) return null;
+  return compare(await recalled(kv, RELEASE_PRINT), answer.print) === "changed" ? answer.print : null;
 }
 
 /** The least slice left to take a platform the owner left out out of the library. */
@@ -1239,12 +1253,19 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         //    24 h window is what turns a 15-minute heartbeat into a daily refresh: without
         //    it every tick would re-check every source, and the first unchanged answer
         //    would still cost 73 requests.
+        //
+        //    **The built catalogue is asked at every tick**, as one HEAD answers for every platform
+        //    from it: a correction published there starts on its way within the heartbeat, not a day
+        //    later. Its list is uploaded last (`scripts/catalogue-release.sh`), so what a new list names
+        //    is there to download.
         // ---------------------------------------------------------------------------
+        const built = (slug: string): boolean => stateFor(slug).meta?.prebuilt === true;
+        const released = await newRelease(host.kv, refresher, prebuilt !== null && sources.some(({ slug }) => built(slug)) && budget.canStart(CHECK_ESTIMATE_MS) ? prebuilt : null);
         const due: MaintainSource[] = [];
         for (const source of sources) {
           const work = checkWork(stateFor(source.slug), at());
           if (work === null) continue;
-          if (work === "fresh") {
+          if (work === "fresh" && !(released !== null && built(source.slug))) {
             checkedRecently += 1;
             continue;
           }
@@ -1260,7 +1281,10 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
             // for every request and recorded none of them.
             deferred += due.length;
           } else {
-            for (const check of await refresher.changed(due, (slug) => recalled(host.kv, slug))) {
+            const checks = await refresher.changed(due, (slug) => recalled(host.kv, slug));
+            // Kept once every platform from it holds it, so one this slice does not reach is still due.
+            if (released !== null && checks.every((check) => !built(check.slug) || check.freshness === "unchanged")) await remember(host.kv, RELEASE_PRINT, released);
+            for (const check of checks) {
               if (check.detail) {
                 // A source we could not check is not a source that did not change. Leave it
                 // due; the next tick tries again rather than hiding it for a day.

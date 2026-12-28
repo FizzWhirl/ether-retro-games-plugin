@@ -4,6 +4,9 @@
 measurements: search it for the feature or platform you are working on rather than reading it through.
 Move an entry to status.md's "Working" list once it has been seen on a device, and delete it here.*
 
+- **A newer built catalogue is taken at the next maintenance run** (2026-12-28, [ADR-0076](adr/0076-the-catalogue-built-once-and-downloaded.md)
+  point 5): one HEAD of its list a run, for every platform from it. Seen on the test instance: PlayStation 2 adopted at the first run
+  after a new build. Not yet seen: every platform moved in one go, timed.
 - **History names a source by where it came from and how it was checked** (2026-12-28, `sources/source-label.ts`). Not yet
   seen: an indexer's torrent or NZB, and an update.
 - **The first disc of a game published as its CHDs downloads in Argosy** (2026-12-28, `content` in `romm/routes.ts`): it

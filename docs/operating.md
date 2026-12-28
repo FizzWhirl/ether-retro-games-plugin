@@ -127,7 +127,7 @@ and its daily checks run by themselves (clean install, 2026-12-19). On install:
    ([ADR-0084](adr/0084-adopt-ether-v0.4.1-beta.1.md)).
 2. The **schedule** starts the `maintain` job every 15 minutes (the first shortly after install),
    unless the last one is still running. The job runs slices of about 20 seconds one after another
-   — publish what is imported, import what is not, re-check sources once a day, advance one set index,
+   — publish what is imported, import what is not, take a newer built catalogue, re-check sources once a day, advance one set index,
    fetch one clone list — and ends at the first slice that finds nothing to do. A Hasheous dump is read
    a slice of members at a time. The progress line says how many platforms are ready and whether any had a problem; the plugin log says what each slice did.
 3. **Games appear platform by platform** as they are imported and published. A platform's set index is

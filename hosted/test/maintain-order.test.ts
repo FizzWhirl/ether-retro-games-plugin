@@ -191,6 +191,47 @@ describe("a platform from the built catalogue", () => {
     assert.equal((await maintain(host, options)).refreshed, 0);
   });
 
+  it("takes a newer catalogue at the next run, not a day later, and asks for its list once a run", async () => {
+    const base = prebuiltBase(INGEST_FORMAT);
+    const list = base + prebuiltIndexName();
+    const pair = [FIRST, SECOND];
+    const network: Record<string, { bytes: Uint8Array }> = {};
+    const release = async (builtAt: string, title: string): Promise<void> => {
+      const build = new CatalogueBuild(builtAt);
+      for (const { slug } of pair) {
+        const target = PINNED_PLATFORMS.find((platform) => platform.slug === slug)!;
+        for (const url of [target.url!, ...(target.also ?? []).map((further) => further.url)]) build.network[url] = { bytes: utf8Encode(softlist(`${title} ${slug}`, slug === FIRST.slug ? "1" : "2")) };
+        Object.assign(network, asReleased(base, await build.platform(slug)));
+      }
+      Object.assign(network, asReleased(base, build.indexFile()));
+    };
+    let etag = '"one"';
+    await release("2026-12-10T00:00:00Z", "Alpha");
+    const host = hostWith({ network, etag: () => etag });
+    let asked = 0;
+    const fetch = host.http.fetch.bind(host.http);
+    host.http.fetch = async (request) => {
+      if (request.url === list && request.method === "HEAD") asked += 1;
+      return fetch(request);
+    };
+    const run = async () => {
+      clearPrebuiltIndex();
+      asked = 0;
+      return await maintain(host, { sources: pair, cloneLists: false, buildIndex: false });
+    };
+    assert.equal((await run()).ingested, 2);
+    await run();
+    assert.equal((await run()).refreshed, 0);
+    assert.equal(asked, 1, "nothing moved: one question for every platform");
+
+    etag = '"two"';
+    await release("2026-12-11T00:00:00Z", "Beta");
+    assert.equal((await run()).refreshed, 2);
+    assert.equal((await run()).refreshed, 0);
+    await run();
+    assert.equal(asked, 1);
+  });
+
   it("is recorded as the catalogue it was read from, when a newer one is out before it is recorded", async () => {
     const base = prebuiltBase(INGEST_FORMAT);
     const target = PINNED_PLATFORMS.find((platform) => platform.slug === FIRST.slug)!;

@@ -139,6 +139,8 @@ export class Refresher {
    * budget for the work the sync exists to do. The bound is deliberately small: these
    * are 73 requests to one host, and the platform survey already observed
    * rate-limiting behaviour, so it is not a licence for 73 parallel connections.
+   *
+   * An address several platforms share, as those from the built catalogue do, is asked once.
    */
   async changed(
     sources: ReadonlyArray<{ slug: string; url: string }>,
@@ -146,6 +148,7 @@ export class Refresher {
   ): Promise<Check[]> {
     const out: Check[] = new Array<Check>(sources.length);
     let next = 0;
+    const asked = new Map<string, ReturnType<Refresher["print"]>>();
 
     // A small worker pool rather than `Promise.all`: `Promise.all` would open one
     // connection per source at once, which is the rate-limit shape we are avoiding.
@@ -156,7 +159,9 @@ export class Refresher {
         const source = sources[index];
         if (source === undefined) return;
 
-        const answer = await this.print(source.url);
+        const asking = asked.get(source.url) ?? this.print(source.url);
+        asked.set(source.url, asking);
+        const answer = await asking;
         if ("detail" in answer) {
           out[index] = {
             slug: source.slug,
