@@ -33,7 +33,10 @@ import { extensionSuffix } from "./names.ts";
 // made the same way.
 export type Authority = "nointro" | "redump" | "mame" | "tosec" | "libretro" | "enroms" | "rapatches" | "romhacking";
 
+// @full-only
 const RANK: Record<Authority, number> = { nointro: 0, redump: 1, mame: 2, tosec: 3, libretro: 4, enroms: 5, rapatches: 6, romhacking: 7 };
+// @end-full
+// @marketplace const RANK = { nointro: 0, redump: 1, mame: 2, tosec: 3, libretro: 4 };
 
 /** One provider's records for a platform. */
 export interface ProviderRecords {
@@ -192,7 +195,10 @@ export function withoutOthers(records: readonly DatRecord[], others: readonly Da
   return elsewhere.size === 0 ? [...records] : records.filter((record) => !elsewhere.has(record.gameName));
 }
 
+// @full-only
 const AUTHORITY_NAMES: Record<Authority, string> = { nointro: "No-Intro", redump: "Redump", mame: "MAME", tosec: "TOSEC", libretro: "libretro", enroms: "En-ROMs", rapatches: "RetroAchievements", romhacking: "Romhacking.net" };
+// @end-full
+// @marketplace const AUTHORITY_NAMES = { nointro: "No-Intro", redump: "Redump", mame: "MAME", tosec: "TOSEC", libretro: "libretro" };
 
 /** The import's header with what the merge added: `… + 120 games (No-Intro 100, TOSEC 20), 300 more copies`. */
 export function mergedHeader(header: string, report: MergeReport): string {
@@ -499,7 +505,10 @@ export function mergeProviders(primary: ProviderRecords, others: readonly Provid
   }
   // **A game only En-ROMs lists keeps its authority** on its records, so the import can mark it as one
   // only an archive.org account downloads (ADR-0091). Every other game's records are as they came.
+  // @full-only
   return { records: listed.flatMap((game) => (game.authority === "enroms" ? game.records.map((record) => ({ ...record, authority: game.authority })) : game.records)), report };
+  // @end-full
+  // @marketplace return { records: listed.flatMap((game) => game.records), report };
 }
 
 /**

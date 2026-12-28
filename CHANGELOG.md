@@ -6,6 +6,10 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ## [Unreleased]
 
+### Added
+
+- A Marketplace package with downloads from your Ether indexers and the TIC-80 website.
+
 ### Fixed
 
 - **The catalogue build reads the whole of Commodore 64's game list.** It stopped at 65,535 of 169,300 entries, so more than half

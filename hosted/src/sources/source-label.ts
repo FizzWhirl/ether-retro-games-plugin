@@ -10,8 +10,10 @@ import type { PlayableSource } from "./verify.ts";
 
 /** Hosts a copy is downloaded or streamed from, by the end of their name. */
 const HOSTS: ReadonlyArray<readonly [string, string]> = [
+  // @full-only
   ["archive.org", "Internet Archive"],
   ["playstation.net", "PlayStation Network"],
+  // @end-full
   ["tic80.com", "TIC-80"],
 ];
 
@@ -44,12 +46,18 @@ function whereFrom(source: PlayableSource, debrid: string | null): string {
   if (source.release !== undefined) {
     const indexer = source.release.candidate?.indexer;
     if (source.origin === "usenet") return indexer === undefined ? "Usenet" : `${indexer} (Usenet)`;
+    // @full-only
     return `${source.origin === "torrent" ? (indexer ?? "Torrent") : "Minerva"} via ${debrid ?? "debrid"}`;
+    // @end-full
+    // @marketplace return `${indexer ?? "Torrent"} via ${debrid ?? "debrid"}`;
   }
   const url = source.url ?? source.container?.volumes[0]?.url;
   if (url !== undefined) return placeOf(url) ?? "Unknown source";
   // A set's own file is only ever kept from the Internet Archive: the debrid's copy is streamed.
+  // @full-only
   return source.from ?? (source.origin === "verified" ? "Saved copy" : INTERNET_ARCHIVE);
+  // @end-full
+  // @marketplace return "Saved copy";
 }
 
 function howChecked(source: PlayableSource): string {

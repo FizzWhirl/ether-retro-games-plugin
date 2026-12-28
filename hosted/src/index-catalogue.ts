@@ -242,12 +242,14 @@ export class IndexCatalogue implements Catalogue {
   /** The platforms the owner left out (`leftOutPlatforms`); read once per instance. */
   private readonly leftOut_: (() => Promise<ReadonlySet<string>>) | null;
   /** Whether an archive.org account is saved (`accountConfigured`); absent counts as saved. */
+  // @full-only
   private readonly archiveAccount: (() => Promise<boolean>) | null;
   /** The answer of {@link archiveAccount}, read once per instance. */
   private accountSaved: boolean | null = null;
   /** Each platform's games that only an account could download, while none is saved, by id. */
   private readonly withheldIds = new Map<string, { ids: ReadonlySet<number>; revision: string }>();
 
+  // @end-full
   /**
    * `archiveAccount` says whether an archive.org account is saved: without one, the games only
    * En-ROMs supplies (`PlatformMeta.accountOnly`, ADR-0091) are not answered by any lookup, as the
@@ -258,19 +260,24 @@ export class IndexCatalogue implements Catalogue {
     published?: PublishedReader,
     visibility?: Visibility | null,
     leftOutPlatforms?: () => Promise<ReadonlySet<string>>,
+    // @full-only
     archiveAccount?: () => Promise<boolean>,
+    // @end-full
   ) {
     this.store = store;
     this.published = published;
     this.visibility = visibility ?? null;
     this.leftOut_ = leftOutPlatforms ?? null;
+    // @full-only
     this.archiveAccount = archiveAccount ?? null;
+    // @end-full
   }
 
   /**
    * The platform's games that only an archive.org account could download, while none is saved: empty
    * with an account, or when the platform has none. Read once per platform per instance.
    */
+  // @full-only
   private async withheld(slug: string): Promise<{ ids: ReadonlySet<number>; revision: string }> {
     const held = this.withheldIds.get(slug);
     if (held !== undefined) return held;
@@ -287,6 +294,7 @@ export class IndexCatalogue implements Catalogue {
     return withheld;
   }
 
+  // @end-full
   /** The published record, read once per instance; `null` for never published or unreadable. */
   private async record(slug: string): Promise<PublishedView | null> {
     if (this.published === undefined) return null;
@@ -354,6 +362,7 @@ export class IndexCatalogue implements Catalogue {
     // **Games no source could download are not the library's**: without an archive.org account, the
     // ones only En-ROMs supplies leave the published set, or the whole index where the record cannot be
     // read, so every count, page, search and identifier list agrees with the publish.
+    // @full-only
     const { ids: withheld, revision } = await this.withheld(slug);
     if (withheld.size > 0 && ids === null) {
       const all = await this.store.ids(slug);
@@ -368,6 +377,7 @@ export class IndexCatalogue implements Catalogue {
       }
       ids = held.ids;
     }
+    // @end-full
     let set: Set<string> | null = null;
     if (ids !== null) {
       // **The owner's Rules take their games out here**, so every count, page, search and
@@ -398,7 +408,9 @@ export class IndexCatalogue implements Catalogue {
    */
   private async unlessHidden(game: Game): Promise<Game | null> {
     // A game only an archive.org account could download, while none is saved, is not answered either.
+    // @full-only
     if ((await this.withheld(game.platformSlug)).ids.has(game.id)) return null;
+    // @end-full
     if (this.visibility === null) return game;
     const externalId = gameExternalId(game.platformSlug, game.id);
     const hidden = await this.visibility.isHidden(game.platformSlug, externalId, async () =>

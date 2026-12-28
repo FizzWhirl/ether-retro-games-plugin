@@ -28,11 +28,19 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { full } from "../src/editions/full.mjs";
+import { marketplace, marketplaceSources } from "../src/editions/marketplace.mjs";
 import { missingGlobals } from "./guest-globals.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
-const OUT = resolve(ROOT, "dist/plugin.js");
+const args = process.argv.slice(2).filter((arg) => arg !== "--check");
+if (args.length !== 0 && args.join(" ") !== "--edition marketplace") {
+  throw new Error("Usage: build.mjs [--check] [--edition marketplace]");
+}
+const isMarketplace = args.length > 0;
+const edition = isMarketplace ? { ...marketplace, plugins: [marketplaceSources(ROOT)] } : full;
+const OUT = resolve(ROOT, isMarketplace ? "../.tmp/marketplace/plugin.js" : "dist/plugin.js");
 
 /**
  * Node built-ins that must not appear in the bundle.
@@ -73,6 +81,7 @@ async function bundle() {
     sourcemap: false,
     metafile: true,
     logLevel: "silent",
+    ...edition,
   });
 
   const problems = [];

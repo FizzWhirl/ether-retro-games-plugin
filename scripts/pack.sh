@@ -3,7 +3,8 @@
 # else. CI, the release workflow and hosted/scripts/install-test.sh all package through this, so what
 # is tested is what ships.
 #
-#   scripts/pack.sh [out.etherpkg]     default: .tmp/retro-games-<version>.etherpkg
+#   scripts/pack.sh [--edition marketplace] [out.etherpkg]
+# The Marketplace edition uses a different default filename.
 #
 # It does not build: run `npm run build` (or the gate) in hosted/ first. Prints the package's path.
 set -euo pipefail
@@ -12,7 +13,15 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 version="$(node -p 'require("./manifest.json").version')"
-out="${1:-.tmp/retro-games-$version.etherpkg}"
+edition=full
+if [[ ${1:-} == --edition ]]; then
+  [[ ${2:-} == marketplace ]] || { echo "pack: unknown edition" >&2; exit 1; }
+  edition=marketplace
+  shift 2
+fi
+suffix=""
+[[ $edition == full ]] || suffix="-marketplace"
+out="${1:-.tmp/retro-games-$version$suffix.etherpkg}"
 
 # The manifest's entry and icon must be in the package, or the install is refused.
 entry="$(node -p 'require("./manifest.json").ether.runtime.entry')"
@@ -22,6 +31,7 @@ logos=()
 while IFS= read -r logo; do [ -n "$logo" ] && logos+=("$logo"); done < <(node -p '(require("./manifest.json").ether.contributes.integrations ?? []).map((i) => i.logo ?? "").join("\n")')
 files=(manifest.json settings.schema.json "$icon" "$entry" "${logos[@]}")
 for f in "${files[@]}"; do
+  [[ $edition == marketplace && $f == "$entry" ]] && continue
   [ -f "$f" ] || { echo "pack: $f is missing (the manifest names it)" >&2; exit 1; }
 done
 
@@ -32,8 +42,20 @@ stage="$(mktemp -d "${TMPDIR:-/tmp}/ether-romm-pack.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 for f in "${files[@]}"; do
   mkdir -p "$stage/$(dirname "$f")"
-  cp "$f" "$stage/$f"
+  if [[ $edition == marketplace && $f == "$entry" ]]; then
+    cp .tmp/marketplace/plugin.js "$stage/$f"
+  else
+    cp "$f" "$stage/$f"
+  fi
   touch -t 202601010000 "$stage/$f"
 done
+if [[ $edition == marketplace ]]; then
+  node scripts/marketplace-metadata.mjs "$stage"
+  cp icon-marketplace.svg "$stage/icon-marketplace.svg"
+  touch -t 202601010000 "$stage/manifest.json" "$stage/settings.schema.json" "$stage/icon-marketplace.svg"
+  for i in "${!files[@]}"; do
+    if [[ ${files[$i]} == "$icon" ]]; then files[$i]=icon-marketplace.svg; fi
+  done
+fi
 (cd "$stage" && zip -X -q -D "$root/$out" "${files[@]}")
 echo "$out"

@@ -18,13 +18,17 @@ import {
 } from "../intake/resolve.ts";
 import { budgetFor } from "../intake/budget.ts";
 import { noteResolved } from "../intake/guided-setup.ts";
+// @full-only
 import { isMinerva } from "../providers/minerva.ts";
+// @end-full
 import { loadProviders, orderProviders } from "../providers/registry.ts";
 import { wireSource } from "../sources/source-label.ts";
 import { verifyInArchive, type PlayableSource } from "../sources/verify.ts";
 import { writtenCueSheet } from "../sources/cue-sheet.ts";
 import { sha1Hex } from "../sources/sha1.ts";
+// @full-only
 import { NoPayStationProvider } from "../providers/nopaystation.ts";
+// @end-full
 import type { Context } from "../romm/routes.ts";
 import { appendAll } from "../guest-limits.ts";
 import { INDEX_SLICE_MS, buildPlatformIndex } from "./jobs.ts";
@@ -33,12 +37,16 @@ import { extrasOf } from "../sources/extras-index.ts";
 import { discOfSet, discPlanKeyOf } from "../sources/whole-archive.ts";
 import { readScope, scopeSource, type TicketScope } from "../sources/ticket-scope.ts";
 import { isDiscPlatform } from "../sources/platforms.ts";
+// @full-only
 import { completeDisc, prepareWhole, wholeSource } from "../intake/whole.ts";
+// @end-full
 import { accessOf } from "../intake/health-census.ts";
 import { jobLine } from "../intake/job-line.ts";
+// @full-only
 import { listedCopySource, prepareListedCopy } from "../intake/listed-copy.ts";
 import { chdSource, prepareChd } from "../intake/disc-chd.ts";
 import { chdSetAnswer, prepareChdSet, type ChdSetHint } from "../intake/chd-set.ts";
+// @end-full
 import { setMark, setPreparedKey, sheetAbsent, type SetPreparedMark } from "../intake/set-state.ts";
 import { gameIdOf, itemIdOf, jobLabel, requestTitle, safeJson } from "../intake/request.ts";
 import { PENDING_RETRY_MS, currentSources, debridFor, indexerChoice, isArchiveOrgProvider, play, type PlayAnswer, type PlayHints } from "../intake/play.ts";
@@ -48,8 +56,10 @@ import { httpFailuresIn, noteFailure, noteFailures } from "../sources/health-log
 import { mayPass } from "../sources/retry-wait.ts";
 import { readAdded } from "../sources/store.ts";
 import { EVERY_KIND } from "../sources/release-kinds.ts";
+// @full-only
 import { preparePackSet } from "../intake/pack-set.ts";
 import { preparePatched } from "../intake/patched.ts";
+// @end-full
 
 export function toPart(part: unknown): Part {
   const p = part as Partial<Part> | null;
@@ -100,6 +110,7 @@ function readHints(body: unknown): PlayHints | null {
   const partIndex = parsed?.partIndex;
   // **A game published as its discs' CHDs** (`intake/chd-set.ts`): its parts are the ZIP of the CHDs,
   // and its catalogue files ride beside them, which every scoped ticket still reads.
+  // @full-only
   const chd = hints as { chdSet?: unknown; catalogue?: unknown };
   if (Array.isArray(chd.chdSet) && Array.isArray(chd.catalogue) && typeof hints.zipName === "string") {
     const discs = chd.chdSet as ChdSetHint[];
@@ -117,6 +128,8 @@ function readHints(body: unknown): PlayHints | null {
       chdSet: { platformSlug: String(hints.platformSlug ?? ""), zipName: hints.zipName, discs, chds, part },
     };
   }
+  // @end-full
+  // @marketplace if (Array.isArray((hints as { chdSet?: unknown }).chdSet) || files.some((file) => /\.rap$/i.test(file.rom))) return null;
   const base = {
     platformSlug: String(hints.platformSlug ?? ""),
     partCount: raw.length,
@@ -164,16 +177,21 @@ async function prepareFile(
   }
   // **A PSN licence is written from NoPayStation's key** (ADR-0090): the catalogue lists its 16 bytes'
   // SHA-1, and no set holds it.
+  // @full-only
   if (part.sha1 && /\.rap$/i.test(part.rom)) return await prepareLicence(ctx, part);
+  // @end-full
   // **A RetroAchievements or Romhacking.net hack or translation is made from its base** (ADR-0101,
   // ADR-0105): the base fetched as this job fetches any file, then patched. Null when the catalogue says
   // no patch makes this file.
+  // @full-only
   const patched = await preparePatched(ctx.host, part, platformSlug, async (base, baseTitle) => await prepareFile(ctx, base, baseTitle, platformSlug));
   if (patched !== null) return patched;
+  // @end-full
   // **The set's archive first.** A set's files usually sit in one archive, and finding it is the
   // expensive part: archive.org searches through every provider tier, about 22 s a file, measured
   // live on a 14-file Neo Geo set whose name the set index does not know. Checking the archive the
   // previous file was found in is one host extract against a cached copy.
+  // @full-only
   if (hint !== undefined) {
     const verdict = await verifyInArchive(
       new BlobStore(ctx.host, LIBRARY_KEY),
@@ -186,6 +204,7 @@ async function prepareFile(
       return { note: `${part.rom}: verified`, found: true, archive: hint };
     }
   }
+  // @end-full
   const options = await providerOptions(ctx.host);
   const providers = orderProviders(loadProviders(ctx.host, options).providers).filter(
     (candidate) => candidate.candidates !== undefined || candidate.verified !== undefined || candidate.wrappers !== undefined,
@@ -210,7 +229,10 @@ async function prepareFile(
         ? // Named by where it came from, so the owner can tell which source served the bytes.
           `${part.rom}: verified${source.label ? ` from ${source.label}` : ""}`
         : matched
+          // @full-only
           ? `${part.rom}: matched by its published digest; remembered for streaming from archive.org`
+          // @end-full
+          // @marketplace ? `${part.rom}: matched by its published digest`
           : `${part.rom}: offered for streaming, not verified`;
   const found = source !== undefined && (source.blobRef !== undefined || matched);
   return { note, found, ...(answer.archive === undefined ? (hint === undefined ? {} : { archive: hint }) : { archive: answer.archive }) };
@@ -231,6 +253,7 @@ function missedBecause(reasons: readonly string[]): string {
 }
 
 /** A PSN game's licence, from NoPayStation's catalogue, kept as a verified file when its SHA-1 is the listed one. */
+// @full-only
 async function prepareLicence(ctx: Context, part: Part): Promise<{ note: string; found: boolean }> {
   const loaded = loadProviders(ctx.host, await providerOptions(ctx.host)).providers;
   const nps = loaded.find((candidate): candidate is NoPayStationProvider => candidate instanceof NoPayStationProvider);
@@ -243,6 +266,7 @@ async function prepareLicence(ctx: Context, part: Part): Promise<{ note: string;
   return { note: `${part.rom}: written from NoPayStation's key, checksum matched`, found: true };
 }
 
+// @end-full
 /** The slowest a play's download is expected to run, for how long it holds its lease: 1 MB/s. */
 const PREPARE_ASSUMED_BPS = 1_000_000;
 
@@ -329,6 +353,7 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
   let wholeScope: { disc: number | null } | null = null;
   switch (scope.kind) {
     // An update or DLC is the debrid's release (ADR-0042): nothing to prepare.
+    // @full-only
     case "extra":
       return json(200, { done: true, progress: jobLine("ready", "An update or DLC comes from the debrid service.") });
     // A listed archive is fetched at once: no indexer's release or proven file answers its ticket (ADR-0070).
@@ -353,12 +378,20 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
     case "whole":
       wholeScope = scope;
       break;
+    // @end-full
+    // @marketplace case "extra":
+    // @marketplace case "quicker":
+    // @marketplace case "chd":
+    // @marketplace case "whole":
+    // @marketplace   return json(200, { done: true, progress: jobLine("unusable", "No copy is available for this download") });
     // The game itself: every step below, or its discs' CHDs when it is published as them.
     case "game":
+      // @full-only
       if (hints?.chdSet !== undefined) {
         const next = Number((safeJson(ctx.body) as { continuation?: { next?: unknown } } | null)?.continuation?.next ?? 0);
         return json(200, await prepareChdSet(ctx.host, { ...hints.chdSet, title: title || hints.chdSet.zipName }, Number.isInteger(next) ? next : 0));
       }
+      // @end-full
       break;
     default: {
       const unread: never = scope;
@@ -385,6 +418,7 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
   const downloadFirst = indexerPart !== undefined && wholeScope === null && downloadsBeforeSearch(indexerPart.size);
   if (!downloadFirst) await searchIndexers();
 
+  // @full-only
   if (platformSlug !== "") {
     const indexer = new CollectionIndexer(ctx.host.kv, { blobs: new BlobStore(ctx.host, LIBRARY_KEY) });
     if ((await indexer.readiness(platformSlug)) !== "complete") {
@@ -416,6 +450,7 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
     const whole = await prepareWhole(ctx, wholeScope, { platformSlug, title, ...(hints.zipName === undefined ? {} : { zipName: hints.zipName }), files: hints.files });
     return json(200, { done: true, progress: jobLine(whole.ready ? "ready" : "unusable", whole.note) });
   }
+  // @end-full
   let verdict: Parameters<typeof jobLine>[0] = "nothing";
   if (hints !== null && hints.zipRun === 0) {
     // **The first part of a zipped set stands for the whole download**, so every disc not yet proved
@@ -425,7 +460,11 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
     // reply's `continuation` (`action_jobs.go`), so the next disc to look at rides there. The set is
     // marked prepared when the last one is done, whatever the outcome, so a disc no source holds
     // cannot keep the download "preparing" for ever.
+    // @full-only
     const { next: start, archive: hint } = readSetProgress(ctx.body);
+    // @end-full
+    // @marketplace const { next: start } = readSetProgress(ctx.body);
+    // @marketplace const hint = undefined;
     // The mark names only a file that was tried and missed. The files after it were never tried, and
     // naming them refused a later set that held only those (`setState`).
     const missing: string[] = [];
@@ -438,6 +477,7 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
     const order = [...hints.files.filter((file) => /\.cue$/i.test(file.rom)), ...hints.files.filter((file) => !/\.cue$/i.test(file.rom))];
     // The set's files with any it gained in an earlier call (`completeDisc`): this request still
     // carries the item as it was when the download began.
+    // @full-only
     const gameId = gameIdOf(safeJson(ctx.body));
     let files: Part[] = hints.files;
     if (gameId !== null) {
@@ -451,11 +491,14 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
       if (together > 0) notes.push(`${together} of ${hints.files.length} files read together from their pack`);
       await ctx.keepAlive?.();
     }
+    // @end-full
+    // @marketplace const files = hints.files;
     for (let index = start; index < order.length; index += 1) {
       const part = order[index]!;
       const proved = proofKey(part) !== "" && (await checkVerified(ctx.host, proofKey(part))).blob !== null;
       const prepared = proved ? null : await prepareFile(ctx, part, title, platformSlug, hint, {}, hints.files.map((file) => file.rom));
       let absent = await sheetAbsent(ctx.host, part, files);
+      // @full-only
       if (absent.length > 0 && gameId !== null) {
         // **The disc's missing tracks from its own archive in a trusted set** (ADR-0060).
         const completed = await completeDisc(ctx, { platformSlug, title, gameId, sheet: part.rom, absent, files }).catch(
@@ -472,6 +515,7 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
         }
         await ctx.keepAlive?.();
       }
+      // @end-full
       if (absent.length > 0) {
         notes.push(`stopped: ${part.rom} names ${absent.length} file${absent.length === 1 ? "" : "s"} the catalogue does not hold for this disc (${absent[0]}${absent.length > 1 ? ", …" : ""})`);
         sheets.push({ sha1: part.sha1, absent });
@@ -512,11 +556,16 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
   } else if (hints !== null && hints.parts.length === 1) {
     const part = hints.parts[0]!;
     // A continuation that says `minerva` already ran the verification half; only the index is left.
+    // @full-only
     const resumingMinerva = (safeJson(ctx.body) as { continuation?: { minerva?: unknown } } | null)?.continuation?.minerva === true;
+    // @end-full
     // Whether this job proved or matched a copy; a continuation's earlier call is not known, so only
     // the verified blob below speaks for it.
     let found = false;
+    // @full-only
     if (!resumingMinerva) {
+    // @end-full
+    // @marketplace {
       const prepared = await prepareFile(ctx, part, title, platformSlug, undefined, { streams: hints.zipName === undefined }, hints.files.map((file) => file.rom));
       notes.push(prepared.note);
       found = prepared.found;
@@ -526,6 +575,7 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
     // the verified tiers find nothing, and replies pending when its listings were never fetched: a
     // listing can be 8 MB and take a minute to download, which a playback call cannot hold.
     const verified = proofKey(part) !== "" && (await checkVerified(ctx.host, proofKey(part))).blob !== null;
+    // @full-only
     if (!verified && hints.zipName === undefined && platformSlug !== "") {
       const step = await prepareMinervaIndex(ctx, platformSlug);
       if (step !== null) {
@@ -536,6 +586,7 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
         }
       }
     }
+    // @end-full
     verdict = verified || found ? "ready" : others ? "others" : "none";
     // **The job's verdict, once it has finished** (`intake/no-source.ts`, #3). The resolve answered
     // pending so this job could look; with nothing proved it would answer pending again, and Ether
@@ -575,6 +626,7 @@ async function heldByDebrid(host: Host, hints: { platformSlug: string; zipName?:
  * one fetch's worth (`MINERVA_FETCH_MS`) to spare, so the next call reads on from the listings it
  * stored.
  */
+// @full-only
 async function prepareMinervaIndex(ctx: Context, platformSlug: string): Promise<{ note: string; files: number; more: boolean } | null> {
   const minerva = loadProviders(ctx.host, await providerOptions(ctx.host)).providers.find(isMinerva);
   if (minerva === undefined) return null;
@@ -592,6 +644,7 @@ async function prepareMinervaIndex(ctx: Context, platformSlug: string): Promise<
   return { note, files, more: needsFetch === true && Date.now() < budget.deadlineAt - MINERVA_FETCH_MS };
 }
 
+// @end-full
 /**
  * What a build keeps back before it starts another listing. A large one takes up to a minute
  * (`listingPage`), so a call can pass its slice by that much; its seat outlasts it.
@@ -661,11 +714,13 @@ export async function resolveKindsItem(ctx: Context, rawBody: unknown): Promise<
     return await wireReply(ctx.host, answer);
   }
   if (!hints) return await wireReply(ctx.host, { sources: [], reasons: ["the item carries no file hints"] });
+  // @full-only
   if (hints.chdSet !== undefined) {
     const answer = await chdSetAnswer(ctx.host, { ...hints.chdSet, title: requestTitle(body) || hints.chdSet.zipName });
     await noteSources(ctx, body, answer);
     return await wireReply(ctx.host, answer);
   }
+  // @end-full
   const answer = await play(ctx.host, { hints, title: requestTitle(body) }, budget.deadlineAt);
   await noteSources(ctx, body, answer);
   return await playReply(ctx.host, answer);
@@ -722,6 +777,7 @@ export type ProviderToggleSettings = Record<string, boolean>;
  * The answer for a source-scoped ticket, by its scope. Every scope a ticket can carry is answered here;
  * the compiler holds the switch to all of them, so a new one cannot be minted and then go unread.
  */
+// @full-only
 async function scopedAnswer(
   host: Host,
   scope: Exclude<TicketScope, { kind: "game" }>,
@@ -758,6 +814,8 @@ async function scopedAnswer(
   }
 }
 
+// @end-full
+// @marketplace async function scopedAnswer() { return { sources: [], reasons: ["No copy is available for this download"] }; }
 /** The game, or one disc of it, a CHD ticket names: the disc's own title and files. */
 function chdDisc<T extends { rom: string }>(disc: number | null, title: string, files: T[]): { title: string; files: T[] } | null {
   if (disc === null) return { title, files };
@@ -769,6 +827,7 @@ function chdDisc<T extends { rom: string }>(disc: number | null, title: string, 
  * debrid held when the extras were indexed. The exact length from the torrent is declared, so Ether
  * refuses anything else; the zip is served as it is, and Argosy unpacks it.
  */
+// @full-only
 export async function extraSource(host: Host, body: unknown, at: number | null): Promise<ResolveResponse> {
   const source = scopeSource({ kind: "extra", at });
   const itemId = itemIdOf(body);
@@ -796,4 +855,5 @@ export async function extraSource(host: Host, body: unknown, at: number | null):
     reasons: [],
   };
 }
+// @end-full
 

@@ -29,6 +29,7 @@
 // whose hash is wrong, ids another platform already holds): the import the build runs is this one.
 
 import type { Host } from "../host.ts";
+// @marketplace import { catalogueIndex, catalogueMetadata } from "../editions/marketplace.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { intoTemporary, normaliseRef } from "./blob.ts";
 import { utf8Decode, base64Decode } from "./bytes.ts";
@@ -153,7 +154,10 @@ export async function prebuiltIndex(host: Host, base: string, format: number, no
   const held = indexes.get(base);
   if (held !== undefined && now - held.at < INDEX_FOR_MS) return held.index;
   const { text, print } = await fetchText(host, base + prebuiltIndexName());
+  // @full-only
   const index = JSON.parse(text) as PrebuiltIndex;
+  // @end-full
+  // @marketplace const index = catalogueIndex(JSON.parse(text));
   if (index.version !== PREBUILT_VERSION) throw new NotPrebuilt(`the built catalogue is version ${index.version}, and this plugin reads ${PREBUILT_VERSION}`);
   if (index.ingestFormat !== format) throw new NotPrebuilt(`the built catalogue is import format ${index.ingestFormat}, and this plugin's is ${format}`);
   indexes.set(base, { at: now, index, print });
@@ -229,7 +233,10 @@ async function adoptWithHolders(
   }
 
   const platform = JSON.parse((await fetchText(host, base + prebuiltMetaName(slug))).text) as PrebuiltPlatform;
+  // @full-only
   const meta = platform.meta;
+  // @end-full
+  // @marketplace const meta = catalogueMetadata(platform.meta);
   if (meta.slug !== slug || meta.format !== format || meta.blob?.ref !== ref) {
     throw new NotPrebuilt(`${prebuiltMetaName(slug)} does not describe ${prebuiltBlobName(slug)}`);
   }

@@ -35,19 +35,27 @@ import { LIBRARY_KEY } from "../library.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { accountConfigured } from "../sources/archive-account.ts";
 import { CollectionIndexer } from "../providers/collections.ts";
+// @full-only
 import { MINERVA_WARM_MS, warmMinervaListing } from "./minerva-warm.ts";
+// @end-full
 import { AI_COLLECTION_MIN_MS, listsToFill, nextAiCollection } from "./ai-collections.ts";
 import { IndexCatalogue, rememberedRecords } from "../index-catalogue.ts";
 import { INGEST_FORMAT, Ingest, pinnedSignature, type IngestStatus } from "../sources/ingest.ts";
 import { dropOldPrebuiltIndex, prebuiltBase, prebuiltIndexName, prebuiltPrint } from "../sources/prebuilt.ts";
+// @full-only
 import { prebuiltLibrary } from "../sources/software-library.ts";
+// @end-full
 import { PINNED_PLATFORMS } from "../sources/pinned.ts";
 import { compare, Refresher, recalled, remember, type Fingerprint } from "../sources/refresh.ts";
+// @full-only
 import { advanceSetIndex } from "../providers/set-index-build.ts";
 import { ArchiveOrgProvider } from "../providers/archiveorg.ts";
 import { KEY as RROMS_KEY, RRomsIndexer, readyRRoms, repairRRoms } from "../sources/rroms.ts";
+// @end-full
 import { XISO_SETS } from "../sources/xiso.ts";
+// @full-only
 import { CHD_PLATFORMS } from "./disc-chd.ts";
+// @end-full
 import { IndexStore } from "../sources/store.ts";
 import { Publisher, publishedRecord, publishKey, publishRevKey, type UpsertCounts } from "./publish.ts";
 import { ITEM_SHAPE } from "./items.ts";
@@ -68,10 +76,14 @@ import { selectionFingerprint, selectionFrom } from "./one-game-one-rom.ts";
 import { playedSlugs, wantedSlugs } from "./wanted.ts";
 import { checkIndexedXisos } from "./xiso-checks.ts";
 import { buildSmartPiece, pruneSmartLists, readSmartLists, smartStale } from "./smart-collections.ts";
+// @full-only
 import { censusStep } from "./health-census.ts";
+// @end-full
 import { aiCallsPerDay, enabledSources, leftOutPlatforms, oneGameOneRomSettings, readSettings } from "../settings.ts";
+// @full-only
 import { buildExtrasStep, extrasStale, postponeExtras } from "../sources/extras-index.ts";
 import { EXTRAS_SETS } from "../sources/extras.ts";
+// @end-full
 import { runPhases, type Phase, type PhaseBudget } from "./maintain-schedule.ts";
 
 /**
@@ -479,7 +491,9 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
     // guest's round trip, so 600 members is about nine seconds there.
     membersPerSlice: options.membersPerSlice ?? DUMP_MEMBERS_PER_SLICE,
     // En-ROMs is read only with the owner's archive.org account, which signs the fetch (`enroms.ts`).
+    // @full-only
     archiveAccount: async () => await accountConfigured(host),
+    // @end-full
   });
   const refresher = new Refresher(host);
   const publisher = new Publisher(host, store, { now });
@@ -519,7 +533,9 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
     now: now(),
     shape: ITEM_SHAPE,
     selection: selectionFingerprint(selectionFrom({ oneGameOneRom: oneGameOneRomSettings(settings) })),
+    // @full-only
     archiveAccount: await accountConfigured(host),
+    // @end-full
     art: decoration(services),
     format: INGEST_FORMAT,
     dumps,
@@ -744,6 +760,7 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
     // Done once a build was due and tried; an early run that found nothing due leaves the phase for
     // the end of the tick, when a platform published in between may be due.
     if (indexTried) return false;
+    // @full-only
     if (options.buildIndex === false || !enabledSources(await readSettings(host)).includes("archive_org")) return false;
     // Re-read with this tick's imports and publishes included: a platform imported and published
     // above is browsable now, so its index is due in this same tick. The index age is a blob read,
@@ -830,8 +847,12 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
       break;
     }
     return reindexed + indexAdvanced > advancedBefore;
+    // @end-full
+    // @marketplace return false;
   }
+  // @full-only
   let minervaNote = "";
+  // @end-full
   let xisoNote = "";
   let censusNote = "";
   let extrasNote = "";
@@ -1284,6 +1305,7 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         return await buildDueIndex(budget, Number.POSITIVE_INFINITY);
       },
     },
+    // @full-only
     {
       name: "minerva",
       run: async (budget) => {
@@ -1365,6 +1387,7 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         return indexAdvanced > before;
       },
     },
+    // @end-full
     {
       name: "smart collections",
       share: 1 / 2,
@@ -1446,6 +1469,7 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         return fetchedLists.length > before;
       },
     },
+    // @full-only
     {
       name: "health census",
       run: async (budget) => {
@@ -1482,6 +1506,7 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         return notes.length > 0;
       },
     },
+    // @end-full
   ];
   const worked = await runPhases(phases, { remaining, sliceMs: budgetMs, tailMs: PUBLISH_TAIL_MS, onPhaseEnd: lap });
   const finalStatus = await ingest.status();
@@ -1549,7 +1574,9 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
   if (aiCalled !== null) sentences.push(`Asked the language model about ${aiCalled} (${await aiCallsToday(host, now())} of ${aiLimit} calls today).`);
   if (aiNote !== "") sentences.push(`Language model: ${aiNote}.`);
   if (smartBuilt > 0) sentences.push(`Built smart collections for ${count(smartBuilt, "platform")}.`);
+  // @full-only
   if (minervaNote !== "") sentences.push(`Warmed ${minervaNote}.`);
+  // @end-full
   if (xisoNote !== "") sentences.push(`Xbox XISOs: ${xisoNote}.`);
   if (censusNote !== "") sentences.push(`Health census: ${censusNote}.`);
   if (extrasNote !== "") sentences.push(`Built ${extrasNote}.`);
@@ -1624,12 +1651,16 @@ export function indexOrder(
  * (ADR-0070). Until the index is rebuilt their listings name the slower file. One read of the r-Roms index.
  */
 async function listedByIndex(host: Host): Promise<Set<string>> {
+  // @full-only
   const out = new Set<string>([...Object.keys(XISO_SETS), ...CHD_PLATFORMS]);
   const index = await new RRomsIndexer(host).load().catch(() => null);
   for (const set of index?.sets ?? []) if (set.host === "archive_org") out.add(set.slug);
   return out;
 }
 
+  // @end-full
+  // @marketplace return new Set<string>();
+  // @marketplace }
 /** One extras set: a torrent of up to 6 MB and the head of its listing, then a parse (ADR-0042). */
 const EXTRAS_ESTIMATE_MS = 12_000;
 
