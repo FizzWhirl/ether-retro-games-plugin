@@ -51,6 +51,8 @@ export interface ZipEntryInput {
 const LOCAL_SIG = 0x04034b50;
 const CENTRAL_SIG = 0x02014b50;
 const EOCD_SIG = 0x06054b50;
+const ZIP64_EOCD_SIG = 0x06064b50;
+const ZIP64_LOCATOR_SIG = 0x07064b50;
 
 /** Build a ZIP in memory, for fixtures. Deflate by default. */
 export function zipBuild(entries: ZipEntryInput[]): Uint8Array {
@@ -107,18 +109,35 @@ export function zipBuild(entries: ZipEntryInput[]): Uint8Array {
   });
 
   const dirSize = centrals.reduce((sum, part) => sum + part.length, 0);
+  // Past 65,535 members the end record says 0xffff and the ZIP64 records, which precede it, say the rest.
+  const big = entries.length >= 0xffff;
+  const zip64 = new Uint8Array(big ? 56 + 20 : 0);
+  if (big) {
+    const zv = new DataView(zip64.buffer);
+    zv.setUint32(0, ZIP64_EOCD_SIG, true);
+    zv.setBigUint64(4, 44n, true);
+    zv.setUint16(12, 45, true);
+    zv.setUint16(14, 45, true);
+    zv.setBigUint64(24, BigInt(entries.length), true);
+    zv.setBigUint64(32, BigInt(entries.length), true);
+    zv.setBigUint64(40, BigInt(dirSize), true);
+    zv.setBigUint64(48, BigInt(offset), true);
+    zv.setUint32(56, ZIP64_LOCATOR_SIG, true);
+    zv.setBigUint64(64, BigInt(offset + dirSize), true);
+    zv.setUint32(72, 1, true);
+  }
   const eocd = new Uint8Array(22);
   const ev = new DataView(eocd.buffer);
   ev.setUint32(0, EOCD_SIG, true);
-  ev.setUint16(8, entries.length, true);
-  ev.setUint16(10, entries.length, true);
+  ev.setUint16(8, big ? 0xffff : entries.length, true);
+  ev.setUint16(10, big ? 0xffff : entries.length, true);
   ev.setUint32(12, dirSize, true);
   ev.setUint32(16, offset, true);
 
-  const total = offset + dirSize + eocd.length;
+  const total = offset + dirSize + zip64.length + eocd.length;
   const out = new Uint8Array(total);
   let at = 0;
-  for (const part of [...locals, ...centrals, eocd]) {
+  for (const part of [...locals, ...centrals, zip64, eocd]) {
     out.set(part, at);
     at += part.length;
   }
@@ -163,8 +182,17 @@ function parseDirectory(bytes: Uint8Array): CentralRecord[] {
     }
   }
   if (eocd < 0) throw new Error("zip: no end-of-central-directory record");
-  const count = view.getUint16(eocd + 10, true);
-  const dirOffset = view.getUint32(eocd + 16, true);
+  let count = view.getUint16(eocd + 10, true);
+  let dirOffset = view.getUint32(eocd + 16, true);
+  // A directory of 65,535 members or more (Hasheous's C64 dump has 169,300) keeps its true count and offset
+  // in the ZIP64 record before the end record; reading only the 16-bit count dropped every member past
+  // 65,535, and which ones those were followed the order the source listed them in.
+  if ((count === 0xffff || dirOffset === 0xffffffff) && eocd >= 20 && view.getUint32(eocd - 20, true) === ZIP64_LOCATOR_SIG) {
+    const record = Number(view.getBigUint64(eocd - 20 + 8, true));
+    if (view.getUint32(record, true) !== ZIP64_EOCD_SIG) throw new Error("zip: bad ZIP64 end-of-central-directory record");
+    count = Number(view.getBigUint64(record + 32, true));
+    dirOffset = Number(view.getBigUint64(record + 48, true));
+  }
   const records: CentralRecord[] = [];
   let pos = dirOffset;
   for (let n = 0; n < count; n += 1) {

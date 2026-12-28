@@ -70,6 +70,11 @@ Move an entry to status.md's "Working" list once it has been seen on a device, a
   switches stay in Settings: Ether's `visibleWhen` compares a whole value and cannot ask what a list holds. The Essential
   picker leaves out the same platforms. "Main platforms" is now every console that sold more than about five million, 23 of
   them, and arcade; it was 16. Not yet seen: the added Essential shelves in Argosy.
+- **Commodore 64's dump read whole** (2026-12-29). Hasheous's dump has 169,300 members and the build read 65,535; the other 82 dumps
+  have 43,015 at most, so no other platform changes. Built whole on a Mac in 226 s: 226,895 games (was 91,742), 33,754 of them of the
+  kinds a fresh install lists (was 15,377), 28,438 with one version per game on (was 13,066); 20,434 of the listed have every file in the
+  Software Library (was 8,089). The index is 70.7 MB (was 28.7). 75 listed games have no file left, most of them MAME cartridges, and every one's title is still listed. The
+  guard refuses the build, so `c64` stays at its last one. Not yet seen: an install adopting it. Try that before `accept_drop: c64`.
 - **Argosy 3.13.0 adopted** (2026-12-29). It changed no RomM call; it now fetches the artwork of the game on screen ahead of
   the rest. Its own client code passed against the fixture server. Not yet seen: the app itself on a handheld.
 - **Argosy 3.12.0 adopted** (2026-12-27; [romm-api.md](romm-api.md#argosy-3120)). Its own client code ran against the
