@@ -32429,7 +32429,7 @@ ${zip}`;
       return await fileContent(ctx, picked, filename);
     }
     const { served } = disc2 > 0 ? {} : await servedOf(ctx, game);
-    if (disc2 > 0 || game.parts.length > 1 && served === void 0 && !downloadNames(game).includes(filename)) {
+    if (disc2 > 0 || game.parts.length > 1 && !downloadNames(game, served).includes(filename)) {
       const discs = await discPlan(ctx.host, game).catch(() => null);
       const entry2 = discs?.find((candidate) => (disc2 > 0 ? candidate.disc === disc2 : candidate.disc === 1) && discFileName(candidate) === filename);
       if (entry2 === void 0) return error(404, `rom ${id} has no file named ${filename}`);

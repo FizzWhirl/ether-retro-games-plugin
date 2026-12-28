@@ -201,9 +201,16 @@ describe("a multi-disc PlayStation game whose every disc a trusted CHD set holds
   });
 
   it("still gives Argosy one entry a disc, each downloaded by its own CHD ticket from the published item", async () => {
-    const { item } = await setup();
+    const { host, item } = await setup();
     const first = await listed(ARGOSY);
     assert.equal(first.fs_name, `${DISC(1)}.chd`);
+    // Each listed disc asked for as Argosy asks: until 1.0.3 the first answered 404, its game being listed to Grout as one ZIP.
+    for (const [at, entry] of [first, ...first.siblings].entries()) {
+      const row = at === 0 ? entry : bodyOf(await get(`/api/roms/${entry.id}`, ARGOSY));
+      const response = await get(`/api/roms/${row.id}/content/${encodeURIComponent(row.fs_name)}`, ARGOSY);
+      assert.equal(response.status, 302, `${row.fs_name}: ${String(response.body)}`);
+      assert.equal(host.tickets.slice(-1)[0]?.source, `${CHD_SOURCE}:${at + 1}`);
+    }
     const source = `${CHD_SOURCE}:2`;
     await job(item, 0, { source });
     const served = await resolve(item, 0, { source });
