@@ -75,6 +75,8 @@ Move an entry to status.md's "Working" list once it has been seen on a device, a
   kinds a fresh install lists (was 15,377), 28,438 with one version per game on (was 13,066); 20,434 of the listed have every file in the
   Software Library (was 8,089). The index is 70.7 MB (was 28.7). 75 listed games have no file left, most of them MAME cartridges, and every one's title is still listed. The
   guard refuses the build, so `c64` stays at its last one. Not yet seen: an install adopting it. Try that before `accept_drop: c64`.
+- **Argosy 3.13.0 adopted** (2026-12-29). It changed no RomM call; it now fetches the artwork of the game on screen ahead of
+  the rest. Its own client code passed against the fixture server. Not yet seen: the app itself on a handheld.
 - **Argosy 3.12.0 adopted** (2026-12-27; [romm-api.md](romm-api.md#argosy-3120)). Its own client code ran against the
   fixture server: sign-in, sync, download, a save, and a save state updated and read back. On the test instance (0.60.248)
   its page sizes of 100 and 50 mixed listed whole platforms with no game twice or missing. Not yet seen: the app
