@@ -13,7 +13,7 @@ import { looksLikeQuestion, questionPage } from "./ai-search.ts";
 import { error, instantParam, intParam, json, unavailable, type Response } from "../http.ts";
 import type { Host, StagedFile, StreamTicketOptions } from "../host.ts";
 import { CatalogueUnavailable, type Catalogue, type Game } from "../catalogue.ts";
-import { channelFields, downloadNames, fileOwnerCandidates, itemPayload, platformId, zipSizeOf } from "./payload.ts";
+import { answersTo, channelFields, downloadNames, fileOwnerCandidates, itemPayload, platformId, zipSizeOf } from "./payload.ts";
 import { clientOf, noteDownloadAsked } from "../intake/guided-setup.ts";
 import { RomUserStore, type RomUser } from "../intake/rom-user.ts";
 import { viewerNameOf, type NoViewer, type Viewer } from "../intake/viewer.ts";
@@ -32,7 +32,7 @@ import { firmwareByPlatform } from "./firmware.ts";
 import { wholeState } from "../sources/whole-archive.ts";
 import { scopeSource } from "../sources/ticket-scope.ts";
 import { asDisc, asDiscGame, discFileName, discPlan, splitRomId, wantsDiscEntries } from "./discs.ts";
-import { wantsFullTitles } from "./names.ts";
+import { sameFileName, wantsFullTitles } from "./names.ts";
 import { platformTaxonomy, resolvePlatform, retroAchievementsId, rommSlug, setArchive } from "../sources/platforms.ts";
 import { gameMetadata, numericId } from "../sources/catalogue-metadata.ts";
 import { igdbExtras } from "../sources/igdb.ts";
@@ -599,9 +599,9 @@ export async function content(ctx: Context, id: number, filename: string): Promi
   // **One disc's own ZIP** (ADR-0062): a later disc by its id, the first by the name it is listed
   // under, which no whole-game download has, however the whole game is served (`listedArchives` answers
   // a ZIP of the discs' CHDs for a game Argosy is listed disc by disc). Its bytes are that disc's trusted archive.
-  if (disc > 0 || (game.parts.length > 1 && !downloadNames(game, served).includes(filename))) {
+  if (disc > 0 || (game.parts.length > 1 && !answersTo(game, served, filename))) {
     const discs = await discPlan(ctx.host, game).catch(() => null);
-    const entry = discs?.find((candidate) => (disc > 0 ? candidate.disc === disc : candidate.disc === 1) && discFileName(candidate) === filename);
+    const entry = discs?.find((candidate) => (disc > 0 ? candidate.disc === disc : candidate.disc === 1) && sameFileName(filename, discFileName(candidate)));
     if (entry === undefined) return error(404, `rom ${id} has no file named ${filename}`);
     // A disc that is the game's own CHD (En-ROMs, ADR-0091) is its part of the item, resolved as that file.
     if (entry.part !== undefined) return await streamRedirect(ctx, game, filename, { partIndex: entry.part });
@@ -618,7 +618,9 @@ export async function content(ctx: Context, id: number, filename: string): Promi
   // `<fs_name>.zip`, the one file it lists and what Argosy asks for (`DownloadGameUseCase` adds
   // `.zip` to a folder name). Both are the whole set. `file_ids` naming the game's own file
   // changes nothing: it has one.
-  const named = downloadNames(game, served).includes(filename);
+  //
+  // Compared by letters and digits (`sameFileName`): Argosy asks for the name it can save.
+  const named = answersTo(game, served, filename);
   // A client asking for a file this item does not list is a client error, not a reason to hand back
   // the game anyway.
   if (!named) return error(404, `rom ${id} has no file named ${filename}`);
@@ -644,15 +646,14 @@ export async function fileContent(ctx: Context, fileId: number, filename: string
       // extra alone (`extraSource` in `routes/kinds.ts`), so the game's own resolve is left alone.
       const at = index - game.parts.length;
       const extra = (await extrasOf(ctx.host, game.platformSlug, game.id).catch(() => []))[at];
-      if (extra === undefined || extra.name !== filename) continue;
+      if (extra === undefined || !sameFileName(filename, extra.name)) continue;
       return await streamRedirect(ctx, game, filename, { partIndex: 0, source: scopeSource({ kind: "extra", at }) });
     }
     if (index !== 0) continue;
     // A set's listed file is its first name; a one-file game answers to either of its two, and a
     // game listed as an archive or a CHD to that file's alone.
     const { served } = await servedOf(ctx, game);
-    const names = downloadNames(game, served);
-    if (!(game.parts.length > 1 ? names[0] === filename : names.includes(filename))) {
+    if (!(game.parts.length > 1 ? sameFileName(filename, downloadNames(game, served)[0]!) : answersTo(game, served, filename))) {
       // The first disc's file has the game's own id.
       const first = game.parts.length > 1 ? await content(ctx, game.id, filename) : null;
       if (first === null || first.status === 404) continue;

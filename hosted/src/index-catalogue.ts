@@ -15,7 +15,7 @@ import { gameExternalId } from "./intake/items.ts";
 import { platformId } from "./sources/ids.ts";
 import { IndexStore, type StoredGame } from "./sources/store.ts";
 import { parseQualifiers, searchWords } from "./sources/titles.ts";
-import { argosySafe } from "./romm/names.ts";
+import { argosySafe, fileSafe } from "./romm/names.ts";
 import type { Visibility } from "./visibility.ts";
 import type { KvService } from "./host.ts";
 
@@ -74,24 +74,38 @@ const PNG_CART_PLATFORMS: ReadonlySet<string> = new Set(["pico-8", "pico"]);
  * the DAT's name, which is what sources are matched by.
  */
 export function clientFileName(slug: string, title: string, rom: string): string {
-  if (PNG_CART_PLATFORMS.has(slug) && /\.p8$/i.test(rom)) return `${rom}.png`;
+  if (PNG_CART_PLATFORMS.has(slug) && /\.p8$/i.test(rom)) return fileSafe(`${rom}.png`);
   const extensions = resolvePlatform(slug)?.extensions ?? [];
   const dot = rom.lastIndexOf(".");
   const extension = dot > 0 ? rom.slice(dot + 1).toLowerCase() : "";
+  const stem = dot > 0 ? rom.slice(0, dot) : rom;
+  const named = saysNoGame(stem, title) ? `${title.trim()}${rom.slice(stem.length)}` : rom;
   // **A group Argosy would misread is written in the other brackets** (`argosySafe`): its sync reads
   // `(unl` or `(pirate` in the file name as an unlicensed release, so `Rick Dangerous (Unlimited Lives)`
   // was dropped by Exclude Unlicensed.
-  if (extensions.length === 0 || extensions.includes(extension)) return argosySafe(rom, undefined, false);
+  if (extensions.length === 0 || extensions.includes(extension)) return fileSafe(argosySafe(named, undefined, false));
   // The platform's first extension is its usual one (`gb`, `nes`, `sfc`).
-  return argosySafe(`${title.trim()}.${extensions[0]}`, undefined, false);
+  return fileSafe(argosySafe(`${title.trim()}.${extensions[0]}`, undefined, false));
+}
+
+/** A disk's part and no more: `main`, `boot`, `disk_1`, `data disk 2`, `1`, `a`. */
+const DISK_PART = /^(?:[a-d]|\d|(?:(?:main|boot|dis[ck]|sys|system|omake|program|data)[\s_-]*\d{0,2}[\s_-]*)+)$/i;
+
+/**
+ * Whether a file's name says nothing of its game, so the title names it instead. PC-98 lists sixteen games
+ * whose one file is `main.fdi`: on a device each would replace the one before.
+ */
+function saysNoGame(stem: string, title: string): boolean {
+  return DISK_PART.test(stem) && !title.toLowerCase().startsWith(stem.toLowerCase());
 }
 
 /**
  * The name a set is given, its folder's and its archive's: its title, with a group Argosy would misread
- * written in the other brackets (`argosySafe`), as {@link clientFileName} does for one file.
+ * written in the other brackets (`argosySafe`) and nothing a device cannot save (`fileSafe`), as
+ * {@link clientFileName} does for one file.
  */
 export function setFileName(title: string): string {
-  return argosySafe(title, undefined, false);
+  return fileSafe(argosySafe(title, undefined, false));
 }
 
 /** What a platform's publish record says: the external ids it published, and when it finished. */

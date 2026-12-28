@@ -7231,7 +7231,8 @@ ${credentials.password}`;
     if (!canLayOut(files)) return null;
     const names2 = files.map((file) => file.name);
     const hasPlaylist = !playlist || names2.some((name) => extensionOf(name) === "m3u");
-    const extra = hasPlaylist ? void 0 : { name: `${setName}.m3u`, bytes: utf8Encode(playlistFiles(names2).join("\n")) };
+    const listName = `${setName.replace(/[\\/:*?"<>|]/g, "-")}.m3u`;
+    const extra = hasPlaylist ? void 0 : { name: listName, bytes: utf8Encode(playlistFiles(names2).join("\n")) };
     return storedZipLayout(files, extra);
   }
   function isZipBytesPart(part) {
@@ -13458,6 +13459,18 @@ ${zip}`;
       return hacks && bracket !== void 0 && misreadAsHack(bracket, kind) ? `(${bracket})` : whole;
     });
   }
+  function fileSafe2(name) {
+    const safe = name.replace(/\s*:\s+/g, " - ").replace(/[:/\\|]+/g, "-").replace(/[*?"<>%\x00-\x1f]/g, "").replace(/\s+/g, " ").replace(/[. ]+$/, "").trim();
+    return safe === "" ? "file" : safe;
+  }
+  function sameFileName(asked, listed) {
+    if (asked === listed) return true;
+    const key = nameKey2(asked);
+    return key !== "" && key === nameKey2(listed);
+  }
+  function nameKey2(name) {
+    return name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
+  }
 
   // src/index-catalogue.ts
   function toGame(slug, stored, stamp) {
@@ -13486,15 +13499,21 @@ ${zip}`;
   }
   var PNG_CART_PLATFORMS = /* @__PURE__ */ new Set(["pico-8", "pico"]);
   function clientFileName(slug, title, rom2) {
-    if (PNG_CART_PLATFORMS.has(slug) && /\.p8$/i.test(rom2)) return `${rom2}.png`;
+    if (PNG_CART_PLATFORMS.has(slug) && /\.p8$/i.test(rom2)) return fileSafe2(`${rom2}.png`);
     const extensions = resolvePlatform(slug)?.extensions ?? [];
     const dot = rom2.lastIndexOf(".");
     const extension = dot > 0 ? rom2.slice(dot + 1).toLowerCase() : "";
-    if (extensions.length === 0 || extensions.includes(extension)) return argosySafe(rom2, void 0, false);
-    return argosySafe(`${title.trim()}.${extensions[0]}`, void 0, false);
+    const stem2 = dot > 0 ? rom2.slice(0, dot) : rom2;
+    const named2 = saysNoGame(stem2, title) ? `${title.trim()}${rom2.slice(stem2.length)}` : rom2;
+    if (extensions.length === 0 || extensions.includes(extension)) return fileSafe2(argosySafe(named2, void 0, false));
+    return fileSafe2(argosySafe(`${title.trim()}.${extensions[0]}`, void 0, false));
+  }
+  var DISK_PART = /^(?:[a-d]|\d|(?:(?:main|boot|dis[ck]|sys|system|omake|program|data)[\s_-]*\d{0,2}[\s_-]*)+)$/i;
+  function saysNoGame(stem2, title) {
+    return DISK_PART.test(stem2) && !title.toLowerCase().startsWith(stem2.toLowerCase());
   }
   function setFileName(title) {
-    return argosySafe(title, void 0, false);
+    return fileSafe2(argosySafe(title, void 0, false));
   }
   var recordMemo = /* @__PURE__ */ new Map();
   var setMemo = /* @__PURE__ */ new WeakMap();
@@ -17414,19 +17433,19 @@ ${zip}`;
     const file = stripExtension(rom2);
     return names2(file) ? file : candidate.title;
   }
-  function translationRank(candidate, selection, languagesOf) {
+  function translationRank(candidate, selection, languagesOf2) {
     const official = selection.preferOfficial === false ? 1 : 0;
     const fan = fanLanguage(candidate.title);
     if (fan !== null) return preferredLanguages(selection).includes(fan.toLowerCase()) ? 1 - official : 3;
     const title = languageTitle(candidate);
     if (suitsSelection(title, selection)) {
       const tagged = languagesIn2(title);
-      const known2 = tagged.length === 0 ? languagesOf?.(candidate.title) ?? [] : [];
+      const known2 = tagged.length === 0 ? languagesOf2?.(candidate.title) ?? [] : [];
       const reads = preferredLanguages(selection);
       if (reads.length === 0 || known2.length === 0) return official;
       return known2.some((code) => reads.includes(code.toLowerCase())) ? official : 2;
     }
-    const known = languagesIn2(title).length > 0 ? [] : languagesOf?.(candidate.title) ?? [];
+    const known = languagesIn2(title).length > 0 ? [] : languagesOf2?.(candidate.title) ?? [];
     const wanted = preferredLanguages(selection);
     return known.some((code) => wanted.includes(code.toLowerCase())) ? official : 2;
   }
@@ -17444,7 +17463,7 @@ ${zip}`;
     if (regions.length === 0) return true;
     return regions.some((name) => ANY_REGION.has(name) || REGION_LANGUAGE[name] !== void 0 && reads.includes(REGION_LANGUAGE[name].toLowerCase()));
   }
-  function rankOf(candidate, selection, parsed2, languagesOf) {
+  function rankOf(candidate, selection, parsed2, languagesOf2) {
     const { base: base2, region, revision } = parsed2 ?? parseQualifiers2(candidate.title);
     const named2 = regionsNamed(candidate.title, region);
     let regionRank = selection.regions.length;
@@ -17462,7 +17481,7 @@ ${zip}`;
       // A bad, hacked or cracked dump never stands for a game a sound one exists of.
       // Nor does a disc the catalogue has only some tracks of.
       lacksTracks(candidate) ? LACKS_TRACKS : dumpFlagRank(candidate.title),
-      translationRank(candidate, selection, languagesOf),
+      translationRank(candidate, selection, languagesOf2),
       reissueRank(candidate.title),
       regionRank,
       languageRank,
@@ -31044,13 +31063,16 @@ ${zip}`;
     return [...new Set(game.platformSlug === "3ds" ? [...names2, ...names2.flatMap(otherCartridgeName)] : names2)];
   }
   function folderName(served) {
-    return served.name.replace(/\.zip$/i, "");
+    return fileSafe2(served.name.replace(/\.zip$/i, ""));
   }
   function downloadNames(game, served) {
-    if (served !== void 0) return served.folder === true ? [served.name, folderName(served)] : withOtherName(game, [served.name]);
-    if (game.parts.length <= 1) return withOtherName(game, [game.parts[0]?.romName ?? game.fsName, game.fsName]);
+    if (served !== void 0) return served.folder === true ? [fileSafe2(served.name), folderName(served)] : withOtherName(game, [fileSafe2(served.name)]);
+    if (game.parts.length <= 1) return withOtherName(game, [game.fsName, game.parts[0]?.romName ?? game.fsName]);
     const archive = setArchive(game.platformSlug, game.title, game.setName);
     return archive.keptZipped ? [`${archive.name}.zip`] : [`${game.fsName}.zip`, game.fsName];
+  }
+  function answersTo(game, served, asked) {
+    return downloadNames(game, served).some((name) => sameFileName(asked, name));
   }
   function itemPayload(game, given = {}) {
     const options = { ...given, ...launchboxOf(given.metadata, given.services) };
@@ -31058,11 +31080,11 @@ ${zip}`;
     const servedFolder = options.served?.folder === true;
     const kept3 = multi && setArchive(game.platformSlug, game.title, game.setName).keptZipped;
     const served = options.served;
-    const fsName = kept3 ? downloadNames(game)[0] : served !== void 0 ? servedFolder ? folderName(served) : served.name : game.fsName;
+    const fsName = kept3 ? downloadNames(game)[0] : served !== void 0 ? servedFolder ? folderName(served) : fileSafe2(served.name) : game.fsName;
     const folderSet = multi && !kept3 || servedFolder;
     const zipBytes2 = multi ? zipSizeOf(game) : null;
     const totalSize = served !== void 0 ? served.size : (zipBytes2 === null ? null : options.wholeSize) ?? zipBytes2 ?? game.parts.reduce((sum, part) => sum + Math.max(part.size, 0), 0);
-    const listed = multi ? [{ romName: downloadNames(game)[0], size: totalSize, crc32: "", md5: "", sha1: "" }] : served !== void 0 ? [{ romName: served.name, size: served.size, crc32: "", md5: "", sha1: "" }] : game.parts;
+    const listed = multi ? [{ romName: downloadNames(game)[0], size: totalSize, crc32: "", md5: "", sha1: "" }] : served !== void 0 ? [{ romName: fileSafe2(served.name), size: served.size, crc32: "", md5: "", sha1: "" }] : game.parts;
     const single = !multi && served === void 0 ? game.parts[0] : void 0;
     const payload = {
       id: game.id,
@@ -31101,9 +31123,9 @@ ${zip}`;
       tags: tagsIn(game.title, game.kind),
       // The languages the title's `(En,Fr,De)` group names, as RomM reads them from a file name: Grout
       // shows and filters by them, and Argosy keeps them.
-      languages: languagesIn3(game.title),
+      languages: languagesOf(game),
       // RomM 5.5's two tags, each `null` when the name has none: `(Rev 1)` is revision `1`, `(v1.1)` version `1.1`.
-      ...revisionAndVersion(game.title),
+      ...releaseOf(game),
       fs_size_bytes: totalSize,
       size: totalSize,
       has_multiple_files: folderSet,
@@ -31306,7 +31328,7 @@ ${zip}`;
       }
       for (const part of group.split(",")) {
         const tag = part.trim();
-        if (tag === "" || isRegionTag(tag) || /^[A-Z][a-z](-[A-Z][a-z])?$/.test(tag)) continue;
+        if (tag === "" || isRegionTag(tag) || languagesOfTag(tag).length > 0 || /^[A-Z][a-z](-[A-Z][a-z])?$/.test(tag)) continue;
         if (/^(Rev\s*[\w.]+|v\d[\w.]*)$/i.test(tag)) continue;
         if (misreadAsRelease(tag)) continue;
         add(tag);
@@ -31370,22 +31392,53 @@ ${zip}`;
     No: "Norwegian",
     Pl: "Polish",
     Pt: "Portuguese",
+    "Pt-BR": "Brazilian Portuguese",
     Ru: "Russian",
     Sr: "Serbian",
     Sv: "Swedish",
     Zh: "Chinese"
   };
-  var LANGUAGE_NAMES2 = new Map(Object.values(LANGUAGES2).map((name) => [name.toLowerCase(), name]));
-  function languagesIn3(title) {
-    const found = [];
-    for (const match of title.matchAll(/\(([^()]*)\)/g)) {
-      for (const token2 of (match[1] ?? "").split(",")) {
-        const cleaned = token2.trim();
-        const name = LANGUAGES2[cleaned] ?? LANGUAGE_NAMES2.get(cleaned.toLowerCase());
-        if (name !== void 0 && !found.includes(name)) found.push(name);
+  var LANGUAGE_BY_TAG = new Map(Object.entries(LANGUAGES2).flatMap(([code, name]) => [[code.toLowerCase(), name], [name.toLowerCase(), name]]));
+  var REGION_NOT_LANGUAGE = /* @__PURE__ */ new Set(["NL", "NO"]);
+  var TRANSLATION_CODES = { ge: "De", sp: "Es", gr: "El", du: "Nl", jp: "Ja" };
+  function languagesOfTag(tag) {
+    if (REGION_NOT_LANGUAGE.has(tag)) return [];
+    const whole = LANGUAGE_BY_TAG.get(tag.toLowerCase());
+    if (whole !== void 0) return [whole];
+    if (!/^[a-z]{2}(?:-[a-z]{2})+$/i.test(tag)) return [];
+    const parts = tag.toLowerCase().split("-").map((part) => LANGUAGE_BY_TAG.get(part));
+    return parts.every((name) => name !== void 0) ? parts : [];
+  }
+  function translatedInto(group) {
+    const match = /^(?:T[+-]|tr\s+)([a-z]{2,3})(-BR(?![a-z]))?/i.exec(group);
+    if (match === null) return null;
+    const code = TRANSLATION_CODES[match[1].toLowerCase()] ?? languageCode(match[1]);
+    return code === null ? null : LANGUAGES2[code + (match[2] ?? "").toUpperCase()] ?? LANGUAGES2[code] ?? null;
+  }
+  function languagesIn3(name) {
+    const found = /* @__PURE__ */ new Set();
+    for (const match of name.matchAll(/\(([^()]*)\)|\[([^[\]]*)\]/g)) {
+      const group = (match[1] ?? match[2] ?? "").trim();
+      if (TRANSLATION_GROUP.test(group)) {
+        const language = translatedInto(group);
+        if (language !== null) found.add(language);
+        continue;
       }
+      for (const token2 of group.split(",")) for (const language of languagesOfTag(token2.trim())) found.add(language);
     }
-    return found;
+    return [...found];
+  }
+  function fileTags(game) {
+    return game.parts[0]?.romName ?? "";
+  }
+  function languagesOf(game) {
+    const titled = languagesIn3(game.title);
+    return titled.length > 0 ? titled : languagesIn3(fileTags(game));
+  }
+  function releaseOf(game) {
+    const titled = revisionAndVersion(game.title);
+    const filed = revisionAndVersion(fileTags(game));
+    return { revision: titled.revision ?? filed.revision, version: titled.version ?? filed.version };
   }
 
   // src/sources/firmware.ts
@@ -32019,7 +32072,7 @@ ${zip}`;
     return out;
   }
   function discFileName(entry2) {
-    return `${entry2.title}.${entry2.chd === true ? "chd" : "zip"}`;
+    return `${fileSafe2(entry2.title)}.${entry2.chd === true ? "chd" : "zip"}`;
   }
   function discsOf2(game) {
     const discs = numberedDiscs(game.parts.map((part) => ({ rom: part.romName })));
@@ -32124,8 +32177,8 @@ ${zip}`;
       // **The entry's own name**: Argosy joins a sibling only when its name is the entry's
       // (`RomMRom.sameGameSiblings`), and the entry's is `nameOf`'s, not always the title.
       name: payload.name,
-      fs_name_no_tags: withoutTags(other.title),
-      fs_name_no_ext: other.title,
+      fs_name_no_tags: withoutTags(fileSafe2(other.title)),
+      fs_name_no_ext: fileSafe2(other.title),
       is_main_sibling: other.disc === 1
     }));
     const filePath = `roms/${game.platformSlug}`;
@@ -32133,8 +32186,8 @@ ${zip}`;
       ...payload,
       id,
       fs_name: fileName,
-      fs_name_no_ext: entry2.title,
-      fs_name_no_tags: withoutTags(entry2.title),
+      fs_name_no_ext: fileSafe2(entry2.title),
+      fs_name_no_tags: withoutTags(fileSafe2(entry2.title)),
       fs_extension: entry2.chd === true ? "chd" : "zip",
       tags: [...(payload.tags ?? []).filter((tag) => !/^Disc \d+$/i.test(tag)), `Disc ${entry2.disc}`],
       fs_size_bytes: entry2.size,
@@ -32553,15 +32606,15 @@ ${zip}`;
       return await fileContent(ctx, picked, filename);
     }
     const { served } = disc2 > 0 ? {} : await servedOf(ctx, game);
-    if (disc2 > 0 || game.parts.length > 1 && !downloadNames(game, served).includes(filename)) {
+    if (disc2 > 0 || game.parts.length > 1 && !answersTo(game, served, filename)) {
       const discs = await discPlan(ctx.host, game).catch(() => null);
-      const entry2 = discs?.find((candidate) => (disc2 > 0 ? candidate.disc === disc2 : candidate.disc === 1) && discFileName(candidate) === filename);
+      const entry2 = discs?.find((candidate) => (disc2 > 0 ? candidate.disc === disc2 : candidate.disc === 1) && sameFileName(filename, discFileName(candidate)));
       if (entry2 === void 0) return error(404, `rom ${id} has no file named ${filename}`);
       if (entry2.part !== void 0) return await streamRedirect(ctx, game, filename, { partIndex: entry2.part });
       const scope = entry2.chd ? { kind: "chd", disc: entry2.disc } : { kind: "whole", disc: entry2.disc };
       return await streamRedirect(ctx, game, filename, { partIndex: 0, source: scopeSource(scope) });
     }
-    const named2 = downloadNames(game, served).includes(filename);
+    const named2 = answersTo(game, served, filename);
     if (!named2) return error(404, `rom ${id} has no file named ${filename}`);
     return await serveContent(ctx, game, filename, served);
   }
@@ -32573,13 +32626,12 @@ ${zip}`;
       if (index >= game.parts.length) {
         const at = index - game.parts.length;
         const extra = (await extrasOf(ctx.host, game.platformSlug, game.id).catch(() => []))[at];
-        if (extra === void 0 || extra.name !== filename) continue;
+        if (extra === void 0 || !sameFileName(filename, extra.name)) continue;
         return await streamRedirect(ctx, game, filename, { partIndex: 0, source: scopeSource({ kind: "extra", at }) });
       }
       if (index !== 0) continue;
       const { served } = await servedOf(ctx, game);
-      const names2 = downloadNames(game, served);
-      if (!(game.parts.length > 1 ? names2[0] === filename : names2.includes(filename))) {
+      if (!(game.parts.length > 1 ? sameFileName(filename, downloadNames(game, served)[0]) : answersTo(game, served, filename))) {
         const first = game.parts.length > 1 ? await content(ctx, game.id, filename) : null;
         if (first === null || first.status === 404) continue;
         return first;

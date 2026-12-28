@@ -33,8 +33,8 @@ import { numericId, type GameMetadata } from "../sources/catalogue-metadata.ts";
 import type { MetadataServices } from "../sources/integrations.ts";
 import { launchboxOf } from "./enrich.ts";
 import type { ReleaseKind } from "../sources/release-kinds.ts";
-import { argosySafe, misreadAsRelease, withoutTags } from "./names.ts";
-import { isRegionTag, regionsIn } from "../sources/titles.ts";
+import { argosySafe, fileSafe, misreadAsRelease, sameFileName, withoutTags } from "./names.ts";
+import { isRegionTag, languageCode, regionsIn } from "../sources/titles.ts";
 export { regionsIn };
 export { platformId };
 
@@ -161,7 +161,7 @@ function withOtherName(game: Game, names: string[]): string[] {
 
 /** A folder-set archive's `fs_name`: its own name without `.zip`. */
 function folderName(served: ListedArchive): string {
-  return served.name.replace(/\.zip$/i, "");
+  return fileSafe(served.name.replace(/\.zip$/i, ""));
 }
 
 /**
@@ -179,10 +179,15 @@ export function downloadNames(game: Game, served?: ListedArchive): string[] {
   // So does a disc game listed as one CHD (ADR-0070, amended 2026-12-17): it is a game of one file.
   // Listed to Grout as a folder set (`asFolderFor`), it also answers to its `fs_name`, the archive's
   // name without `.zip`, which is what Grout asks a set's download by.
-  if (served !== undefined) return served.folder === true ? [served.name, folderName(served)] : withOtherName(game, [served.name]);
-  if (game.parts.length <= 1) return withOtherName(game, [game.parts[0]?.romName ?? game.fsName, game.fsName]);
+  if (served !== undefined) return served.folder === true ? [fileSafe(served.name), folderName(served)] : withOtherName(game, [fileSafe(served.name)]);
+  if (game.parts.length <= 1) return withOtherName(game, [game.fsName, game.parts[0]?.romName ?? game.fsName]);
   const archive = setArchive(game.platformSlug, game.title, game.setName);
   return archive.keptZipped ? [`${archive.name}.zip`] : [`${game.fsName}.zip`, game.fsName];
+}
+
+/** Whether a client's file name is one the game's download answers to (`sameFileName`). */
+export function answersTo(game: Game, served: ListedArchive | undefined, asked: string): boolean {
+  return downloadNames(game, served).some((name) => sameFileName(asked, name));
 }
 
 export function itemPayload(game: Game, given: ItemPayloadOptions = {}): Record<string, unknown> {
@@ -200,7 +205,7 @@ export function itemPayload(game: Game, given: ItemPayloadOptions = {}): Record<
   // **One file served as a trusted set's archive is listed as that archive** (ADR-0070): its name, its
   // size, and no checksum, since the catalogue's are the file inside's, in another format perhaps.
   const served = options.served;
-  const fsName = kept ? downloadNames(game)[0]! : served !== undefined ? (servedFolder ? folderName(served) : served.name) : game.fsName;
+  const fsName = kept ? downloadNames(game)[0]! : served !== undefined ? (servedFolder ? folderName(served) : fileSafe(served.name)) : game.fsName;
   const folderSet = (multi && !kept) || servedFolder;
   // **A game lists one file to download** (ADR-0058). A multi-file game's is its stored ZIP, named
   // `<fs_name>.zip` and sized as the archive: its discs, tracks or chips are never listed, so a client
@@ -212,7 +217,7 @@ export function itemPayload(game: Game, given: ItemPayloadOptions = {}): Record<
   const listed = multi
     ? [{ romName: downloadNames(game)[0]!, size: totalSize, crc32: "", md5: "", sha1: "" }]
     : served !== undefined
-      ? [{ romName: served.name, size: served.size, crc32: "", md5: "", sha1: "" }]
+      ? [{ romName: fileSafe(served.name), size: served.size, crc32: "", md5: "", sha1: "" }]
       : game.parts;
   const single = !multi && served === undefined ? game.parts[0] : undefined;
   const payload: Record<string, unknown> = {
@@ -252,9 +257,9 @@ export function itemPayload(game: Game, given: ItemPayloadOptions = {}): Record<
     tags: tagsIn(game.title, game.kind),
     // The languages the title's `(En,Fr,De)` group names, as RomM reads them from a file name: Grout
     // shows and filters by them, and Argosy keeps them.
-    languages: languagesIn(game.title),
+    languages: languagesOf(game),
     // RomM 5.5's two tags, each `null` when the name has none: `(Rev 1)` is revision `1`, `(v1.1)` version `1.1`.
-    ...revisionAndVersion(game.title),
+    ...releaseOf(game),
     fs_size_bytes: totalSize,
     size: totalSize,
     has_multiple_files: folderSet,
@@ -525,7 +530,7 @@ export function tagsIn(title: string, kind?: ReleaseKind): string[] {
     }
     for (const part of group.split(",")) {
       const tag = part.trim();
-      if (tag === "" || isRegionTag(tag) || /^[A-Z][a-z](-[A-Z][a-z])?$/.test(tag)) continue;
+      if (tag === "" || isRegionTag(tag) || languagesOfTag(tag).length > 0 || /^[A-Z][a-z](-[A-Z][a-z])?$/.test(tag)) continue;
       if (/^(Rev\s*[\w.]+|v\d[\w.]*)$/i.test(tag)) continue;
       if (misreadAsRelease(tag)) continue;
       add(tag);
@@ -627,26 +632,71 @@ export function revisionAndVersion(title: string): { revision: string | null; ve
   return { revision: revision || null, version: version || null };
 }
 
-/** RomM's `LANGUAGES` (`handler/filesystem/base_handler.py`, 5.4.1): a file-name code and its name. */
+/** RomM's `LANGUAGES` (`handler/filesystem/base_handler.py`, 5.5.2): a file-name code and its name. */
 const LANGUAGES: Record<string, string> = {
   Ar: "Arabic", Da: "Danish", De: "German", El: "Greek", En: "English", Es: "Spanish", Fi: "Finnish",
   Fr: "French", It: "Italian", Ja: "Japanese", Ko: "Korean", Nl: "Dutch", No: "Norwegian", Pl: "Polish",
-  Pt: "Portuguese", Ru: "Russian", Sr: "Serbian", Sv: "Swedish", Zh: "Chinese",
+  Pt: "Portuguese", "Pt-BR": "Brazilian Portuguese", Ru: "Russian", Sr: "Serbian", Sv: "Swedish", Zh: "Chinese",
 };
-const LANGUAGE_NAMES = new Map(Object.values(LANGUAGES).map((name) => [name.toLowerCase(), name]));
+const LANGUAGE_BY_TAG = new Map(Object.entries(LANGUAGES).flatMap(([code, name]) => [[code.toLowerCase(), name], [name.toLowerCase(), name]]));
+
+/** RomM's region codes that differ from a language's only by case: `NL` is the country, `Nl` the language. */
+const REGION_NOT_LANGUAGE = new Set(["NL", "NO"]);
+
+/** The two-letter codes only a translation tag uses, beside the ISO ones (RomM's `_TRANSLATION_LANGUAGE_ALIASES`). */
+const TRANSLATION_CODES: Record<string, string> = { ge: "De", sp: "Es", gr: "El", du: "Nl", jp: "Ja" };
+
+/** The languages one tag names, by RomM's names: `En`, `English`, TOSEC's `fr` and `en-fr`; none when any part is no language. */
+function languagesOfTag(tag: string): string[] {
+  if (REGION_NOT_LANGUAGE.has(tag)) return [];
+  const whole = LANGUAGE_BY_TAG.get(tag.toLowerCase());
+  if (whole !== undefined) return [whole];
+  if (!/^[a-z]{2}(?:-[a-z]{2})+$/i.test(tag)) return [];
+  const parts = tag.toLowerCase().split("-").map((part) => LANGUAGE_BY_TAG.get(part));
+  return parts.every((name) => name !== undefined) ? parts : [];
+}
+
+/** The language a fan translation's tag says it is in (`T-En by …`, `T+Pt-BR1.1`, `tr fr`), or null. */
+function translatedInto(group: string): string | null {
+  const match = /^(?:T[+-]|tr\s+)([a-z]{2,3})(-BR(?![a-z]))?/i.exec(group);
+  if (match === null) return null;
+  const code = TRANSLATION_CODES[match[1]!.toLowerCase()] ?? languageCode(match[1]!);
+  return code === null ? null : (LANGUAGES[code + (match[2] ?? "").toUpperCase()] ?? LANGUAGES[code] ?? null);
+}
 
 /**
- * The languages a title names, in order and deduplicated, by RomM's names: a code as No-Intro writes
- * it (`En`), or a language's name in any case. A tag naming none (`Pt-BR`, a region) is left out.
+ * The languages a name says a game is in, in order and deduplicated, as RomM 5.5 reads them from a file
+ * name's `(…)` and `[…]` tags: a code or a language's name in any case, TOSEC's joined codes, and the
+ * language a fan translation is in. A tag naming none (a region) is left out.
  */
-export function languagesIn(title: string): string[] {
-  const found: string[] = [];
-  for (const match of title.matchAll(/\(([^()]*)\)/g)) {
-    for (const token of (match[1] ?? "").split(",")) {
-      const cleaned = token.trim();
-      const name = LANGUAGES[cleaned] ?? LANGUAGE_NAMES.get(cleaned.toLowerCase());
-      if (name !== undefined && !found.includes(name)) found.push(name);
+export function languagesIn(name: string): string[] {
+  const found = new Set<string>();
+  for (const match of name.matchAll(/\(([^()]*)\)|\[([^[\]]*)\]/g)) {
+    const group = (match[1] ?? match[2] ?? "").trim();
+    if (TRANSLATION_GROUP.test(group)) {
+      const language = translatedInto(group);
+      if (language !== null) found.add(language);
+      continue;
     }
+    for (const token of group.split(",")) for (const language of languagesOfTag(token.trim())) found.add(language);
   }
-  return found;
+  return [...found];
+}
+
+/** The first file's own name, which carries tags a title leaves out (`(En,Fr)`, `(Rev 1)`). RomM reads no other name. */
+function fileTags(game: Game): string {
+  return game.parts[0]?.romName ?? "";
+}
+
+/** A game's languages: its title's, else its file's. */
+function languagesOf(game: Game): string[] {
+  const titled = languagesIn(game.title);
+  return titled.length > 0 ? titled : languagesIn(fileTags(game));
+}
+
+/** A game's revision and version, each its title's, else its file's. */
+function releaseOf(game: Game): { revision: string | null; version: string | null } {
+  const titled = revisionAndVersion(game.title);
+  const filed = revisionAndVersion(fileTags(game));
+  return { revision: titled.revision ?? filed.revision, version: titled.version ?? filed.version };
 }

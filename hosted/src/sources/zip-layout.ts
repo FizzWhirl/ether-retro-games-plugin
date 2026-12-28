@@ -340,7 +340,9 @@ export function setLayout(setName: string, files: ReadonlyArray<ZipFileEntry>, p
   // `playlist` false: a set an emulator loads as the archive itself (ADR-0058), which wants no file
   // in it but the set's own.
   const hasPlaylist = !playlist || names.some((name) => extensionOf(name) === "m3u");
-  const extra = hasPlaylist ? undefined : { name: `${setName}.m3u`, bytes: utf8Encode(playlistFiles(names).join("\n")) };
+  // A character a device cannot save, or a folder it would unpack into, one for one so the size stays.
+  const listName = `${setName.replace(/[\\/:*?"<>|]/g, "-")}.m3u`;
+  const extra = hasPlaylist ? undefined : { name: listName, bytes: utf8Encode(playlistFiles(names).join("\n")) };
   return storedZipLayout(files, extra);
 }
 

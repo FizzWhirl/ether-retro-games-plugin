@@ -85,7 +85,8 @@ Also on every game, each because a client reads it (found by the RomM parity che
 - `crc_hash`, `md5_hash`, `sha1_hash`: a one-file game's file checksums, as RomM states them on the game.
   Argosy matches a game already on the device to the server's by them. A set, or a game served as a
   trusted archive, claims none.
-- `languages`, by RomM's names, from the title's `(En,Fr)` group: Grout shows and filters by them.
+- `languages`, by RomM's names, from the title's tags, else its first file's: `(En,Fr)`, TOSEC's `(en-fr)`, a
+  translation's `[T-En …]`. Grout shows and filters by them. `revision` and `version` fall back to the file's name too.
 - `is_identified: true`, `is_unidentified: false`, `has_simple_single_file` (not a folder set) and
   `has_nested_single_file: false`, RomM's flags for the shapes served.
 
@@ -123,6 +124,11 @@ Range support ([architecture.md](architecture.md#the-play-path)). Ether's media 
 errors as `{"error": {"code", "message"}}` with `X-Ether-Media-Error`: `no_source` (409), `item_not_found`
 (404), `archive_unstreamable` (422), `open_failed` (502), `source_unavailable` (503), and `preparing`
 or `jobs_busy` (503, with `Retry-After`: try again).
+
+**A file name is matched by its letters and digits** (`sameFileName`). RomM ignores the name in both content
+routes; Argosy asks for the listed name with `\ : * ? " < > | /`, runs of spaces and a trailing dot taken out.
+Every listed name is already one a device can save (`fileSafe`), without `%`, which Argosy sends unescaped and
+Ether answers 400. The name still tells a game's file from its discs' and from one listed before.
 
 **A download waits for its file.** Every ticket carries `wait: {maxSeconds}` from the owner's
 `downloadWaitMinutes` (default 30), so Ether holds the request, sending nothing, until the file is

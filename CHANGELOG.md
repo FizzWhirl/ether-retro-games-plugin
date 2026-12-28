@@ -14,6 +14,9 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ### Fixed
 
+- **About 120 games no longer fail in Argosy with "not found".** Their names held a character a device cannot save, such as `:`, `/`, `?` or `%`, or ended in a full stop. Argosy asks for the name without it, and the plugin refused. They are now listed under a name every device can save, and a download is found by either name.
+- **PC-98 games whose file was only called `main.fdi` or `boot.fdi` are named after the game**, so one no longer replaces another on the device.
+- **More games show their languages and revision**, read from the file's name when the title leaves them out, and from a fan translation's tag.
 - **A multi-disc game sent as one CHD a disc failed in Argosy as each disc finished downloading**, and Play then said every disc was missing. Its discs are now listed the way RomM lists them, as the files of one game. If it failed for you, delete the game in Argosy, sync the platform and download it again.
 - **A torrent your debrid service has not confirmed is described as "not known to be cached"**, no longer as one it does not hold. Real-Debrid, AllDebrid and Debrid-Link cannot always say. What plays, and in what order, is the same.
 

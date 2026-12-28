@@ -75,3 +75,36 @@ export function argosySafe(name: string, kind: ReleaseKind | undefined, hacks: b
     return hacks && bracket !== undefined && misreadAsHack(bracket, kind) ? `(${bracket})` : whole;
   });
 }
+
+/**
+ * A name as a device can save it, which is also the name Argosy asks a download by. Argosy drops
+ * `\ : * ? " < > | /`, runs of spaces and a trailing dot from the listed name, and puts what is left in
+ * the download's address (`FileNames.sanitize`, 3.13.0); Grout saves under the listed name as it is,
+ * which a memory card refuses. A `%` goes too: Argosy sends it bare, and a server answers 400. RomM's
+ * names come from a disk, so they have none of the first.
+ */
+export function fileSafe(name: string): string {
+  const safe = name
+    .replace(/\s*:\s+/g, " - ")
+    .replace(/[:/\\|]+/g, "-")
+    .replace(/[*?"<>%\x00-\x1f]/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/[. ]+$/, "")
+    .trim();
+  return safe === "" ? "file" : safe;
+}
+
+/**
+ * Whether a client's file name is the listed one, by its letters and digits. RomM reads no name at all in
+ * a download's address; here it still tells a game's file from its discs' and from a file listed before,
+ * which differ by a word, a number or an extension, never by punctuation a client changed.
+ */
+export function sameFileName(asked: string, listed: string): boolean {
+  if (asked === listed) return true;
+  const key = nameKey(asked);
+  return key !== "" && key === nameKey(listed);
+}
+
+function nameKey(name: string): string {
+  return name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
+}

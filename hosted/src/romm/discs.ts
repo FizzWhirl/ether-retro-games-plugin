@@ -38,7 +38,7 @@ import { discChd } from "../intake/disc-chd.ts";
 import { setArchive } from "../sources/platforms.ts";
 import { itemParts } from "../sources/zip-layout.ts";
 import { discPlanKeyOf, numberedDiscs, wholeState } from "../sources/whole-archive.ts";
-import { withoutTags } from "./names.ts";
+import { fileSafe, withoutTags } from "./names.ts";
 
 /** Disc ids sit above every game id: `disc * 2^32 + gameId`, exact in a JSON number. */
 const DISC_BASE = 4294967296;
@@ -93,7 +93,7 @@ export interface DiscEntry {
 
 /** The one file a disc's entry lists and answers to: its CHD, or its ZIP. */
 export function discFileName(entry: DiscEntry): string {
-  return `${entry.title}.${entry.chd === true ? "chd" : "zip"}`;
+  return `${fileSafe(entry.title)}.${entry.chd === true ? "chd" : "zip"}`;
 }
 
 /**
@@ -249,8 +249,8 @@ export function asDisc(payload: Record<string, unknown>, game: Game, discs: read
       // **The entry's own name**: Argosy joins a sibling only when its name is the entry's
       // (`RomMRom.sameGameSiblings`), and the entry's is `nameOf`'s, not always the title.
       name: payload.name,
-      fs_name_no_tags: withoutTags(other.title),
-      fs_name_no_ext: other.title,
+      fs_name_no_tags: withoutTags(fileSafe(other.title)),
+      fs_name_no_ext: fileSafe(other.title),
       is_main_sibling: other.disc === 1,
     }));
   const filePath = `roms/${game.platformSlug}`;
@@ -258,8 +258,8 @@ export function asDisc(payload: Record<string, unknown>, game: Game, discs: read
     ...payload,
     id,
     fs_name: fileName,
-    fs_name_no_ext: entry.title,
-    fs_name_no_tags: withoutTags(entry.title),
+    fs_name_no_ext: fileSafe(entry.title),
+    fs_name_no_tags: withoutTags(fileSafe(entry.title)),
     fs_extension: entry.chd === true ? "chd" : "zip",
     tags: [...((payload.tags as string[] | undefined) ?? []).filter((tag) => !/^Disc \d+$/i.test(tag)), `Disc ${entry.disc}`],
     fs_size_bytes: entry.size,
