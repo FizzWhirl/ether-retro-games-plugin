@@ -6,6 +6,10 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Ether's History says where a game came from and how it was checked**, such as "Internet Archive · checksum verified" or "Minerva via TorBox · checksum matched". It showed a long technical sentence, or only the game's own title.
+
 ### Fixed
 
 - **Argosy can download the first disc of a multi-disc game again.** On PlayStation, Saturn, Dreamcast and 3DO the first disc of most games listed as CHD failed at once with "not found", while the other discs worked.

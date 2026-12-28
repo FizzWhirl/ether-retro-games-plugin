@@ -88,7 +88,7 @@ export interface ReleaseHint {
 
 /**
  * What kind of copy a source is, for the plugin's own ordering and choices. **Never sent to Ether**: the
- * resolve route drops it when it writes the reply (`wireSources`, `routes/kinds.ts`), and a source's
+ * resolve route drops it when it writes the reply (`wireSource`, `source-label.ts`), and a source's
  * `id` is not read for it.
  *
  * - `verified`: bytes this plugin proved against the catalogue's checksum (a blob, a checked member);
@@ -116,6 +116,8 @@ export interface PlayableSource {
   id: string;
   /** What kind of copy this is ({@link SourceOrigin}); the plugin's own, dropped before Ether sees it. */
   origin: SourceOrigin;
+  /** Where a kept copy was downloaded from (`placeOf`), for its name in History; dropped with `origin`. */
+  from?: string;
   /**
    * Interchangeable sources share a tier (ether#734, #736, v0.3.19): Ether reorders within it by
    * measured speed and lets one overtake another that stalls. Absent, Ether keeps the given order.

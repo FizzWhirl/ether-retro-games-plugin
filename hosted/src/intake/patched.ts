@@ -153,7 +153,7 @@ async function makeRhdn(host: Host, part: Part, zip: string, recipe: RhdnRecipe,
     await blobs.discard([ref], "a patched file that is not the catalogue's");
     return { note: `${part.rom}: patched, but its CRC-32 is ${got.crc32} and its SHA-1 ${got.sha1}, not the scan's`, found: false };
   }
-  await rememberVerified(host.kv, proofKey(part), { blob: ref, size: target.length, at: new Date().toISOString() });
+  await rememberVerified(host.kv, proofKey(part), { blob: ref, size: target.length, at: new Date().toISOString(), from: "Patched copy" });
   return { note: `${part.rom}: patched from ${recipe.base.rom} with Romhacking.net's ${recipe.member}, checksums matched, in ${Date.now() - started} ms`, found: true };
 }
 
@@ -188,7 +188,7 @@ async function make(
     await blobs.discard([ref], "a patched file that is not the catalogue's");
     return { note: `${part.rom}: patched, but its CRC-32 is ${got.crc32}, not ${part.crc32}`, found: false };
   }
-  await rememberVerified(host.kv, proofKey(part), { blob: ref, size: target.length, at: new Date().toISOString() });
+  await rememberVerified(host.kv, proofKey(part), { blob: ref, size: target.length, at: new Date().toISOString(), from: "Patched copy" });
   return { note: `${part.rom}: patched from ${recipe.base.rom} with RetroAchievements' ${recipe.member}, CRC-32 matched, in ${Date.now() - started} ms`, found: true };
 }
 

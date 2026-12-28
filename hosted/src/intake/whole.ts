@@ -33,7 +33,7 @@ import { WHOLE_SOURCE, readScope } from "../sources/ticket-scope.ts";
 import { gameHints } from "./items.ts";
 import { providerOptions } from "./provider-options.ts";
 import { gameIdOf, jobLabel, requestTitle, safeJson } from "./request.ts";
-import { VIEWER_FETCH_MS, rememberVerified, type Part } from "./resolve.ts";
+import { VIEWER_FETCH_MS, fromUrl, rememberVerified, type Part } from "./resolve.ts";
 
 /** A game's whole download must fit one Ether item's hints; past this many added files it is not tried. */
 const MAX_ADDED_FILES = 120;
@@ -66,7 +66,7 @@ export async function completeDisc(
   const at = new Date().toISOString();
   for (const name of disc.absent) {
     const extracted = await blobs.extract(archive.blob, byName.get(name.toLowerCase())!);
-    await rememberVerified(ctx.host.kv, extracted.sha1, { blob: extracted.ref, size: extracted.size, at });
+    await rememberVerified(ctx.host.kv, extracted.sha1, { blob: extracted.ref, size: extracted.size, at, ...fromUrl(candidate.url) });
     parts.push({ rom: name, size: extracted.size, sha1: extracted.sha1.toLowerCase(), crc32: extracted.crc32.toLowerCase() });
     await ctx.keepAlive?.();
   }

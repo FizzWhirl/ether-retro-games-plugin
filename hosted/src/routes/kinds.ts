@@ -9,6 +9,7 @@ import { CollectionIndexer, wantedKeys } from "../providers/collections.ts";
 import {
   prepare,
   checkVerified,
+  fromUrl,
   proofKey,
   rememberVerified,
   type ArchiveOrigin,
@@ -19,6 +20,7 @@ import { budgetFor } from "../intake/budget.ts";
 import { noteResolved } from "../intake/guided-setup.ts";
 import { isMinerva } from "../providers/minerva.ts";
 import { loadProviders, orderProviders } from "../providers/registry.ts";
+import { wireSource } from "../sources/source-label.ts";
 import { verifyInArchive, type PlayableSource } from "../sources/verify.ts";
 import { writtenCueSheet } from "../sources/cue-sheet.ts";
 import { sha1Hex } from "../sources/sha1.ts";
@@ -180,7 +182,7 @@ async function prepareFile(
       { name: hint.name, label: hint.label, member: part.rom, siblings },
     );
     if (verdict.ok) {
-      if (proofKey(part)) await rememberVerified(ctx.host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: new Date().toISOString() });
+      if (proofKey(part)) await rememberVerified(ctx.host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: new Date().toISOString(), ...fromUrl(hint.url) });
       return { note: `${part.rom}: verified`, found: true, archive: hint };
     }
   }
@@ -656,17 +658,17 @@ export async function resolveKindsItem(ctx: Context, rawBody: unknown): Promise<
   if (scope.kind !== "game") {
     const answer = await scopedAnswer(ctx.host, scope, body, hints, budget.deadlineAt);
     await noteSources(ctx, body, answer);
-    return wireReply(answer);
+    return await wireReply(ctx.host, answer);
   }
-  if (!hints) return wireReply({ sources: [], reasons: ["the item carries no file hints"] });
+  if (!hints) return await wireReply(ctx.host, { sources: [], reasons: ["the item carries no file hints"] });
   if (hints.chdSet !== undefined) {
     const answer = await chdSetAnswer(ctx.host, { ...hints.chdSet, title: requestTitle(body) || hints.chdSet.zipName });
     await noteSources(ctx, body, answer);
-    return wireReply(answer);
+    return await wireReply(ctx.host, answer);
   }
   const answer = await play(ctx.host, { hints, title: requestTitle(body) }, budget.deadlineAt);
   await noteSources(ctx, body, answer);
-  return playReply(answer);
+  return await playReply(ctx.host, answer);
 }
 
 /**
@@ -682,9 +684,9 @@ async function noteSources(ctx: Context, body: unknown, answer: object): Promise
  * Ether's reply for a play: the sources, or *pending* with the retry its wait asks and the job that
  * prepares the item. **The job is handed this reply**, so the platform and the item travel with it.
  */
-function playReply(answer: PlayAnswer): Response {
-  if (answer.kind === "settled") return wireReply({ sources: answer.sources, reasons: answer.reasons });
-  return wireReply({
+async function playReply(host: Host, answer: PlayAnswer): Promise<Response> {
+  if (answer.kind === "settled") return await wireReply(host, { sources: answer.sources, reasons: answer.reasons });
+  return await wireReply(host, {
     // An empty list when nothing is ready: `sources` is part of the reply shape, and `pending: true`
     // is what Ether acts on. Beside `pending`, only torrents (Ether v0.3.23, ether#853).
     sources: answer.sources,
@@ -699,20 +701,18 @@ function playReply(answer: PlayAnswer): Response {
 }
 
 /**
- * A resolve reply as Ether reads it: each source without its `origin`, which is the plugin's own.
+ * A resolve reply as Ether reads it: each source without its `origin` and `from`, which are the
+ * plugin's own, and named for Ether's History (`wireSource`).
  *
  * **`allowStereo`**: Ether reads "3D" or "TAB" after a year in a name as 3D video (`releaseparse.StereoName`:
  * a game by "3D Realms" or "Tab Books") and leaves that copy out of a play unless the reply allows it.
  */
-function wireReply(reply: object): Response {
+async function wireReply(host: Host, reply: object): Promise<Response> {
   const sources = (reply as { sources?: unknown }).sources;
   if (!Array.isArray(sources)) return pageResponse(reply);
-  return pageResponse({ ...reply, allowStereo: true, sources: sources.map((source: PlayableSource) => wireSource(source)) });
-}
-
-function wireSource(source: PlayableSource): Omit<PlayableSource, "origin"> {
-  const { origin: _origin, ...wire } = source;
-  return wire;
+  const wired: object[] = [];
+  for (const source of sources as PlayableSource[]) wired.push(await wireSource(host, source));
+  return pageResponse({ ...reply, allowStereo: true, sources: wired });
 }
 
 /** What the source toggles resolve to: one boolean per provider key. */
