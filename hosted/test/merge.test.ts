@@ -69,6 +69,21 @@ describe("merging providers", () => {
     assert.equal(report.renamed, 1);
   });
 
+  it("lets a better authority name a game that holds its dump only as a copy, whichever listed it first", () => {
+    // C64's `Back to Reality`: Hasheous lists TOSEC's `[a]` tape beside the tape, and No-Intro's
+    // `(Europe)` is that `[a]` dump.
+    const tosec = [
+      record("Back to Reality (1986)(Mastertronic)", "Back to Reality (1986)(Mastertronic).tap", sha("1")),
+      record("Back to Reality (1986)(Mastertronic)", "Back to Reality (1986)(Mastertronic)[a].tap", sha("2")),
+    ];
+    const { records, report } = mergeProviders(
+      { authority: "tosec", records: tosec },
+      [{ authority: "nointro", records: [record("Back to Reality (Europe)", "Back to Reality (Europe).tap", sha("2"))] }],
+    );
+    assert.deepEqual(records.map((entry) => [entry.gameName, entry.romName, entry.sha1, entry.altSha1]), [["Back to Reality (Europe)", "Back to Reality (Europe).tap", sha("2"), [sha("1")]]]);
+    assert.equal(report.renamed, 1);
+  });
+
   it("keeps a new dump of a listed release as another good copy, not another game", () => {
     const { records, report } = mergeProviders(
       { authority: "nointro", records: [record("Pooyan (Japan) (En)", "Pooyan (Japan) (En).nes", sha("1"))] },

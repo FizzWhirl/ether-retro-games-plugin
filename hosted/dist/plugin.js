@@ -16846,6 +16846,12 @@ ${zip}`;
               owner.records[0] = { ...held2, gameName: better2.gameName, romName: better2.romName, ...better2.cloneOf !== void 0 ? { cloneOf: better2.cloneOf } : {} };
               owner.authority = provider.authority;
               report.renamed += 1;
+            } else if (held2.gameName !== better2.gameName && better2.sha1 !== "" && (held2.altSha1 ?? []).some((alt) => alt.toLowerCase() === better2.sha1.toLowerCase())) {
+              const copies = new Set([held2.sha1, ...held2.altSha1 ?? [], ...better2.altSha1 ?? []].map((alt) => alt.toLowerCase()));
+              copies.delete(better2.sha1.toLowerCase());
+              owner.records[0] = { ...better2, altSha1: [...copies].sort() };
+              owner.authority = provider.authority;
+              report.renamed += 1;
             }
           }
           for (const [at, record] of records.entries()) {
@@ -17616,8 +17622,18 @@ ${zip}`;
       records: out,
       header: dumpHeader(ranked),
       gamesBySource: ranked,
-      others: [...others].map(([authority, records2]) => ({ authority, records: records2 }))
+      others: [...others].map(([authority, records2]) => ({ authority, records: inFormOrder(records2, options.forms ?? []) }))
     };
+  }
+  function inFormOrder(records, forms) {
+    if (forms.length === 0) return [...records];
+    const first = /* @__PURE__ */ new Map();
+    for (const record of records) if (!first.has(record.gameName)) first.set(record.gameName, first.size);
+    const rank = (record) => {
+      const at = forms.indexOf(extensionOfName(record.romName));
+      return at < 0 ? forms.length : at;
+    };
+    return [...records].sort((a, b) => first.get(a.gameName) - first.get(b.gameName) || rank(a) - rank(b));
   }
   function dumpHeader(gamesBySource) {
     const parts = [...gamesBySource].map(([source, games]) => `${source} ${games}`);

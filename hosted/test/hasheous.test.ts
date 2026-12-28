@@ -29,6 +29,7 @@ import {
   sourcesIn,
 } from "../src/sources/hasheous.ts";
 import { groupGames } from "../src/sources/ingest.ts";
+import { mergeProviders } from "../src/sources/merge.ts";
 
 interface RomInput {
   name: string;
@@ -1008,4 +1009,22 @@ describe("two forms of one cartridge", () => {
     const out = dumpRecords(records, { extensions: ["z64"], oneFilePerGame: true, source: "NoIntros" });
     assert.deepEqual(out.map((record) => record.romName), ["Super Mario 64 (USA).z64"]);
   });
+});
+
+describe("a floppy game's TOSEC files kept beside another source's", () => {
+  // C64's `Cyborg (1986)(CRL)`: No-Intro's `Cyborg` chooses the source, so TOSEC's files go to the merge,
+  // which takes one name in several forms for one file. The dump listed the `.tap` ahead of the `.d64`
+  // in one build and after it in the next, and the game was whichever came first.
+  const forms = ["d64", "t64", "prg", "crt", "tap"];
+  const tosec = (name: string, sha1: string): RomSignature => sig("Cyborg", { name, sha1, source: "TOSEC" });
+  const nointro = sig("Cyborg", { name: "Cyborg (USA, Europe).nib", sha1: "9".repeat(40), source: "NoIntros" });
+  const files = [tosec("Cyborg (1986)(CRL).d64", "1".repeat(40)), tosec("Cyborg (1986)(CRL).tap", "2".repeat(40)), tosec("Cyborg (1986)(CRL).prg", "3".repeat(40))];
+
+  for (const [order, listed] of [["d64 first", files], ["tap first", [...files].reverse()]] as const) {
+    it(`names the game by the form the platform ranks first, with the dump ${order}`, () => {
+      const converted = convertDump([nointro, ...listed], { forms, played: forms });
+      const merged = mergeProviders({ authority: "nointro", records: [] }, converted.others);
+      assert.deepEqual(merged.records.map((record) => record.romName), ["Cyborg (1986)(CRL).d64"]);
+    });
+  }
 });

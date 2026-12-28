@@ -11,6 +11,11 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 - **The catalogue build reads the whole of Commodore 64's game list.** It stopped at 65,535 of 169,300 entries, so more than half
   the games were missing, and which ones had cover art and details changed from build to build. An install lists 26,299
   where it listed 15,377.
+- **A Commodore 64 game's disk is listed ahead of its tape again.** Where a game came from TOSEC in several forms, the one
+  a player got was whichever the source listed first, so some games (Cyborg) showed their tape and lost their disk after a
+  rebuild. The platform's own order of forms (disk, then tape) now decides.
+- **More Commodore 64 games keep their region.** A No-Intro tape that TOSEC also lists as an alternate copy (`Back to Reality
+  (Europe)`) was named by TOSEC, without the region, depending on which source listed it first. No-Intro's name now stands.
 
 ### Changed
 

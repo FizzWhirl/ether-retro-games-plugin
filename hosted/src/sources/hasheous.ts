@@ -1360,8 +1360,27 @@ export function convertDump(records: readonly RomSignature[], options: ConvertOp
     records: out,
     header: dumpHeader(ranked),
     gamesBySource: ranked,
-    others: [...others].map(([authority, records]) => ({ authority, records })),
+    others: [...others].map(([authority, records]) => ({ authority, records: inFormOrder(records, options.forms ?? []) })),
   };
+}
+
+/**
+ * A floppy platform's trusted records of the other sources, each game's files in the order of the
+ * platform's own forms (`.d64` before `.tap`), the games where they were.
+ *
+ * The merge (`gamesOf`) takes a game's files of one name in several forms for one file and its copies, and
+ * names it by the first listed. Left in the dump's order, a TOSEC game's `.tap` listed ahead of its `.d64`
+ * was the one a player got, and the dump's order moves between builds (C64's `Cyborg (1986)(CRL)`).
+ */
+export function inFormOrder(records: readonly DatRecord[], forms: readonly string[]): DatRecord[] {
+  if (forms.length === 0) return [...records];
+  const first = new Map<string, number>();
+  for (const record of records) if (!first.has(record.gameName)) first.set(record.gameName, first.size);
+  const rank = (record: DatRecord): number => {
+    const at = forms.indexOf(extensionOfName(record.romName));
+    return at < 0 ? forms.length : at;
+  };
+  return [...records].sort((a, b) => first.get(a.gameName)! - first.get(b.gameName)! || rank(a) - rank(b));
 }
 
 /** {@link convertDump}'s records alone. */

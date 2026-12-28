@@ -473,6 +473,16 @@ export function mergeProviders(primary: ProviderRecords, others: readonly Provid
             owner.records[0] = { ...held, gameName: better.gameName, romName: better.romName, ...(better.cloneOf !== undefined ? { cloneOf: better.cloneOf } : {}) };
             owner.authority = provider.authority;
             report.renamed += 1;
+          } else if (held.gameName !== better.gameName && better.sha1 !== "" && (held.altSha1 ?? []).some((alt) => alt.toLowerCase() === better.sha1.toLowerCase())) {
+            // **A better authority's dump the game holds only as a copy** (a TOSEC `[a]` alternate that
+            // is No-Intro's dump of the release): its name and file stand for the game, its region with them,
+            // and the file the game was is kept as a copy. Left as a copy, the release lost the region
+            // No-Intro names it by (C64's `Back to Reality (Europe)`), whichever dump listed it first.
+            const copies = new Set([held.sha1, ...(held.altSha1 ?? []), ...(better.altSha1 ?? [])].map((alt) => alt.toLowerCase()));
+            copies.delete(better.sha1.toLowerCase());
+            owner.records[0] = { ...better, altSha1: [...copies].sort() };
+            owner.authority = provider.authority;
+            report.renamed += 1;
           }
         }
         // A file this provider lists beside a known one is another copy of it.
