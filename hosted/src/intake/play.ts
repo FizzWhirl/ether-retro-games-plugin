@@ -582,7 +582,8 @@ export async function currentSources(host: Host): Promise<string> {
  * The difference is "plays now" versus "waits for the debrid to download it". Ether answers that
  * through `debrid_check` (`sources.resolve`, which needs `permissions.sources: "search"`); sorted
  * rather than filtered, because an uncached release may still acquire. A denial or outage is said
- * as "could not check", never as "nothing cached".
+ * as "could not check", never as "nothing cached", and a torrent answered without `cached` as "not known
+ * to be cached": Real-Debrid, AllDebrid and Debrid-Link cannot say (`Availability.cached`).
  */
 export async function rankByDebridCache(
   host: Host,
@@ -602,8 +603,8 @@ export async function rankByDebridCache(
     sources: [...held, ...uncached],
     reasons: [
       held.length === 0
-        ? `the operator's debrid holds none of ${sources.length === 1 ? "this torrent" : `these ${sources.length} torrents`}; Ether downloads one if the owner allows uncached torrents`
-        : `${held.length} of ${sources.length} are cached by the operator's debrid and come first`,
+        ? `${sources.length === 1 ? "this torrent is not" : `none of these ${sources.length} torrents is`} known to be cached by the operator's debrid; Ether tries at play`
+        : `${held.length} of ${sources.length} are known to be cached by the operator's debrid and come first`,
     ],
   };
 }

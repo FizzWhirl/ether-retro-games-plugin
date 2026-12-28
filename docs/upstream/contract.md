@@ -927,6 +927,10 @@ with none (`kindresolver_flight.go` `resolveEndError`).
   declared MIME returns false before any member is considered). So a `release` with `mime:
   application/zip`, a `file` and no `container` streams that ZIP whole. Relied on by ADR-0059's disc
   archives and ADR-0071's `debridWholeSource`.
+- **`debrid_check` without `cached` is "unknown", not "no"**, with Real-Debrid, AllDebrid and Debrid-Link:
+  their `CheckCached` is `ErrUnsupported`, and the answer drops the `definitive` that says so
+  (`internal/debrid/realdebrid.go`, `internal/plugins/adapters/kindresolver.go`, read at v0.4.2, 2026-12-28).
+  In a foreground call `release_files` does find out, by adding the torrent to the account.
 - **`sources.resolve`** with `permissions.sources: "search"` allows `debrid_check`, and `indexer_search`
   with a score per video candidate (#581) and category-only searches (#583), `release_files` and
   `usenet_check` (since v0.3.17; on demand only, 20 a minute). v0.3.18 adds `fileCount` to the query
