@@ -23,6 +23,9 @@ import type { Game } from "../src/catalogue.ts";
 import { indexSets, trustSets } from "../src/testing/platform-state.ts";
 import { rommClient, type ResolveAnswer } from "../src/testing/romm-client.ts";
 import { bencode } from "./bencode.ts";
+import { quickClock } from "./clock.ts";
+
+quickClock();
 
 const SET_PATH = "Redump/Nintendo - GameCube - NKit RVZ [zstd-19-128k]/";
 const HASH = "3123456789abcdef0123456789abcdef01234567";

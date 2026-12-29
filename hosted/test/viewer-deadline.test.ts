@@ -24,6 +24,9 @@ import { CollectionIndexer, clearParsedBuckets } from "../src/providers/collecti
 import { crc32, zipBuild } from "../src/testing/digest.ts";
 import { utf8Encode } from "../src/sources/bytes.ts";
 import { bodyOf } from "./body.ts";
+import { quickClock } from "./clock.ts";
+
+const clock = quickClock();
 
 const ROM = utf8Encode("Tronduboy, all 34128 bytes of it");
 const SLUG = "arduboy";
@@ -49,9 +52,8 @@ async function indexed(): Promise<MemoryHost> {
  * test runner an empty event loop, and it cancels the test ("Promise resolution is still pending").
  * The slow calls a passing test makes are short; the long ones are asserted never to start.
  */
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+/** The time a slow host takes. */
+const sleep = async (ms: number): Promise<void> => clock.pass(ms);
 
 /** Make `host.http.fetchToCache` take `ms` before answering, and count its calls. */
 function slowFetch(host: MemoryHost, ms: number): { calls: number } {

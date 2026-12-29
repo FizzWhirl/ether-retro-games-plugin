@@ -188,13 +188,13 @@ const say = (text: string): void => {
 const on = (): boolean => process.env.AUTO_MERGE === "on";
 
 interface PullRequest { number: number; headRefName: string; headRefOid: string; author: { login: string }; isCrossRepository: boolean; isDraft: boolean; mergeable: string; labels: Array<{ name: string }>; title: string }
-interface Run { status: string; conclusion: string; headSha: string; headBranch: string }
+interface Run { status: string; conclusion: string; headSha: string; headBranch: string; event: string }
 const FIELDS = "number,headRefName,headRefOid,author,isCrossRepository,isDraft,mergeable,labels,title";
 
 export const isAutomatic = (pr: Pick<PullRequest, "headRefName" | "author" | "isCrossRepository" | "labels">): boolean =>
   !pr.isCrossRepository && BOTS.has(pr.author.login) && BRANCHES.some((prefix) => pr.headRefName.startsWith(prefix)) && !pr.labels.some(({ name }) => name === "ready-for-human");
 
-const runsOf = (workflow: string, ...args: string[]): Run[] => JSON.parse(gh("run", "list", "--workflow", workflow, "--json", "status,conclusion,headSha,headBranch", "--limit", "30", ...args)) as Run[];
+const runsOf = (workflow: string, ...args: string[]): Run[] => JSON.parse(gh("run", "list", "--workflow", workflow, "--json", "status,conclusion,headSha,headBranch,event", "--limit", "30", ...args)) as Run[];
 
 const filesOf = (pr: number): ChangedFile[] =>
   api<Array<Array<{ filename: string; previous_filename?: string; additions: number; deletions: number; patch?: string }>>>(`pulls/${pr}/files?per_page=100`, "--paginate", "--slurp")
@@ -211,8 +211,11 @@ function finished(workflow: string, pr: PullRequest): boolean {
   return runs.length > 0 && runs.every((run) => run.status === "completed");
 }
 
-/** Workflows that push to automatic pull requests' branches, and run now. */
-const writing = (): string[] => ["compat.yml", "ether-watch.yml", "claude.yml", "upstream-drift.yml", "catalogue-review.yml"].filter((workflow) => runsOf(workflow).some((run) => run.status !== "completed"));
+/** Workflows that push to automatic pull requests' branches, and run now. A push's or pull request's own run of compat.yml only checks. */
+const writing = (): string[] =>
+  ["compat.yml", "ether-watch.yml", "claude.yml", "upstream-drift.yml", "catalogue-review.yml"].filter((workflow) =>
+    runsOf(workflow).some((run) => run.status !== "completed" && !(workflow === "compat.yml" && ["push", "pull_request"].includes(run.event))),
+  );
 
 function pick(): void {
   const busy = writing();
