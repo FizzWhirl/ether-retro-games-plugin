@@ -108,6 +108,7 @@ export type SourceOrigin =
   | "release"
   | "torrent"
   | "usenet"
+  | "plugin"
   | "extra"
   | "structure";
 

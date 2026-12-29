@@ -93,6 +93,10 @@ jobs:
 
           kit=pass
           scripts/ether-check.sh "$tag" "$pkg" .tmp/kit.json > .tmp/kit.txt 2>&1 || kit=fail
+          # The Marketplace version and the source plugin (ADR-0128).
+          { (cd hosted && npm ci && npm run editions:check) &&
+            scripts/ether-check.sh "$tag" .tmp/check-marketplace.etherpkg &&
+            scripts/ether-check.sh "$tag" .tmp/check-sources.etherpkg; } >> .tmp/kit.txt 2>&1 || kit=fail
 
           gh api "repos/$ETHER_REPO/contents/schemas/plugin-manifest.v1.json?ref=$tag" \
             -H "Accept: application/vnd.github.raw" > .tmp/schema.json

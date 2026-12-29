@@ -364,7 +364,7 @@ const PAGE_REFRESH_SEC = 15;
 /** The panel over the counts while the catalogue is not finished; no words once it is. */
 function stateWords({ phase, kept, imported, failed, reason }: Standing): { stateTitle: string; state: string } {
   if (phase === "new") {
-    return { stateTitle: "Build your catalogue", state: `This lists the games you can download from ${plural(kept.length, "platform")}. It takes one to two hours in the background. To leave platforms out, choose them in the plugin's settings first.` };
+    return { stateTitle: "Build your catalogue", state: `This lists the games of ${plural(kept.length, "platform")}. It takes one to two hours in the background. To leave platforms out, choose them in the plugin's settings first.` };
   }
   const ready = `${imported.length} of ${plural(kept.length, "platform")} ${kept.length === 1 ? "is" : "are"} ready.`;
   if (phase === "building") return { stateTitle: "Building your catalogue", state: `${ready} Games appear on your devices as each one finishes, and you can leave this page.` };

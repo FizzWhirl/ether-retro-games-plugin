@@ -371,9 +371,10 @@ package), a tag-driven release workflow, Dependabot, and the daily **ether-watch
 ## Working on it
 
 - The gate is `cd hosted && npm run check`: typecheck, a check that the full bundle is current,
-  the offline tests and a check of the Marketplace package. `npm run build` writes
-  `hosted/dist/plugin.js`, which is what the full package loads. Pass `--edition marketplace` to
-  the build and pack scripts for the package with Ether's indexers and the TIC-80 website.
+  the offline tests and a check of the Marketplace version's and the source plugin's packages
+  ([ADR-0128](adr/0128-a-marketplace-version-and-a-source-plugin.md)). `npm run build` writes
+  `hosted/dist/plugin.js`, which is what the full package loads. For the other two, run
+  `node scripts/editions.mjs`, then `scripts/pack.sh --edition marketplace` or `sources`.
 - A running install picks up a change only when `version` in `manifest.json` goes up
   ([operating.md](operating.md#updating)).
 - **To test on a real Ether**, build Ether from source at the pinned commit and install the plugin

@@ -67,26 +67,22 @@ jobs:
         id: pack
         run: |
           pkg="$(scripts/pack.sh "dist/retro-games-${{ steps.version.outputs.version }}.etherpkg")"
-          marketplace="$(scripts/pack.sh --edition marketplace "dist/retro-games-${{ steps.version.outputs.version }}-marketplace.etherpkg")"
-          (cd dist && for file in "$(basename "$pkg")" "$(basename "$marketplace")"; do sha256sum "$file" > "$file.sha256"; done)
-          echo "marketplace=$marketplace" >> "$GITHUB_OUTPUT"
-          echo "path=$pkg" >> "$GITHUB_OUTPUT"
+          # The gate built the other two editions' bundles (ADR-0128).
+          for edition in marketplace sources; do scripts/pack.sh --edition "$edition" "${pkg%.etherpkg}-$edition.etherpkg"; done
+          (cd dist && for file in *.etherpkg; do sha256sum "$file" > "$file.sha256"; done)
 
       - name: Ether conformance kit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          scripts/ether-check.sh "$(cat .github/ether-release)" "${{ steps.pack.outputs.path }}"
-          scripts/ether-check.sh "$(cat .github/ether-release)" "${{ steps.pack.outputs.marketplace }}"
+          for package in dist/*.etherpkg; do scripts/ether-check.sh "$(cat .github/ether-release)" "$package"; done
 
       - name: Attest build provenance
         # Attestations need a public repository (or GitHub Enterprise Cloud); skipped while private.
         if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: |
-            ${{ steps.pack.outputs.path }}
-            ${{ steps.pack.outputs.marketplace }}
+          subject-path: dist/*.etherpkg
 
       - name: Publish
         env:
@@ -103,5 +99,10 @@ jobs:
           gh release create "$GITHUB_REF_NAME" $prerelease \
             --title "Retro Games $version" \
             --notes-file .release-body.md \
-            "${{ steps.pack.outputs.path }}" "${{ steps.pack.outputs.path }}.sha256" \
-            "${{ steps.pack.outputs.marketplace }}" "${{ steps.pack.outputs.marketplace }}.sha256"
+            "${{ steps.pack.outputs.path }}" "${{ steps.pack.outputs.path }}.sha256"
+          # A release of their own, never the latest: Ether installs and updates a plugin added by its GitHub link from
+          # the first package in the latest release.
+          gh release create "marketplace-v$version" $prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Marketplace version and Retro Games Sources $version" \
+            --notes "The version of Retro Games made for the Ether Marketplace, and [Retro Games Sources](https://github.com/FizzWhirl/ether-retro-games-plugin/blob/main/docs/source-plugin.md), the source plugin for it. If you installed Retro Games from GitHub, you need neither." \
+            dist/*-marketplace.etherpkg dist/*-marketplace.etherpkg.sha256 dist/*-sources.etherpkg dist/*-sources.etherpkg.sha256

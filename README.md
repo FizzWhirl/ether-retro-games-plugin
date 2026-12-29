@@ -67,7 +67,7 @@ Play games that were never released in your language. If a translation only come
 
 ## Install
 
-1. Download the latest `retro-games-<version>.etherpkg` from [Releases](https://github.com/FizzWhirl/ether-retro-games-plugin/releases). Ignore the releases named *Catalogue*; the plugin reads those by itself.
+1. Download the latest `retro-games-<version>.etherpkg` from [Releases](https://github.com/FizzWhirl/ether-retro-games-plugin/releases). Ignore the releases named *Catalogue*, which the plugin reads by itself, and *Marketplace version*.
 2. In Ether, open **Plugins**, install the package, and review the [permissions](#permissions) it asks for.
 3. Press **Run setup** when Ether offers it. You can skip any step and come back to it later:
    1. **Build your game catalogue.** Leave out platforms or add extra versions if you like, then press **Build the catalogue**. This lists games without downloading them, and carries on after you close the drawer.
@@ -83,6 +83,14 @@ The **Game catalogue** page then shows how the build is going, how many games ar
 To check a download before installing it, run `sha256sum -c retro-games-<version>.etherpkg.sha256`, or `gh attestation verify retro-games-<version>.etherpkg -R FizzWhirl/ether-retro-games-plugin`.
 
 To update, read the [changelog](CHANGELOG.md), take a backup in Ether, then install the newer package over the old one. Every update keeps your settings and saves.
+
+### From the Ether Marketplace
+
+A smaller version of the plugin is made for Ether's Marketplace. It has the same catalogue, saves and achievements. By itself it downloads only TIC-80 games and games your own indexers have.
+
+To download from more places, you can add a source plugin. [Retro Games Sources](docs/source-plugin.md) is ours: it's installed from its own page and isn't part of the Marketplace. Disc games, patched games and BIOS files come later.
+
+The package described on the rest of this page has everything built in. If you have the Marketplace version, you can install this one over it and keep your saves and settings.
 
 ## Connect a client
 
@@ -142,10 +150,6 @@ Ether lists these at install. This is what each one is for:
 | Secret: `archiveOrgPassword` | The optional Internet Archive account |
 | Secret: `igdbClientSecret` | The optional IGDB card's Twitch client secret |
 | Secret: `raApiKey` | The optional RetroAchievements card's web API key |
-
-The Marketplace package reads the built catalogue from this repository's GitHub releases. On
-`raw.githubusercontent.com` it reads fallback lists from MAME and Libretro, Retool's clone lists,
-and Libretro artwork.
 
 Images are not in this list because the plugin doesn't download them: Ether or the device loads them from libretro's GitHub repositories, LaunchBox, IGDB and RetroAchievements.
 

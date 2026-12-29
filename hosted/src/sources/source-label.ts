@@ -45,6 +45,7 @@ export function sourceLabel(source: PlayableSource, debrid: string | null): stri
 function whereFrom(source: PlayableSource, debrid: string | null): string {
   if (source.release !== undefined) {
     const indexer = source.release.candidate?.indexer;
+    // @marketplace if (source.origin === "plugin") return indexer ?? "Source plugin";
     if (source.origin === "usenet") return indexer === undefined ? "Usenet" : `${indexer} (Usenet)`;
     // @full-only
     return `${source.origin === "torrent" ? (indexer ?? "Torrent") : "Minerva"} via ${debrid ?? "debrid"}`;

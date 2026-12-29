@@ -222,6 +222,8 @@ lists changed too much but are right, run the `catalogue` workflow with
   git tag v<version> && git push origin v<version>
   ```
 
+  The Marketplace version and the source plugin ship with it, in a release of their own
+  ([ADR-0128](docs/adr/0128-a-marketplace-version-and-a-source-plugin.md)); the Marketplace version's own number is 0.x for 1.x.
   The release workflow checks the tag equals the manifest version, runs the gate and the conformance
   kit, packs, attests build provenance, and publishes the package and its SHA-256. Versions below
   1.0.0 are marked as pre-releases.

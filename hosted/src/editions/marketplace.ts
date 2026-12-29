@@ -8,6 +8,8 @@ import { acquire, type Expected } from "../sources/verify.ts";
 import type { Host } from "../host.ts";
 import { error, json } from "../http.ts";
 import { base64Decode, utf8Decode } from "../sources/bytes.ts";
+import { fromSourcePlugins } from "../intake/source-plugins.ts";
+import type { PlayHints } from "../intake/play.ts";
 import { Tic80Provider } from "../providers/tic80.ts";
 
 export function loadProviders(host: Host, options: { enabled?: string[] | null } = {}) {
@@ -108,6 +110,18 @@ export async function resolveMarketplace(
     return { sources: [verdict.source], reasons: [] };
   } catch (caught) {
     return { sources: [], reasons: [caught instanceof Error ? caught.message : String(caught)] };
+  }
+}
+
+/** The source plugins' copies of a game that is one file. A set's files, and TIC-80's carts, are not asked for. */
+export async function offeredCopies(host: Host, hints: PlayHints, title: string, skip: readonly string[], deadlineAt: number): Promise<ResolveResponse | null> {
+  const [part] = hints.parts;
+  if (part === undefined || hints.parts.length > 1 || hints.platformSlug === "" || hints.platformSlug === "tic-80") return null;
+  try {
+    return await fromSourcePlugins(host, { platformSlug: hints.platformSlug, title: title || part.rom, part }, skip, deadlineAt);
+  } catch (caught) {
+    console.log(`[source-plugins] ${part.rom}: ${String((caught as { message?: unknown })?.message ?? caught).slice(0, 200)}`);
+    return null;
   }
 }
 

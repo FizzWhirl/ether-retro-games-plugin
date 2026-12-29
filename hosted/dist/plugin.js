@@ -2448,6 +2448,7 @@ ${credentials.password}`;
   async function jobFetches(host, size) {
     return fetchedByJob(size, (await ownerLimits(host)).download);
   }
+  var UNPACKED_IN_TIME_BYTES = 128 * 1024 * 1024;
 
   // src/library.ts
   var PLUGIN_ID = "community.fizzwhirl.retro-games";
@@ -31084,7 +31085,7 @@ ${zip}`;
   var PAGE_REFRESH_SEC = 15;
   function stateWords({ phase, kept: kept3, imported, failed, reason }) {
     if (phase === "new") {
-      return { stateTitle: "Build your catalogue", state: `This lists the games you can download from ${plural(kept3.length, "platform")}. It takes one to two hours in the background. To leave platforms out, choose them in the plugin's settings first.` };
+      return { stateTitle: "Build your catalogue", state: `This lists the games of ${plural(kept3.length, "platform")}. It takes one to two hours in the background. To leave platforms out, choose them in the plugin's settings first.` };
     }
     const ready = `${imported.length} of ${plural(kept3.length, "platform")} ${kept3.length === 1 ? "is" : "are"} ready.`;
     if (phase === "building") return { stateTitle: "Building your catalogue", state: `${ready} Games appear on your devices as each one finishes, and you can leave this page.` };

@@ -23,6 +23,7 @@
 // are the exceptions, and are the owner's press). No step is required: a required step hides the
 // library until it passes (`SetupBlockers`). Contract: docs/upstream/contract.md, "Guided setup".
 
+// @marketplace import { sourcePluginInstalled } from "./source-plugins.ts";
 import type { Host, KvService } from "../host.ts";
 import { activeRun } from "./build-run.ts";
 import { plural } from "./health-view.ts";
@@ -208,13 +209,14 @@ export async function sourcesStep(host: Host): Promise<SetupReply> {
     parts.push(`Ether has ${indexers.length} ${indexers.length === 1 ? "indexer" : "indexers"}: ${shown}.`);
   }
   if (debrid) parts.push("Its debrid service is on.");
+  // @marketplace if (await sourcePluginInstalled(host)) parts.unshift("A source plugin is installed.");
   if (parts.length === 0) {
     return {
       ok: false,
       // @full-only
       detail: "No indexer or debrid service is set up in Ether yet. Add one in Sources, or skip this step: the Internet Archive needs neither.",
       // @end-full
-      // @marketplace detail: "Add an indexer in Sources to find and check copies, or skip this step if you only want TIC-80 games.",
+      // @marketplace detail: "Add an indexer in Sources, or a source plugin. Or skip this step if you only want TIC-80 games.",
     };
   }
   return { ok: true, detail: parts.join(" ") };

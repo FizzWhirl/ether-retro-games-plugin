@@ -1,0 +1,50 @@
+# ADR-0128: A Marketplace version and a source plugin, built from one source
+
+- **Status:** Accepted
+- **Date:** 2026-12-30
+- **Related:** [ADR-0009](0009-hosted-only.md); [ADR-0044](0044-usenet-and-indexers-as-a-source.md);
+  [ADR-0112](0112-what-an-upgrade-keeps-from-v1.md); `hosted/scripts/editions.mjs`, `scripts/edition-metadata.mjs`,
+  `scripts/check-editions.mjs`, `hosted/src/editions/`, `hosted/src/intake/source-plugins.ts`, `hosted/src/intake/offered.ts`
+
+## Context
+
+Ether's Marketplace does not list a plugin that holds the built-in sources. It does list one that asks whichever source plugins
+the owner installed, and that listing may link to ours, saying that it is installed from its own page.
+
+On Ether v0.4.2 a source plugin answers a category search with releases, and opens each as an address Ether reads. It cannot
+hand over a file it downloaded or patched itself, and no job of its own runs for a release. braedonsaunders/ether#2158 would
+add both.
+
+## Decision
+
+1. **Three packages from one source.** The full plugin works as it did. The *Marketplace version* is the same
+   library without the built-in sources. *Retro Games Sources* is a source plugin holding only the finding of copies.
+2. **What an edition leaves out is marked in the source** (`@full-only`, `@marketplace`) or replaced whole when the bundle is
+   built (`absent` in `editions/marketplace.mjs`). `check-editions.mjs` reads the packed files and refuses a Marketplace
+   package that names a refused source, host, setting or BIOS file.
+3. **The library asks by checksum.** One search of category 1000 with a `rom` lookup carries the platform, title, file name,
+   size, CRC-32 and SHA-1s. Any source plugin may answer it. The library declares the catalogue's checksums on every copy,
+   so Ether refuses a wrong file whoever offered it. The owner's own indexers are left out of that search:
+   they match a name, and their answers would crowd out a source plugin's.
+4. **The source plugin only points at copies that open where they are:** a torrent the owner's debrid service holds, a plain
+   file, or a ZIP or 7z holding one of up to 128 MiB. Ether unpacks and checks an archived file before a play starts, within
+   30 s, so a larger one is not offered.
+5. **The Marketplace version is numbered 0.x where the full plugin is 1.x.** Both have one id, so that saves and settings
+   carry over. Ether offers a Marketplace version to anyone holding a lower one of that id, even if they installed theirs from
+   a file, and that would take the built-in sources away from the full plugin's users. Ether also refuses to install a lower
+   version over a higher one, so it cannot be done by hand either.
+6. **The two are published in a release of their own**, `marketplace-v<version>`, never marked latest. Ether installs and
+   updates a plugin added by its GitHub link from the first package in the latest release, which has to be the full one.
+7. **Disc games, patched games, PlayStation Store games and BIOS files come later**, once a finished Ether has the change above. Until then the
+   Marketplace version says so before it is installed.
+
+## Consequences
+
+- With the Marketplace version alone, only TIC-80 games and what the owner's own indexers hold can be downloaded.
+- Measured on Ether v0.4.2 with both plugins and no debrid service (2026-12-30, random games of 12 cartridge platforms):
+  26 of 36 and 26 of 36 downloaded with the right checksum. Most of the rest were translations and hacks, or DS games held
+  only in larger archives. No disc game did. With a debrid service DS games download too, and few disc games:
+  the sets are single torrents of thousands of games, of which the service holds only those somebody asked for.
+- Someone moving from the Marketplace version to the full plugin installs it over the top and keeps their saves. The other
+  way needs the full plugin removed first, which nobody needs to do.
+- A change to a shared file can bring a refused name into the Marketplace package; the gate says so.

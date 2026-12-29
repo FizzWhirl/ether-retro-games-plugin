@@ -8,6 +8,7 @@
 // `PlayAnswer` into Ether's reply: the retry each wait means, the job's path, and each source without
 // its `origin`, which is the plugin's own.
 
+// @marketplace import { offeredCopies } from "../editions/marketplace.ts";
 // @full-only
 import { mayBePatched } from "./patched.ts";
 // @end-full
@@ -359,6 +360,7 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
   // @end-full
   // @marketplace const jobCanSearch = hints.platformSlug !== "" && searchable.some((candidate) => candidate.covers?.(hints.platformSlug) ?? true);
   // @marketplace const answer: ResolveResponse = await answerFromVerified(host, localRequest) ??
+  // @marketplace   await offeredCopies(host, hints, title, (await indexerChoice(host)).skip, deadlineAt) ??
   // @marketplace   (jobCanSearch ? { sources: [], reasons: [], pending: { platformSlug: hints.platformSlug } } : { sources: [], reasons: [] });
   // Provider build errors belong on every answer, not only on the one where nothing could
   // search. An operator who enabled a provider and got nothing has no way to tell "no

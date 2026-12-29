@@ -171,7 +171,9 @@ function overviewBlocks(data: PageData): Block[] {
       kind: "grid",
       blocks: [
         tile("play", "games", "games", "gamesSub"),
+        // @full-only
         tile("check", "copies", "copies", "copiesSub"),
+        // @end-full
         tile("tv", "platforms", "platforms", "platformsSub"),
       ],
     });
@@ -207,9 +209,11 @@ function platformBlocks(data: PageData): Block[] {
       [
         column("platform", text("platform", { tone: "strong" }), { sort: "platform" }),
         figures("platform_games", "listed", { sort: "listed" }),
+        // @full-only
         figures("platform_copies", "copies", { sort: "copies", cell: { tone: { $: "tone" }, suffix: { field: { $: "share" } } } }),
         ...(data.locked ? [figures("platform_needs", "needs")] : []),
         figures("platform_missing", "missing", { sort: "missing" }),
+        // @end-full
       ],
       {
         sorting: { basePath: "", sort: ref("sort"), dir: ref("dir") },

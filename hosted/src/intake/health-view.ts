@@ -152,12 +152,13 @@ export function platformRows(
   const totals = censusTotals(census, kept);
   // Said only while it matters: a count made from half an index is low.
   const partial = kept.filter((slug) => census[slug]?.setIndex?.partial === true).length;
+  // @full-only
   const note = ["Ready to download means a copy was found in your sources."];
   if (indexers !== null) note.push(indexers > 0 ? "For the rest, your indexers are searched when you download." : "Add an indexer to look for the rest.");
   note.push(totals.waiting > 0 ? `${plural(totals.waiting, "platform")} still to check.` : "Checked daily.");
-  // @full-only
   if (partial > 0) note.push(`${plural(partial, "platform")} may gain more: the Internet Archive's file lists are still being read.`);
   // @end-full
+  // @marketplace const note = ["Your indexers and source plugins are searched for a game when you download it."];
   return { rows, sort, dir, note: note.join(" ") };
 }
 
@@ -277,13 +278,15 @@ export function sourceRows(install: Install, totals: CensusTotals, idle: Readonl
     if (key === "minerva" && !minervaOn(install.enabled)) return { id: key, source, state: "Needs the r-Roms megathread", variant: "warning", games: "" };
     if (key === "minerva" && install.ether?.debrid === false) return { id: key, source, state: "Needs a debrid service", variant: "warning", games: "" };
     // @end-full
+    // @full-only
     const found = totals.by[source] ?? 0;
     // Never 0 of what is not counted yet: a fresh install read as four empty sources.
-    // @full-only
     const uncounted = totals.waiting > 0 || (key === "minerva" && totals.beforeDebrid > 0);
     // @end-full
-    // @marketplace const uncounted = totals.waiting > 0;
+    // @full-only
     const games = totals.counted === 0 ? "Not checked yet" : !uncounted ? grouped(found) : found > 0 ? `${grouped(found)} so far` : "Checking";
+    // @end-full
+    // @marketplace const games = "Every one listed";
     return { id: key, source, state: "On", variant: "success", games };
   });
   if (install.ether !== null) {

@@ -4,9 +4,9 @@
 measurements: search it for the feature or platform you are working on rather than reading it through.
 Move an entry to status.md's "Working" list once it has been seen on a device, and delete it here.*
 
-- **The Marketplace package** keeps the catalogue, saves, pairing and integrations, with downloads
-  from Ether's indexers and the TIC-80 website. Both packages use the same plugin ID. A change
-  between editions on a handheld has yet to be seen.
+- **The Marketplace version and Retro Games Sources** (2026-12-30, [ADR-0128](adr/0128-a-marketplace-version-and-a-source-plugin.md)).
+  Seen on a stock Ether v0.4.2 with the two installed over their prototypes: downloads as measured in the ADR. Not yet seen: a
+  handheld using them, the Marketplace's own install, and the full plugin installed over the Marketplace version.
 - **The clone lists' exceptions, complete editions and RetroAchievements' releases** (2026-12-28, ranking revision 30,
   [ADR-0012](adr/0012-one-game-one-rom.md)). Measured offline on the built catalogue: 78,838 games listed before and 78,866
   after, 361 releases swapped for the one RetroAchievements supports; 78,687 with complete editions on. Choosing takes about
