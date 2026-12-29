@@ -28,6 +28,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { full } from "../src/editions/full.mjs";
 import { missingGlobals } from "./guest-globals.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -74,6 +75,7 @@ async function bundle() {
     sourcemap: false,
     metafile: true,
     logLevel: "silent",
+    ...full,
   });
 
   const problems = [];

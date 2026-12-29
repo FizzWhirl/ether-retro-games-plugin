@@ -8,13 +8,17 @@
 // `PlayAnswer` into Ether's reply: the retry each wait means, the job's path, and each source without
 // its `origin`, which is the plugin's own.
 
+// @full-only
 import { mayBePatched } from "./patched.ts";
+// @end-full
 import type { Host } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { appendAll } from "../guest-limits.ts";
 import { indexerSkip } from "../settings.ts";
 import { allowsUncachedTorrents, indexerSources, isUncachedTorrent, type IndexerChoice } from "../providers/indexers.ts";
+// @full-only
 import { isMinerva, type MinervaProvider } from "../providers/minerva.ts";
+// @end-full
 import { loadProviders, orderProviders } from "../providers/registry.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { STREAM_VERIFIED_ABOVE, cachedHashes, magnetInfoHash } from "../sources/debrid.ts";
@@ -235,6 +239,7 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
   // here and asked after them. Naming it by key rather than by position is deliberate:
   // ordering is a preference, and this is the one provider whose answer needs its own
   // shape handled below.
+  // @full-only
   const minerva = providers.find(isMinerva);
   if (searchable.length === 0 && minerva === undefined) {
     return settled({
@@ -246,6 +251,7 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
     });
   }
 
+  // @end-full
   // A disc platform gets the optical formats first; the catalogue's own region is not
   // a search input because it is not in the title.
   const optical = isDiscPlatform(hints.platformSlug);
@@ -261,6 +267,7 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
   // source is on. Measured: with it off, NoPayStation alone kept `searchable` non-empty and a Virtual
   // Boy game was still streamed out of an archive.org 7z. With it off, a verified file still plays,
   // and another enabled provider gets the job (`prepare-item`, which skips the index too).
+  // @full-only
   const archiveOn = searchable.some(isArchiveOrgProvider);
   // Deferred to the job only for a platform one of them covers; otherwise only a release source
   // can answer, and the Minerva step below asks for one (a pending answer would stop it).
@@ -349,6 +356,10 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
     });
   }
 
+  // @end-full
+  // @marketplace const jobCanSearch = hints.platformSlug !== "" && searchable.some((candidate) => candidate.covers?.(hints.platformSlug) ?? true);
+  // @marketplace const answer: ResolveResponse = await answerFromVerified(host, localRequest) ??
+  // @marketplace   (jobCanSearch ? { sources: [], reasons: [], pending: { platformSlug: hints.platformSlug } } : { sources: [], reasons: [] });
   // Provider build errors belong on every answer, not only on the one where nothing could
   // search. An operator who enabled a provider and got nothing has no way to tell "no
   // matches" from "it never loaded", and that ambiguity is the whole reason the registry
@@ -369,7 +380,10 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
       // **The search stops early enough for the release source to be asked after it.** It is given
       // its time limit and a slow indexer uses all of it; when that limit was the release source's
       // own deadline, the source was never asked.
+      // @full-only
       deadlineAt - VIEWER_FETCH_MS - (minerva !== undefined && answer.pending === undefined ? RELEASE_STEP_MS : 0),
+      // @end-full
+      // @marketplace deadlineAt - VIEWER_FETCH_MS,
       // **Searched only when nothing else can answer** (ADR-0067). A play with a copy ready is not
       // slowed by a search, and neither is one whose answer is `pending`: the job searches anyway,
       // Ether starts it only once this reply is sent, and a slow indexer took all of the viewer's
@@ -400,7 +414,10 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
             sources,
             platformSlug: answer.pending.platformSlug,
             item: title || hints.platformSlug,
+            // @full-only
             reasons: [...reasons, "archive.org's copy is prepared if no torrent can be played"],
+            // @end-full
+            // @marketplace reasons,
           });
         }
         return settled({ sources, reasons });
@@ -431,6 +448,7 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
   // **Only with a fetch's worth of time left** (`VIEWER_FETCH_MS`). The provider checks its
   // deadline between listing fetches, so it is handed one that stops a fetch from *starting* without
   // that much left; a fetch started late runs past Ether's deadline, and the resolve answers nothing.
+  // @full-only
   const minervaDeadlineAt = deadlineAt - VIEWER_FETCH_MS;
   if (answer.sources.length === 0 && answer.pending === undefined && minerva !== undefined && Date.now() < minervaDeadlineAt) {
     const release = await minerva.release(
@@ -501,6 +519,7 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
     });
   }
 
+  // @end-full
   // **"Not ready yet" is an answer, and Ether knows how to act on it.** A platform with no
   // collection index is buildable, so replying with an empty source list would be a lie: it says
   // "this item has no source" when the truth is "no one has looked yet". The pending reply makes
@@ -547,11 +566,14 @@ async function zipRunAnswer(host: Host, hints: PlayHints): Promise<PlayAnswer> {
 
 
 /** Whether a provider is the Internet Archive one, whose sets the collection index holds. */
+// @full-only
 export function isArchiveOrgProvider(provider: { key?: string }): boolean {
   return provider.key === "archive_org";
 }
 
 
+// @end-full
+// @marketplace export function isArchiveOrgProvider() { return false; }
 /**
  * What the indexer search leaves the release source in a playback resolve. Asked with `fetch: false`
  * it answers from an index it already holds, a KV read, so a second is ample.
@@ -673,6 +695,7 @@ const debridLogged = new Set<string>();
  * `debridFirst` bound to this call's Minerva provider and deadline, or null when Minerva is off.
  * Reads no listing (`fetch: false`) and asks the debrid at most once per torrent in six hours.
  */
+// @full-only
 export async function debridFor(
   host: Host,
   deadlineAt: number,
@@ -687,6 +710,8 @@ export async function debridFor(
  * has a known size, Minerva's stored index names it (no fetch), and the debrid holds
  * the torrent and lists the file. Null otherwise, and the usual order stands.
  */
+// @end-full
+// @marketplace export async function debridFor() { return null; }
 async function debridFirst(
   host: Host,
   minerva: MinervaProvider,

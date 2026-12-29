@@ -7,8 +7,10 @@ import { LIBRARY_KEY } from "../library.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { INGEST_FORMAT, Ingest } from "../sources/ingest.ts";
 import { prebuiltBase } from "../sources/prebuilt.ts";
+// @full-only
 import { prebuiltLibrary } from "../sources/software-library.ts";
 import { KEY as RROMS_KEY, readyRRoms } from "../sources/rroms.ts";
+// @end-full
 import { enabledSources, leftOutPlatforms, readSettings } from "../settings.ts";
 import { PINNED_PLATFORMS } from "../sources/pinned.ts";
 import { bestSellingFirst } from "../sources/platform-order.ts";
@@ -24,11 +26,15 @@ import {
   checkedSource,
   maintain,
 } from "../intake/maintain.ts";
+// @full-only
 import { advanceSetIndex, buildInProgress, type IndexAdvance } from "../providers/set-index-build.ts";
+// @end-full
 import { noteFailure } from "../sources/health-log.ts";
 import { CollectionIndexer } from "../providers/collections.ts";
 import { budgetFor } from "../intake/budget.ts";
+// @full-only
 import { ArchiveOrgProvider } from "../providers/archiveorg.ts";
+// @end-full
 import type { Context } from "../romm/routes.ts";
 import {
   BUILD_HOLDER,
@@ -45,7 +51,9 @@ import {
   type PlatformClaim,
 } from "../intake/build-run.ts";
 import { utf8Encode } from "../sources/bytes.ts";
+// @full-only
 import { askExtras } from "../sources/extras-index.ts";
+// @end-full
 
 /** The catalogue machinery, built from the host services on demand. */
 export function catalogueTools(
@@ -304,6 +312,7 @@ export async function buildPlatformIndex(
   platformSlug: string,
   options: { sliceMs?: number; want?: { keys: readonly string[]; names: readonly string[] }; onSet?: () => Promise<void> } = {},
 ): Promise<{ summary: string; state: IndexAdvance["state"] | "unpinned" }> {
+  // @full-only
   const pinned = PINNED_PLATFORMS.find((entry) => entry.slug === platformSlug);
   if (!pinned) return { summary: "not a pinned platform, so there is no set list to read", state: "unpinned" };
 
@@ -336,6 +345,9 @@ export async function buildPlatformIndex(
   }
 }
 
+  // @end-full
+  // @marketplace return { summary: "No set index is used", state: "unpinned" };
+  // @marketplace }
 /** A set index taking longer than this to build is noted on the health page, each slice it goes on. */
 export const INDEX_SLOW_MS = 15 * 60 * 1000;
 
@@ -553,6 +565,7 @@ export async function buildStep(ctx: Context): Promise<Response> {
   const budgetMs = (await budgetFor(ctx)).ms;
   const token = readToken(ctx.body) ?? { done: [] };
   const run = token.run ?? Date.now();
+  // @full-only
   if (token.run === undefined) {
     // First, since an answer is had in seconds and matched by the maintenance slices that run beside the Build.
     const asked = await askExtras(ctx.host).catch(() => null);
@@ -560,6 +573,7 @@ export async function buildStep(ctx: Context): Promise<Response> {
       console.log(`[extras] asked the debrid for the owner: ${asked.answered.join(", ") || "nothing"} answered${asked.unanswered.length > 0 ? `, ${asked.unanswered.join(", ")} not` : ""}`);
     }
   }
+  // @end-full
   await touchRun(ctx.host.kv, run);
   await markBuildStarted(ctx.host.kv);
   let claim: PlatformClaim | null = null;

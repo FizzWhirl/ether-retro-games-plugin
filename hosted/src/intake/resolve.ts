@@ -14,6 +14,7 @@
 // candidate is found; it never decides whether one is called verified.
 
 import type { Host } from "../host.ts";
+// @marketplace import { resolveMarketplace } from "../editions/marketplace.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { BlobStore, noteEvicted } from "../sources/blob.ts";
 import { noteKept } from "../sources/discard.ts";
@@ -298,6 +299,7 @@ function preflight(request: ResolveRequest): { part: Part; expected: Expected } 
  */
 async function fromVerified(host: Host, request: ResolveRequest & { listed: ListedDecision }, part: Part): Promise<ResolveResponse | null> {
   const cached = proofKey(part) ? (await checkVerified(host, proofKey(part))).blob : null;
+  // @full-only
   if (!cached) {
     const trusted = await checkTrusted(host, part.sha1);
     if (trusted === null) return null;
@@ -329,6 +331,8 @@ async function fromVerified(host: Host, request: ResolveRequest & { listed: List
       reasons: [`${trusted.origin} is served on a confident name match: r-Roms names its set (ADR-0049)`],
     };
   }
+  // @end-full
+  // @marketplace if (cached === null) return null;
   return {
     sources: [
       {
@@ -562,12 +566,19 @@ export async function resolveItem(
   request: ResolveRequest,
   options: ResolveOptions = {},
 ): Promise<ResolveResponse> {
+  // @full-only
   const answer = await resolveTiers(host, blobs, provider, request, options);
   // **Every source Ether fetches itself from archive.org carries the account** (ADR-0031): a
   // `range` URL, a container volume's URL. A `blobRef` and any other host are left alone, and so is
   // every source when no account is saved. Done here, once, so no tier can forget it.
   if (answer.sources.length === 0) return answer;
   return { ...answer, sources: await signSources(host, answer.sources) };
+  // @end-full
+  // @marketplace const checked = preflight(request);
+  // @marketplace if ("refused" in checked) return checked.refused;
+  // @marketplace return await resolveMarketplace(host, blobs, Array.isArray(provider) ? provider : [provider],
+  // @marketplace   request, checked.part, checked.expected, options, romMime(checked.part.rom), proofKey(checked.part),
+  // @marketplace   () => answerFromVerified(host, request), (proof, record) => rememberVerified(host.kv, proof, record));
 }
 
 /** What {@link resolveItem} takes besides the item. */
