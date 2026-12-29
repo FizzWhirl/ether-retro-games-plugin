@@ -16,8 +16,9 @@
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readFile, writeFile, copyFile, rm } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, before, describe, it } from "node:test";
 
@@ -25,7 +26,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
 const SCRIPT = resolve(ROOT, "scripts/build.mjs");
 const ARTIFACT = resolve(ROOT, "dist/plugin.js");
-const BACKUP = resolve(ROOT, "dist/.plugin.js.buildgate-backup");
 
 /** Run the real build script and report its exit code and output. */
 function runBuild(args: readonly string[]): Promise<{ code: number; out: string }> {
@@ -37,51 +37,34 @@ function runBuild(args: readonly string[]): Promise<{ code: number; out: string 
 }
 
 describe("the bundle staleness gate", () => {
-  let artifact = "";
+  // A copy: the artifact itself is packed, checked and read while this runs.
+  let dir = "";
+  let copy = "";
 
   before(async () => {
-    artifact = await readFile(ARTIFACT, "utf8");
-    await copyFile(ARTIFACT, BACKUP);
+    dir = await mkdtemp(join(tmpdir(), "buildgate-"));
+    copy = join(dir, "plugin.js");
+    await copyFile(ARTIFACT, copy);
   });
 
-  after(async () => {
-    // Restore the artifact, so a failing assertion in here cannot leave the tree modified and
-    // make the *next* run of the gate fail for an unrelated reason.
-    await copyFile(BACKUP, ARTIFACT);
-    await rm(BACKUP, { force: true });
-  });
-
-  it("does not write the artifact while checking", async () => {
-    // The check is asked first, and the artifact must be byte-identical afterwards. Without
-    // `write: false` this is the assertion that fails.
-    const before = await readFile(ARTIFACT, "utf8");
-    await runBuild(["--check"]);
-    assert.equal(await readFile(ARTIFACT, "utf8"), before);
-  });
+  after(async () => await rm(dir, { recursive: true, force: true }));
 
   it("passes when the artifact matches the sources", async () => {
-    const { code, out } = await runBuild(["--check"]);
-    assert.equal(code, 0, out);
-    assert.match(out, /is current/);
+    for (const args of [["--check"], ["--check", copy]]) {
+      const { code, out } = await runBuild(args);
+      assert.equal(code, 0, out);
+      assert.match(out, /is current/);
+    }
   });
 
-  it("fails when the artifact does not match the sources", async () => {
-    // **The artifact, not a source file.** The first version of this test edited
-    // `src/sources/bytes.ts` to prove the gate noticed. That is decidable, but it made the suite
-    // flaky: `node --test` runs files in parallel, and several other test files import `bytes.ts`,
-    // so a worker could load it mid-write and fail to resolve. Observed as "test/hostenvelope.test.ts"
-    // failing only when run with the whole suite.
-    //
-    // Corrupting the built artifact proves the same thing — `--check` compares the two — with no
-    // shared mutable state. A single appended byte is enough: it makes the file differ from what
-    // the sources produce without making it unparseable, so the failure is the staleness check and
-    // not a syntax error.
-    await writeFile(ARTIFACT, `${artifact}\n// touched by test/buildgate.test.ts\n`, "utf8");
-
-    const { code, out } = await runBuild(["--check"]);
+  it("fails when the artifact does not match the sources, and leaves it as it was", async () => {
+    // A single added line: it differs from what the sources produce and still parses, so the failure
+    // is the staleness check's and not a syntax error's. Without `write: false` the check would mend it.
+    const stale = `${await readFile(ARTIFACT, "utf8")}\n// touched by test/buildgate.test.ts\n`;
+    await writeFile(copy, stale, "utf8");
+    const { code, out } = await runBuild(["--check", copy]);
     assert.equal(code, 1, `the gate accepted a stale artifact:\n${out}`);
     assert.match(out, /is stale/);
-
-    await copyFile(BACKUP, ARTIFACT);
+    assert.equal(await readFile(copy, "utf8"), stale);
   });
 });

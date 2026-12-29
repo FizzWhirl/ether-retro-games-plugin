@@ -21,7 +21,7 @@
 //
 // Usage:
 //   node scripts/build.mjs            # write dist/plugin.js
-//   node scripts/build.mjs --check    # fail if dist/plugin.js is stale
+//   node scripts/build.mjs --check    # fail if dist/plugin.js is stale, or the file named after it
 
 import { build } from "esbuild";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -32,7 +32,8 @@ import { missingGlobals } from "./guest-globals.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
-const OUT = resolve(ROOT, "dist/plugin.js");
+const check = process.argv[2] === "--check";
+const OUT = resolve(ROOT, (check ? process.argv[3] : undefined) ?? "dist/plugin.js");
 
 /**
  * Node built-ins that must not appear in the bundle.
@@ -112,7 +113,6 @@ async function bundle() {
   return { code, problems, bytes: code.length };
 }
 
-const check = process.argv.includes("--check");
 const { code, problems, bytes } = await bundle();
 
 if (problems.length > 0) {
