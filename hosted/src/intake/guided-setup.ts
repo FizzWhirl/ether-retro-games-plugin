@@ -202,12 +202,18 @@ export async function sourcesStep(host: Host): Promise<SetupReply> {
     return { ok: false, detail: "Ether did not say which sources it has. Checking again." };
   }
   const parts: string[] = [];
-  if (indexers.length > 0) {
-    const names = indexers.map((i) => i.indexer || i.indexerId || "unnamed");
-    const shown = names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
-    parts.push(`Ether has ${indexers.length} ${indexers.length === 1 ? "indexer" : "indexers"}: ${shown}.`);
-  }
-  if (debrid) parts.push("Its debrid service is on.");
+  const named = (listed: ListedIndexer[]): string => {
+    const names = listed.map((i) => i.indexer || i.indexerId || "unnamed");
+    return names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
+  };
+  // Ether lists a source plugin among the indexers, under an id of its own kind.
+  const plugins = indexers.filter((i) => i.indexerId?.startsWith("plugin:"));
+  const own = indexers.filter((i) => !plugins.includes(i));
+  if (own.length > 0) parts.push(`Ether has ${own.length} ${own.length === 1 ? "indexer" : "indexers"}: ${named(own)}.`);
+  if (plugins.length > 0) parts.push(`${plugins.length === 1 ? "Source plugin" : "Source plugins"}: ${named(plugins)}.`);
+  if (debrid) parts.push("Ether's debrid service is on.");
+  // A debrid service alone has nowhere to look here.
+  // @marketplace if (indexers.length === 0) parts.length = 0;
   if (parts.length === 0) {
     return {
       ok: false,

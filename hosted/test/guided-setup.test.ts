@@ -219,6 +219,13 @@ describe("2. Sources", () => {
     assert.match(answer.detail, /^Ether has 5 indexers: Indexer 1, Indexer 2, Indexer 3 and 2 more\./);
   });
 
+  it("names a source plugin apart from the owner's indexers", async () => {
+    const indexers = [{ indexerId: "torrent-1", indexer: "Torrent indexer" }, { indexerId: "plugin:other.sources", indexer: "Other Sources" }];
+    hostWithSources((q) => (q.kind === "indexers" ? { indexers } : { enabled: false }));
+    const answer = await post(step("sources").test!);
+    assert.equal(answer.detail, "Ether has 1 indexer: Torrent indexer. Source plugin: Other Sources.");
+  });
+
   it("offers Ether's indexers by id and name for the settings to leave out, and none when it cannot say", async () => {
     const indexers = [{ indexerId: "torrent-1", indexer: "Torrent indexer" }, { indexerId: "usenet-1", indexer: "Usenet indexer" }];
     hostWithSources((q) => (q.kind === "indexers" ? { indexers } : {}));

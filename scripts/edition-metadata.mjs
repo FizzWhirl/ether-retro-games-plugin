@@ -63,7 +63,8 @@ const editions = {
     const account = contributes.setup.steps.find((step) => step.key === "account");
     ether.contributes = {
       source: { class: "indexer", scope: "shared", abilities: ["search"], search: { categories: [1000], lookups: ["rom"], background: true } },
-      // Ether keeps a plugin's cached files under a library: this one holds the lists of where games are, and no games.
+      // Ether v0.4.2 caches files only for a kind with a library: this one holds the lists of where games are, and no
+      // games. Drop `library` once the oldest Ether supported caches without one (ADR-0128).
       mediaKinds: [{ key: kind.key, label: "Retro game sources", library: { name: "Retro game sources" }, levels: kind.levels, fields: [], match: kind.match }, ...temporary],
       setup: {
         intro: "Lets the Retro Games plugin from the Ether Marketplace download from more places. Install that plugin too, if you haven't.",

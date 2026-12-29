@@ -28687,12 +28687,15 @@ ${zip}`;
       return { ok: false, detail: "Ether did not say which sources it has. Checking again." };
     }
     const parts = [];
-    if (indexers.length > 0) {
-      const names2 = indexers.map((i) => i.indexer || i.indexerId || "unnamed");
-      const shown = names2.length > 3 ? `${names2.slice(0, 3).join(", ")} and ${names2.length - 3} more` : names2.join(", ");
-      parts.push(`Ether has ${indexers.length} ${indexers.length === 1 ? "indexer" : "indexers"}: ${shown}.`);
-    }
-    if (debrid) parts.push("Its debrid service is on.");
+    const named2 = (listed) => {
+      const names2 = listed.map((i) => i.indexer || i.indexerId || "unnamed");
+      return names2.length > 3 ? `${names2.slice(0, 3).join(", ")} and ${names2.length - 3} more` : names2.join(", ");
+    };
+    const plugins = indexers.filter((i) => i.indexerId?.startsWith("plugin:"));
+    const own = indexers.filter((i) => !plugins.includes(i));
+    if (own.length > 0) parts.push(`Ether has ${own.length} ${own.length === 1 ? "indexer" : "indexers"}: ${named2(own)}.`);
+    if (plugins.length > 0) parts.push(`${plugins.length === 1 ? "Source plugin" : "Source plugins"}: ${named2(plugins)}.`);
+    if (debrid) parts.push("Ether's debrid service is on.");
     if (parts.length === 0) {
       return {
         ok: false,
