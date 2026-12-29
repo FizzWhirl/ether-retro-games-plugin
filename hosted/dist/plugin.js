@@ -12993,7 +12993,6 @@ ${zip}`;
     const found = await resolver(host)?.({ ...query2, ...only.length > 0 ? { onlyIndexers: only } : {} });
     const ids = (found?.indexers ?? []).map((each) => each.indexerId ?? "").filter((each) => each.startsWith("plugin:"));
     if (ids.length > 0 && only.length === 0) sourcePlugins = { at: Date.now(), ids };
-    if ((found?.candidates ?? []).length === 0) console.log(`[ask0] ${String(query2.query)}: ${JSON.stringify(found).slice(0, 400)}`);
     return found?.candidates ?? [];
   }
   async function candidatesOf(host, game, timeoutMs) {

@@ -53,7 +53,6 @@ async function ask(host: Host, query: Record<string, unknown>): Promise<Candidat
   const found = (await resolver(host)?.({ ...query, ...(only.length > 0 ? { onlyIndexers: only } : {}) })) as { candidates?: Candidate[]; indexers?: Array<{ indexerId?: string; status?: string }> } | undefined;
   const ids = (found?.indexers ?? []).map((each) => each.indexerId ?? "").filter((each) => each.startsWith("plugin:"));
   if (ids.length > 0 && only.length === 0) sourcePlugins = { at: Date.now(), ids };
-  if ((found?.candidates ?? []).length === 0) console.log(`[ask0] ${String(query.query)}: ${JSON.stringify(found).slice(0, 400)}`);
   return found?.candidates ?? [];
 }
 export async function candidatesOf(host: Host, game: Asked, timeoutMs: number): Promise<Candidate[]> { return await ask(host, searchOf(game, timeoutMs)); }
