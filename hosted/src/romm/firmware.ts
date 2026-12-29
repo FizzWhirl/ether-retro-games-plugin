@@ -18,7 +18,7 @@ import {
   type Manifest,
 } from "../sources/firmware.ts";
 import { LIBRARY_KEY } from "../library.ts";
-import { biosAvailable, biosBlob } from "../sources/bios-file.ts";
+import { biosAvailable, biosBlob, loadHeldBios } from "../sources/bios-file.ts";
 import { BIOS_MANIFEST_JSON } from "../sources/bios_manifest.ts";
 import { platformId } from "./payload.ts";
 
@@ -71,6 +71,7 @@ export async function firmwareRows(store: FirmwareStore): Promise<FirmwarePayloa
  * what to install.
  */
 export async function firmware(host: Host, platformIdParam: string | null): Promise<Response> {
+  await loadHeldBios(host);
   const store = await firmwareStore(host);
   let rows = await firmwareRows(store);
   const wanted = platformIdParam === null ? 0 : Number.parseInt(platformIdParam, 10) || 0;
@@ -85,6 +86,7 @@ export async function firmware(host: Host, platformIdParam: string | null): Prom
  * asks `GET /api/firmware`.
  */
 export async function firmwareByPlatform(host: Host): Promise<Map<string, FirmwarePayload[]>> {
+  await loadHeldBios(host);
   const store = await firmwareStore(host);
   const rows = await firmwareRows(store);
   const bySlug = new Map<string, FirmwarePayload[]>();
@@ -100,6 +102,7 @@ export async function firmwareByPlatform(host: Host): Promise<Map<string, Firmwa
 
 /** `GET /api/firmware/identifiers` — the ids, sorted, so a client can diff two answers. */
 export async function firmwareIdentifiers(host: Host): Promise<Response> {
+  await loadHeldBios(host);
   const store = await firmwareStore(host);
   const ids = (await firmwareRows(store)).map((row) => row.id);
   ids.sort((a, b) => a - b);
@@ -114,6 +117,7 @@ export async function firmwareIdentifiers(host: Host): Promise<Response> {
  * looking.
  */
 export async function firmwareContent(host: Host, id: number, filename: string): Promise<Response> {
+  await loadHeldBios(host);
   const store = await firmwareStore(host);
   const found = store.identify(id);
   if (found === null) return error(404, `no firmware with id ${id}`);

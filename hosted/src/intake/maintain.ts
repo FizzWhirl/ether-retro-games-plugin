@@ -27,6 +27,8 @@
 // There is deliberately no new storage layer. The 24 h window is one timestamp per
 // platform, and the other two keys already existed for the same reasons.
 
+import { mirrorDue, mirrorEach } from "./source-index.ts";
+import { LISTING } from "../edition.ts";
 import { refreshCloneList } from "./clone-list.ts";
 import { keptBytes } from "./keepsakes.ts";
 import { aiBudget, aiCallsToday, countedHost } from "./ai.ts";
@@ -134,6 +136,8 @@ export function publishFailedKey(slug: string): string {
  */
 export const COLLECTION_REFRESH_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** What copying a platform's index from a source plugin costs: up to 80 small files. */
+const MIRROR_ESTIMATE_MS = 10_000;
 /** What one index rebuild costs, for the budget guard. A search plus a few metadata reads. */
 const INDEX_ESTIMATE_MS = 10_000;
 
@@ -744,6 +748,16 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
     // Done once a build was due and tried; an early run that found nothing due leaves the phase for
     // the end of the tick, when a platform published in between may be due.
     if (indexTried) return false;
+    if (LISTING) {
+      // The source plugins' index, copied (`source-index.ts`).
+      const imported = (await ingest.status()).platforms;
+      const due: string[] = [];
+      for (const { slug } of sources) if (imported[slug]?.state === "ingested" && (await mirrorDue(host, slug, now()))) due.push(slug);
+      const { copied, left } = await mirrorEach(host, due, () => budget.canStart(MIRROR_ESTIMATE_MS), recordFailure);
+      reindexed += copied.length;
+      deferred += left;
+      return reindexed + indexAdvanced > advancedBefore;
+    }
     if (options.buildIndex === false || !enabledSources(await readSettings(host)).includes("archive_org")) return false;
     // Re-read with this tick's imports and publishes included: a platform imported and published
     // above is browsable now, so its index is due in this same tick. The index age is a blob read,

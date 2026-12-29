@@ -1,6 +1,9 @@
 // The background jobs Ether drives: the scheduled heartbeat, the owner's build, the set index,
 // descriptions. Split out of `plugin.ts` (architecture review, step 4).
 
+import { anySourcePlugin, readShelf } from "../sources/source-plugins.ts";
+import { mirrorEach, mirrorIndex } from "../intake/source-index.ts";
+import { LISTING } from "../edition.ts";
 import type { Host } from "../host.ts";
 import { json, type Response } from "../http.ts";
 import { LIBRARY_KEY } from "../library.ts";
@@ -308,6 +311,10 @@ export async function buildPlatformIndex(
   if (!pinned) return { summary: "not a pinned platform, so there is no set list to read", state: "unpinned" };
 
   try {
+    if (LISTING) {
+      const copied = await mirrorIndex(ctx.host, platformSlug);
+      return copied === "none" || copied === "reading" ? { summary: "no source plugin has read its sets yet", state: "unpinned" } : { summary: `the source plugin's index is ${copied === "same" ? "unchanged" : "copied"}`, state: "complete" };
+    }
     const enabled = enabledSources(await readSettings(ctx.host));
     // The index is the Internet Archive's sets, so it is not read with that source off; "unpinned"
     // tells every caller there is nothing to resume.
@@ -619,7 +626,23 @@ export async function buildStep(ctx: Context): Promise<Response> {
   // listed at all. A play on a platform with no index yet builds what it needs of one while it is prepared.
   const pick = await nextRunPlatform(tools.ingest, ctx.host.kv, sources.map((source) => source.slug), run, BUILD_HOLDER, done);
 
-  const due = "claim" in pick ? null : await indexDueInRun(ctx, tools.ingest, sources.map((source) => source.slug), run, indexed, waitingToAdd);
+  // **The source plugins' index of every listed platform, copied** (`source-index.ts`): a Build ends once the
+  // source plugin has read its sets, as it ends once this plugin has read its own in the full package.
+  if (LISTING && "finished" in pick && (await anySourcePlugin(ctx.host))) {
+    const imported = (await tools.ingest.status()).platforms;
+    const listed = sources.map((source) => source.slug).filter((slug) => imported[slug]?.state === "ingested");
+    const wanting = listed.filter((slug) => !indexed.has(slug));
+    if (wanting.length > 0) {
+      const until = Date.now() + 25_000;
+      const { reading, left } = await mirrorEach(ctx.host, wanting, () => Date.now() < until, (note) => console.log(`[build] ${note}`));
+      for (const slug of wanting.slice(0, wanting.length - left)) if ((await readShelf(ctx.host, slug))?.reading !== true) indexed.add(slug);
+      if (left > 0 || reading > 0) {
+        return json(200, { continueInMs: left > 0 ? 0 : 10_000, continuation: continuation(), progress: `${sofar(listed.length)} Finding copies: ${indexed.size} of ${listed.length} platforms.` });
+      }
+    }
+  }
+
+  const due = LISTING || "claim" in pick ? null : await indexDueInRun(ctx, tools.ingest, sources.map((source) => source.slug), run, indexed, waitingToAdd);
   if (due !== null && due.slug !== null) {
     // One slice per call, resumed from the build's record, so a hundred-set platform is several calls and
     // a play waits behind at most one of them for a seat. Also while maintenance imports the last platforms.

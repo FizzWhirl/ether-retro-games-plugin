@@ -23,19 +23,21 @@
 // are fetched, as for any download; a CHD that fails then is refused with the reason, and the game is
 // published as its cue sheets and tracks again.
 
+import { listedFromSources } from "./source-copies.ts";
+import { LISTING } from "../edition.ts";
 import { jobLine } from "./job-line.ts";
 import type { Host } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { CollectionIndexer, itemFileUrl, type DiscImage } from "../providers/collections.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { sheetStem } from "../sources/disc-files.ts";
-import { givenUp, passedBy } from "../sources/remote-streams.ts";
+import { givenUp, noteUnfetched, passedBy } from "../sources/remote-streams.ts";
 import { trustedSets, type TrustedCopy } from "../sources/trusted.ts";
 import { numberedDiscs, wholeSheet } from "../sources/whole-archive.ts";
 import { zipBytes } from "../sources/zip-layout.ts";
-import { jobFetches, ownerLimits } from "../limits.ts";
+import { ownerLimits } from "../limits.ts";
 import { CHD_PLATFORMS, IMAGE_CHD_PLATFORMS, fetchChd, heldChd } from "./disc-chd.ts";
-import { providerOptions } from "./provider-options.ts";
+import { decidingFetches, decidingSources } from "./provider-options.ts";
 import { jobLabel } from "./request.ts";
 import { baseOf } from "../sources/names.ts";
 
@@ -96,7 +98,7 @@ function chdsByStem(images: readonly DiscImage[]): ReadonlyMap<string, readonly 
 export async function chdSetSource(host: Host, platformSlug: string): Promise<ChdSetSource | null> {
   if (!CHD_SET_PLATFORMS.has(platformSlug)) return null;
   // The set index is archive.org's: with that source off it is not consulted (as `discChd`).
-  const { enabled } = await providerOptions(host);
+  const enabled = await decidingSources(host);
   if (enabled !== undefined && !enabled.includes("archive_org")) return null;
   const blobs = new BlobStore(host, LIBRARY_KEY);
   const images = await new CollectionIndexer(host.kv, { blobs }).allDiscImages(platformSlug, blobs).catch(() => []);
@@ -134,7 +136,7 @@ export async function chdSetPlan(source: ChdSetSource, game: { title: string; pa
       if (chosen === null || image.published > chosen.published) chosen = image;
     }
     // Over the owner's download limit no job fetches it, so the game is not published as it (as `discChd`).
-    if (chosen === null || !(await jobFetches(source.host, chosen.size))) return null;
+    if (chosen === null || !(await decidingFetches(source.host, source.platformSlug, chosen.size))) return null;
     if (await givenUp(source.host.kv, sheetSha1, itemFileUrl(chosen.identifier, chosen.name))) return null;
     plan.push({ disc: disc.disc, sheet: sheet.rom, sheetSha1, identifier: chosen.identifier, path: chosen.name, size: chosen.size, crc32: chosen.crc32! });
   }
@@ -201,7 +203,7 @@ export async function noteChdSetAbsent(host: Host, platformSlug: string): Promis
  */
 export async function chdSetsToken(host: Host, platformSlug: string): Promise<string | null> {
   if (!CHD_SET_PLATFORMS.has(platformSlug)) return null;
-  const { enabled } = await providerOptions(host);
+  const enabled = await decidingSources(host);
   if (enabled !== undefined && !enabled.includes("archive_org")) return "off";
   const builtAt = await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(platformSlug).catch(() => null);
   const absent = (await host.kv.get(chdSetAbsentKey(platformSlug))) ?? "0";
@@ -235,12 +237,12 @@ type DiscChdLike = { identifier: string; name: string; size: number; url: string
 
 /** Why no job can fetch this disc's CHD now, or null: one rule for the resolve and the job it starts. */
 async function noFetch(host: Host, request: ChdSetRequest, at: number): Promise<string | null> {
-  const { enabled } = await providerOptions(host);
+  const enabled = await decidingSources(host);
   if (enabled !== undefined && !enabled.includes("archive_org")) return "archive.org is off, and only it holds these CHDs";
   const chosen = chosenOf(request, at);
   const passed = await passedBy(host.kv, request.discs[at]!.sheetSha1, chosen.url);
   if (passed !== null) return `${chosen.name}: ${passed}`;
-  if (!(await jobFetches(host, chosen.size))) return `${chosen.name}: ${chosen.size} bytes is over the owner's download limit`;
+  if (!(await decidingFetches(host, request.platformSlug, chosen.size))) return `${chosen.name}: ${chosen.size} bytes is over the owner's download limit`;
   return null;
 }
 
@@ -250,13 +252,14 @@ async function noFetch(host: Host, request: ChdSetRequest, at: number): Promise<
  * (`setState`): it is pending until every disc's CHD is held, so Ether's stream never stops part-way for
  * a disc still downloading.
  */
-export async function chdSetAnswer(host: Host, request: ChdSetRequest): Promise<object> {
+export async function chdSetAnswer(host: Host, request: ChdSetRequest, deadlineAt: number = Date.now() + 5_000): Promise<object> {
   // **Refused when nothing can fetch a disc now**: pending would start the same job until the device gave
   // up, for a disc found wrong, a switched-off source or a disc over the owner's limit.
   const unfetchable = async (at: number): Promise<object | null> => {
     const why = await noFetch(host, request, at);
     return why === null ? null : { sources: [], reasons: [`${request.zipName}: ${why}`] };
   };
+  if (LISTING) return await chdSetFromSources(host, request, deadlineAt);
   const held = async (at: number): Promise<TrustedCopy | null> => await heldChd(host, request.discs[at]!.sheetSha1, chosenOf(request, at));
   const pending = (reason: string): object => ({
     sources: [],
@@ -274,10 +277,7 @@ export async function chdSetAnswer(host: Host, request: ChdSetRequest): Promise<
         if ((await held(at)) === null) return (await unfetchable(at)) ?? pending(`${request.zipName}: its discs' CHDs are being downloaded before the ZIP of them is streamed`);
       }
     }
-    const bytes = zipBytes(request.zipName, request.chds.map((chd) => ({ rom: chd.rom, sha1: "", crc32: chd.crc32, size: chd.size })), request.part.zipRun, true);
-    if (bytes === null) return { sources: [], reasons: [`${request.zipName}: no run ${request.part.zipRun} in the ZIP of its CHDs`] };
-    const blobRef = await new BlobStore(host, LIBRARY_KEY).put(`zip-run:${request.zipName}:chd:${request.part.zipRun}`, bytes);
-    return { sources: [{ id: `zip:${request.part.zipRun}`, origin: "structure", pattern: "download", mime: "application/zip", size: bytes.length, blobRef, label: "ZIP structure" }], reasons: [] };
+    return await zipRunOf(host, request, request.part.zipRun);
   }
   const at = request.part.disc;
   if (request.discs[at] === undefined || request.chds[at] === undefined) return { sources: [], reasons: [`${request.zipName}: no disc ${at + 1} among its CHDs`] };
@@ -297,6 +297,38 @@ export async function chdSetAnswer(host: Host, request: ChdSetRequest): Promise<
     ],
     reasons: [],
   };
+}
+
+/** One run of the ZIP's own bytes. */
+async function zipRunOf(host: Host, request: ChdSetRequest, run: number): Promise<object> {
+  const bytes = zipBytes(request.zipName, request.chds.map((chd) => ({ rom: chd.rom, sha1: "", crc32: chd.crc32, size: chd.size })), run, true);
+  if (bytes === null) return { sources: [], reasons: [`${request.zipName}: no run ${run} in the ZIP of its CHDs`] };
+  const blobRef = await new BlobStore(host, LIBRARY_KEY).put(`zip-run:${request.zipName}:chd:${run}`, bytes);
+  return { sources: [{ id: `zip:${run}`, origin: "structure", pattern: "download", mime: "application/zip", size: bytes.length, blobRef, label: "ZIP structure" }], reasons: [] };
+}
+
+/** {@link chdSetAnswer} with each disc's CHD streamed from a source plugin: the first run waits for them all. */
+async function chdSetFromSources(host: Host, request: ChdSetRequest, deadlineAt: number): Promise<object> {
+  const disc = async (at: number): Promise<{ sources: object[]; pending?: boolean }> => {
+    const { sheet, sheetSha1, disc: number } = request.discs[at]!;
+    const chosen = chosenOf(request, at);
+    const passed = await passedBy(host.kv, sheetSha1, chosen.url);
+    if (passed !== null) return { sources: [], reasons: [`${chosen.name}: ${passed}`] } as { sources: object[] };
+    return (await listedFromSources(host, { platformSlug: request.platformSlug, title: sheetStem(sheet), part: { rom: sheet, sha1: sheetSha1, crc32: "", size: null }, what: "chd", size: chosen.size }, `chd-set:${number}`, request.zipName, deadlineAt, async (why) => {
+      await noteUnfetched(host.kv, sheetSha1, chosen.url, why);
+      if (await givenUp(host.kv, sheetSha1, chosen.url)) await noteChdSetAbsent(host, request.platformSlug);
+    })) as { sources: object[]; pending?: boolean };
+  };
+  if (!("zipRun" in request.part)) return request.discs[request.part.disc] === undefined ? { sources: [], reasons: [`${request.zipName}: no such disc`] } : await disc(request.part.disc);
+  if (request.part.zipRun > 0) return await zipRunOf(host, request, request.part.zipRun);
+  // Every disc is asked for, so the source plugin gets them side by side.
+  let waiting: object | null = null;
+  for (let at = 0; at < request.discs.length; at += 1) {
+    const answer = await disc(at);
+    if (answer.pending === true) waiting ??= { ...answer, sources: [] };
+    else if (answer.sources.length === 0) return answer;
+  }
+  return waiting ?? (await zipRunOf(host, request, 0));
 }
 
 /**

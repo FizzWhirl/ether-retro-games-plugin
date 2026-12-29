@@ -16,9 +16,11 @@
 // (`readOnce`); a resolve asks one memoised decision (`decisionFor`). A play bounds it by the viewer's
 // deadline and answers pending when it runs out; a listing never does, so it always names the right file.
 
+import { listedFromSources } from "./source-copies.ts";
+import { readShelf } from "../sources/source-plugins.ts";
+import { LISTING } from "../edition.ts";
 import type { CacheService, Host, KvService } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
-import { jobFetches } from "../limits.ts";
 import { CollectionIndexer, archiveUrl, indexedArchive, isZip, itemFileUrl, wantedKeys, zipGames, type DiscImage, type SetArchive } from "../providers/collections.ts";
 import {
   KEY as MINERVA_KEY,
@@ -50,7 +52,7 @@ import { readRange } from "../sources/ranged-zip.ts";
 import { XISO_SETS, checkXiso, startsAsXiso, xisoStem, XISO_DESCRIPTOR } from "../sources/xiso.ts";
 import { IMAGE_CHD_PLATFORMS, discChd, listedChd } from "./disc-chd.ts";
 import { publishedChdSet } from "./chd-set.ts";
-import { providerOptions } from "./provider-options.ts";
+import { decidingFetches, decidingSources } from "./provider-options.ts";
 import { jobLabel } from "./request.ts";
 import { refusedXisos } from "./xiso-checks.ts";
 import type { Part } from "./resolve.ts";
@@ -184,7 +186,7 @@ async function decide(host: Host, game: OneFileGame, mayRead: () => boolean): Pr
   const { platformSlug, title, part } = game;
   if (platformSlug === "" || !/^[0-9a-f]{40}$/i.test(part.sha1.trim())) return { kind: "unproven" };
   // The set index is archive.org's: with that source off it is not consulted at all.
-  const { enabled } = await providerOptions(host);
+  const enabled = await decidingSources(host);
   if (enabled !== undefined && !enabled.includes("archive_org")) return { kind: "unproven" };
   if (!mayRead()) return "out-of-time";
   const blobs = new BlobStore(host, LIBRARY_KEY);
@@ -215,7 +217,7 @@ async function decide(host: Host, game: OneFileGame, mayRead: () => boolean): Pr
   if (proven === null) {
     // A cartridge platform's set archive holds the listed file by checksum almost always (above).
     if (!isDiscPlatform(platformSlug)) return otherwise;
-  } else if (!(await jobFetches(host, proven.size))) {
+  } else if (!(await decidingFetches(host, platformSlug, proven.size))) {
     // Streamed rather than fetched by a job: the proven file is served, and nothing is quicker.
     return otherwise;
   }
@@ -258,7 +260,7 @@ async function decide(host: Host, game: OneFileGame, mayRead: () => boolean): Pr
   if (proven !== null) {
     if (candidate.identifier === proven.identifier && candidate.name === proven.name) return otherwise;
     if (!(candidate.size > 0 && candidate.size <= proven.size * QUICKER_TRUSTED_RATIO)) return otherwise;
-  } else if (!(candidate.size > 0 && (await jobFetches(host, candidate.size)))) {
+  } else if (!(candidate.size > 0 && (await decidingFetches(host, platformSlug, candidate.size)))) {
     // Over the owner's download limit the index tier refuses it (`overOwnerLimits`): not served.
     return otherwise;
   }
@@ -325,7 +327,7 @@ async function xisoCopy(
   for (const image of fits) {
     const url = itemFileUrl(image.identifier, image.name);
     if (refused.has(image.sha1.toLowerCase()) || (await knownAbsent(host.kv, part.sha1, url)) || (await beyondAccount(host, image.identifier))) continue;
-    if (proven !== null ? !(image.size <= proven.size * QUICKER_TRUSTED_RATIO) : !(await jobFetches(host, image.size))) continue;
+    if (proven !== null ? !(image.size <= proven.size * QUICKER_TRUSTED_RATIO) : !(await decidingFetches(host, platformSlug, image.size))) continue;
     // Waiting after failed fetches: the game's own file meanwhile, not a lesser XISO for so short a time.
     const waiting = await passedBy(host.kv, part.sha1, url);
     if (waiting !== null) return { why: `${archiveOrigin(image)}: ${waiting}` };
@@ -371,11 +373,12 @@ async function minervaWhole(
   platformSlug: string,
   pick: (index: MinervaIndex, sets: ReadonlySet<string>) => DebridCopy | null,
 ): Promise<DebridCopy | null> {
-  const { enabled } = await providerOptions(host);
+  const enabled = await decidingSources(host);
   if (enabled === undefined || !enabled.includes(MINERVA_KEY) || !enabled.includes(RROMS_KEY)) return null;
   const index = await storedIndex(host, platformSlug).catch(() => null);
   if (index === null) return null;
-  const named = await new RRomsIndexer(host).setsFor(platformSlug, "minerva").catch(() => []);
+  const shelf = LISTING ? await readShelf(host, platformSlug) : null;
+  const named = shelf !== null && Object.keys(shelf.files).length > 0 ? shelf.minerva.map((id) => ({ id })) : await new RRomsIndexer(host).setsFor(platformSlug, "minerva").catch(() => []);
   let sets = minervaPaths.get(named);
   if (sets === undefined) {
     sets = new Set(named.map((set) => cleanSetPath(set.id)).filter((path): path is string => path !== null));
@@ -674,6 +677,7 @@ export async function listedCopySource(
   game: { platformSlug: string; title: string; part: Part },
   /** The size of the copy the ticket was minted for, when it says (`TicketScope`). */
   size: number | null = null,
+  deadlineAt: number = Date.now() + 5_000,
 ): Promise<object> {
   const id = scopeSource({ kind: "quicker", size });
   const listed = await decideCopy(host, game);
@@ -685,6 +689,10 @@ export async function listedCopySource(
   // rebuilt) is another size than the client was told, so this download is refused and the next names it.
   const now = listedAs(listed)!;
   if (size !== null && now.size !== size) return refuse(`it is listed as ${now.name} (${now.size} bytes) now, not the ${size} bytes this download was told`);
+  if (LISTING) {
+    const gone = async (why: string): Promise<unknown> => (listed.kind === "quicker" ? await noteUnfetched(host.kv, game.part.sha1, listed.archive.url, why) : undefined);
+    return await listedFromSources(host, { ...game, what: "quicker", size: now.size }, id, now.name, deadlineAt, gone);
+  }
   if (listed.kind === "debrid") return await debridOnly(host, game, listed.copy, id);
   const chosen = listed.archive;
   const held = await heldQuicker(host, game.part.sha1, chosen);

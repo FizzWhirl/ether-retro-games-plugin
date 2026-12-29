@@ -2,6 +2,9 @@
 // Source: hosted/src/entry.ts (which assigns the global handle Ether probes for). Run `npm run build` to regenerate.
 "use strict";
 (() => {
+  // src/edition.ts
+  var LISTING = typeof __LISTING__ !== "undefined" && __LISTING__ === true;
+
   // src/sources/platform-order.ts
   var BEST_SELLING_PLATFORMS = [
     "ps2",
@@ -733,12 +736,12 @@
     return kind !== "bios" && kind !== "program";
   }
   var DEFAULT_LISTED = new Set(LISTED_KINDS.filter((entry2) => entry2.listed).map((entry2) => entry2.kind));
-  function isListed(kind, listed) {
+  function isListed(kind, listed2) {
     if (kind === null || kind === void 0) return true;
-    return kind !== "bios" && kind !== "program" && listed.has(kind);
+    return kind !== "bios" && kind !== "program" && listed2.has(kind);
   }
-  function listedFingerprint(listed) {
-    return LISTED_KINDS.filter((entry2) => listed.has(entry2.kind)).map((entry2) => entry2.kind).join(",");
+  function listedFingerprint(listed2) {
+    return LISTED_KINDS.filter((entry2) => listed2.has(entry2.kind)).map((entry2) => entry2.kind).join(",");
   }
 
   // src/sources/titles.ts
@@ -1332,6 +1335,7 @@
   );
   var LANGUAGE_CODES = [...LANGUAGE_TOKENS];
   function enabledSources(document) {
+    if (LISTING) return SOURCE_TOGGLES.filter((toggle) => toggle.key === "tic80").map((toggle) => toggle.key);
     const idle = idleSources(document);
     return SOURCE_TOGGLES.filter((toggle) => booleanOr(document, toggle.flat, true) && !idle.has(toggle.key)).map((toggle) => toggle.key);
   }
@@ -1377,8 +1381,8 @@
     const rows = [];
     for (const row of value) {
       if (typeof row !== "object" || row === null || Array.isArray(row)) return null;
-      const { name, ask: ask2 } = row;
-      rows.push({ name: typeof name === "string" ? name.trim() : "", ask: typeof ask2 === "string" ? ask2.trim() : "" });
+      const { name, ask: ask3 } = row;
+      rows.push({ name: typeof name === "string" ? name.trim() : "", ask: typeof ask3 === "string" ? ask3.trim() : "" });
     }
     return rows;
   }
@@ -1388,10 +1392,10 @@
     const collections2 = [];
     for (const row of rows) {
       const name = (row.name || row.ask).slice(0, MAX_AI_NAME_CHARS);
-      const ask2 = (row.ask || row.name).slice(0, MAX_AI_THEME_CHARS);
-      if (ask2 === "" || seen.has(ask2.toLowerCase())) continue;
-      seen.add(ask2.toLowerCase());
-      collections2.push({ name: name.charAt(0).toUpperCase() + name.slice(1), ask: ask2 });
+      const ask3 = (row.ask || row.name).slice(0, MAX_AI_THEME_CHARS);
+      if (ask3 === "" || seen.has(ask3.toLowerCase())) continue;
+      seen.add(ask3.toLowerCase());
+      collections2.push({ name: name.charAt(0).toUpperCase() + name.slice(1), ask: ask3 });
       if (collections2.length >= MAX_AI_THEMES) break;
     }
     const rawMode = document[AI_ESSENTIALS_KEY];
@@ -1873,9 +1877,9 @@ ${credentials.password}`;
     try {
       const credentials = await credentialsOf(host);
       if (credentials === null) return null;
-      const held2 = entry !== null && entry.key === keyOf(credentials) ? entry.session : null;
-      if (held2 === null || now() - held2.obtainedAt >= SIGNED_SESSION_MAX_AGE_MS) return null;
-      return sources.map((source) => signSource(source, held2, { now, password: credentials.password }));
+      const held3 = entry !== null && entry.key === keyOf(credentials) ? entry.session : null;
+      if (held3 === null || now() - held3.obtainedAt >= SIGNED_SESSION_MAX_AGE_MS) return null;
+      return sources.map((source) => signSource(source, held3, { now, password: credentials.password }));
     } catch {
       return null;
     }
@@ -1900,7 +1904,7 @@ ${credentials.password}`;
     if (!isArchiveUrl(url)) return await attempt(EMPTY);
     const credentials = await credentialsOf(host);
     if (credentials === null) return await attempt(EMPTY);
-    const signed = async (held2) => await attempt(authHeadersFor(url, held2));
+    const signed = async (held3) => await attempt(authHeadersFor(url, held3));
     const statusOf = (outcome) => "error" in outcome ? refusalInError(outcome.error) : refused(outcome.value);
     let session2 = await sessionFor(host, credentials, now);
     if (session2 === null) {
@@ -2450,7 +2454,7 @@ ${credentials.password}`;
   }
 
   // src/library.ts
-  var PLUGIN_ID = "community.fizzwhirl.retro-games";
+  var PLUGIN_ID = typeof __PLUGIN_ID__ === "string" ? __PLUGIN_ID__ : "community.fizzwhirl.retro-games";
   var KIND_KEY = "platform";
   var GAME_LEVEL = "game";
   function libraryKeySlug(value) {
@@ -2552,8 +2556,8 @@ ${credentials.password}`;
         kind: "debrid_check",
         infoHashes: wanted.slice(0, MAX_HASHES)
       });
-      const listed = answer?.candidates;
-      candidates = Array.isArray(listed) ? listed : [];
+      const listed2 = answer?.candidates;
+      candidates = Array.isArray(listed2) ? listed2 : [];
     } catch (caught) {
       return {
         checked: false,
@@ -2629,8 +2633,8 @@ ${credentials.password}`;
   var MAX_BATCH_READS = 4096;
   var readCeilings = /* @__PURE__ */ new WeakMap();
   async function readCeiling(host) {
-    const held2 = readCeilings.get(host);
-    if (held2 !== void 0) return held2;
+    const held3 = readCeilings.get(host);
+    if (held3 !== void 0) return held3;
     const reported = (await host.runtime.limits()).readBytes;
     if (typeof reported !== "number" || !Number.isFinite(reported) || reported <= 0) {
       throw new Error(`runtime.limits() reported no read ceiling (readBytes: ${JSON.stringify(reported)})`);
@@ -3002,9 +3006,9 @@ ${credentials.password}`;
      * The ref can go stale — the namespace has a quota and may evict — so a failure here
      * is the caller's cue to fall back to `archive()` and pay again.
      */
-    async reopen(blob, size, url, listed) {
-      const members = listed ?? await listMembers(this.host, blob, url, size);
-      if (listed === void 0 && members.length <= LISTED_MEMBERS_KEPT) {
+    async reopen(blob, size, url, listed2) {
+      const members = listed2 ?? await listMembers(this.host, blob, url, size);
+      if (listed2 === void 0 && members.length <= LISTED_MEMBERS_KEPT) {
         listedArchives.set(blob, members);
         while (listedArchives.size > LISTED_ARCHIVES_KEPT) listedArchives.delete(listedArchives.keys().next().value);
       }
@@ -3177,8 +3181,8 @@ ${credentials.password}`;
       this.parse = parse5;
     }
     of(name, raw) {
-      const held2 = this.held.get(name);
-      if (held2 !== void 0 && held2.raw === raw) return held2.value;
+      const held3 = this.held.get(name);
+      if (held3 !== void 0 && held3.raw === raw) return held3.value;
       const value = this.parse(raw);
       this.held.set(name, { raw, value });
       return value;
@@ -3191,20 +3195,20 @@ ${credentials.password}`;
       this.budget = budget;
     }
     get(name) {
-      const held2 = this.held.get(name);
-      if (held2 === void 0) return void 0;
+      const held3 = this.held.get(name);
+      if (held3 === void 0) return void 0;
       this.held.delete(name);
-      this.held.set(name, held2);
-      return held2.value;
+      this.held.set(name, held3);
+      return held3.value;
     }
     set(name, value, size) {
       this.total += size - (this.held.get(name)?.size ?? 0);
       this.held.delete(name);
       this.held.set(name, { value, size });
-      for (const [oldest, held2] of this.held) {
+      for (const [oldest, held3] of this.held) {
         if (this.total <= this.budget || oldest === name) break;
         this.held.delete(oldest);
-        this.total -= held2.size;
+        this.total -= held3.size;
       }
     }
     clear() {
@@ -3265,8 +3269,8 @@ ${credentials.password}`;
   }
   var NEWLINE = 10;
   async function open(host, blob) {
-    const held2 = opened.get(blob.ref);
-    if (held2 !== void 0) return held2;
+    const held3 = opened.get(blob.ref);
+    if (held3 !== void 0) return held3;
     let head = await readRange(host, blob.ref, 0, Math.min(blob.bytes, 64 * 1024));
     let end = head.indexOf(NEWLINE);
     if (end < 0 && head.length < blob.bytes) {
@@ -3283,8 +3287,8 @@ ${credentials.password}`;
   }
   async function shardOf(host, blob, file, index) {
     const name = `${blob.ref}:${index}`;
-    const held2 = shards.get(name);
-    if (held2 !== void 0) return held2;
+    const held3 = shards.get(name);
+    if (held3 !== void 0) return held3;
     const [offset, length] = file.header.shards[index];
     const shard = await readRange(host, blob.ref, file.body + offset, length);
     shards.set(name, shard, shard.length);
@@ -3353,7 +3357,7 @@ ${credentials.password}`;
         const byShard = /* @__PURE__ */ new Map();
         for (const id of ids) (byShard.get(id % count6) ?? byShard.set(id % count6, []).get(id % count6)).push(id);
         const found = /* @__PURE__ */ new Map();
-        for (const [index, held2] of byShard) for (const [id, entry2] of entriesIn(await shardOf(host, blob, file, index), held2)) found.set(id, entry2);
+        for (const [index, held3] of byShard) for (const [id, entry2] of entriesIn(await shardOf(host, blob, file, index), held3)) found.set(id, entry2);
         for (const id of ids) if (found.has(id)) out.set(id, found.get(id));
       } catch (caught) {
         if (options.strict === true && caught instanceof MetadataUnread) throw new Error(`its metadata file could not be read: ${caught.message}`);
@@ -3368,8 +3372,8 @@ ${credentials.password}`;
       const file = await open(host, blob);
       const span2 = file.header[name];
       if (span2 === void 0) return null;
-      const held2 = file.sections[name];
-      if (held2 !== void 0) return held2;
+      const held3 = file.sections[name];
+      if (held3 !== void 0) return held3;
       const value = JSON.parse(utf8Decode(await readRange(host, blob.ref, file.body + span2[0], span2[1])));
       file.sections[name] = value;
       return value;
@@ -4164,8 +4168,8 @@ ${credentials.password}`;
     }
     fenceValues(layout, kind) {
       const key = `${layout.ref}:${kind}`;
-      const held2 = this.fences.get(key);
-      if (held2 !== void 0) return held2;
+      const held3 = this.fences.get(key);
+      if (held3 !== void 0) return held3;
       const values = u32(base64Decode(layout.fences[kind]));
       if (this.fences.size >= 64) this.fences.clear();
       this.fences.set(key, values);
@@ -4459,9 +4463,9 @@ ${credentials.password}`;
       for (const position of positions) {
         if (position < 0 || position >= meta.games) continue;
         const shard = Math.floor(position / per);
-        const held2 = byShard.get(shard);
-        if (held2 === void 0) byShard.set(shard, [position - shard * per]);
-        else held2.push(position - shard * per);
+        const held3 = byShard.get(shard);
+        if (held3 === void 0) byShard.set(shard, [position - shard * per]);
+        else held3.push(position - shard * per);
       }
       const found = /* @__PURE__ */ new Map();
       for (const [shard, within2] of byShard) {
@@ -4483,8 +4487,8 @@ ${credentials.password}`;
      */
     async blobRun(slug, meta, layout) {
       const key = `${layout.ref}:${layout.ids[0]}:${layout.ids[1]}`;
-      const held2 = runMemo.get(key);
-      if (held2 !== void 0) return held2;
+      const held3 = runMemo.get(key);
+      if (held3 !== void 0) return held3;
       const bytes = await this.readBase64(slug, layout, layout.ids, 0, layout.ids[1]);
       if (bytes === null) return this.idRun(slug, meta);
       const run = idsOfBytes(bytes);
@@ -4606,8 +4610,8 @@ ${credentials.password}`;
     async everyRun(skip) {
       const index = await this.meta();
       const runs = await this.indexedRuns(skip, index);
-      for (const [slug, held2] of Object.entries((await this.taken()).platforms)) {
-        if (slug !== skip && !runs.has(slug) && !(slug in index.platforms)) runs.set(slug, idsOfBytes(base64Decode(held2.ids)));
+      for (const [slug, held3] of Object.entries((await this.taken()).platforms)) {
+        if (slug !== skip && !runs.has(slug) && !(slug in index.platforms)) runs.set(slug, idsOfBytes(base64Decode(held3.ids)));
       }
       return runs;
     }
@@ -4623,13 +4627,13 @@ ${credentials.password}`;
           runs.set(slug, decoded2.run);
           continue;
         }
-        const held2 = (await this.taken()).platforms[slug];
-        const meta = held2?.builtAt === entry2.builtAt ? null : await this.platform(slug);
+        const held3 = (await this.taken()).platforms[slug];
+        const meta = held3?.builtAt === entry2.builtAt ? null : await this.platform(slug);
         const own = meta === null ? null : await this.idRun(slug, meta);
-        const run = own ?? (held2 === void 0 ? null : idsOfBytes(base64Decode(held2.ids)));
+        const run = own ?? (held3 === void 0 ? null : idsOfBytes(base64Decode(held3.ids)));
         if (run === null) continue;
         runs.set(slug, run);
-        if ((own === null ? held2?.builtAt : meta?.builtAt) === entry2.builtAt) decodedRuns.set(slug, { revision, run });
+        if ((own === null ? held3?.builtAt : meta?.builtAt) === entry2.builtAt) decodedRuns.set(slug, { revision, run });
       }
       return runs;
     }
@@ -4707,8 +4711,8 @@ ${credentials.password}`;
      */
     async searchText(slug, layout) {
       const key = searchKey(layout);
-      const held2 = searchMemo.get(key);
-      if (held2 !== void 0) return held2;
+      const held3 = searchMemo.get(key);
+      if (held3 !== void 0) return held3;
       const text4 = await this.readText(slug, layout, layout.search);
       if (text4 !== null) searchMemo.set(key, text4, text4.length);
       return text4;
@@ -4961,8 +4965,8 @@ ${credentials.password}`;
     const have = new Set(fold2(release).split(" "));
     return want.length > 0 && want.every((word) => have.has(word));
   }
-  function exactMatch(listed, size) {
-    for (const file of listed.files ?? []) {
+  function exactMatch(listed2, size) {
+    for (const file of listed2.files ?? []) {
       if (file.size === size) return `file ${file.path ?? "?"}${file.sizeApproximate ? " (size estimated)" : ""}`;
       for (const member of file.members ?? []) {
         if (member.size === size) return `member ${member.path ?? "?"}${member.stored ? " (stored)" : " (compressed: not streamable)"}`;
@@ -4970,9 +4974,9 @@ ${credentials.password}`;
     }
     return "";
   }
-  function describeListing(listed, size) {
+  function describeListing(listed2, size) {
     const sizes = [];
-    for (const file of listed.files ?? []) {
+    for (const file of listed2.files ?? []) {
       sizes.push({ name: file.path ?? "?", size: file.size ?? 0, approx: file.sizeApproximate === true });
       for (const member of file.members ?? []) sizes.push({ name: `${file.path ?? "?"}/${member.path ?? "?"}`, size: member.size ?? 0, approx: false });
     }
@@ -5024,8 +5028,8 @@ ${credentials.password}`;
         const kind = candidate.nzbRef ? "nzb" : "torrent";
         let match = "";
         try {
-          const listed = await resolve({ kind: "release_files", candidate });
-          const first = listed.candidates?.[0] ?? {};
+          const listed2 = await resolve({ kind: "release_files", candidate });
+          const first = listed2.candidates?.[0] ?? {};
           match = exactMatch(first, size) || `no file of the catalogue's size (${describeListing(first, size)})`;
         } catch (caught) {
           match = `not listed (${String(caught?.message ?? caught).slice(0, 80)})`;
@@ -5092,8 +5096,8 @@ ${credentials.password}`;
     );
     for (const candidate of all.filter((item) => item.nzbRef).slice(0, 2)) {
       try {
-        const listed = await resolve({ kind: "release_files", candidate });
-        const files = listed.candidates?.[0]?.files ?? [];
+        const listed2 = await resolve({ kind: "release_files", candidate });
+        const files = listed2.candidates?.[0]?.files ?? [];
         const kinds = /* @__PURE__ */ new Map();
         const inner = [];
         for (const file of files) {
@@ -7231,9 +7235,9 @@ ${credentials.password}`;
   }
   function playlistDiscs(names2) {
     const extensions = names2.map(extensionOf);
-    const listed = names2.map((_, at) => at).filter((at) => extensions[at] !== "m3u");
-    const sheeted = listed.some((at) => DESCRIPTOR_EXTENSIONS.has(extensions[at]));
-    return (sheeted ? listed.filter((at) => !COMPANION_EXTENSIONS.has(extensions[at])) : listed).map((at) => names2[at]);
+    const listed2 = names2.map((_, at) => at).filter((at) => extensions[at] !== "m3u");
+    const sheeted = listed2.some((at) => DESCRIPTOR_EXTENSIONS.has(extensions[at]));
+    return (sheeted ? listed2.filter((at) => !COMPANION_EXTENSIONS.has(extensions[at])) : listed2).map((at) => names2[at]);
   }
   function setLayout(setName, files, playlist = true) {
     if (!canLayOut(files)) return null;
@@ -7293,13 +7297,13 @@ ${credentials.password}`;
     let count6 = files.length;
     if (!hasPlaylist) {
       let playlist2 = 0;
-      let listed = 0;
+      let listed2 = 0;
       for (let index = 0; index < files.length; index += 1) {
         if (sheeted && COMPANION_EXTENSIONS.has(extensions[index])) continue;
         playlist2 += nameBytes[index];
-        listed += 1;
+        listed2 += 1;
       }
-      if (listed > 1) playlist2 += listed - 1;
+      if (listed2 > 1) playlist2 += listed2 - 1;
       const header = entry2(utf8Length(`${setName}.m3u`), playlist2);
       tail += header + playlist2;
       offset += header + playlist2;
@@ -7334,20 +7338,788 @@ ${credentials.password}`;
     return runs[run]?.bytes ?? null;
   }
 
-  // src/intake/job-line.ts
-  var VERDICTS = {
-    ready: "Ready to download.",
-    none: "No copy found.",
-    /** Nothing could be fetched in advance, but an indexer or Minerva has a file the download itself asks for. */
-    others: "No copy ready yet. The download tries your other sources next.",
-    incomplete: "No complete copy found.",
-    /** One particular copy, chosen on the device, turned out not to be usable. */
-    unusable: "That copy could not be used.",
-    looking: "Looking for a copy.",
-    nothing: "Nothing to prepare."
+  // src/sources/ranged-zip.ts
+  var RANGED_MEMBER_MAX_BYTES = 32 * 1024 * 1024;
+  var RANGE_CHUNK_BYTES = 8 * 1024 * 1024;
+  var TAIL_BYTES = 128 * 1024;
+  var RANGE_TIMEOUT_MS = 6e4;
+  var LOCAL_SIG = 67324752;
+  var CENTRAL_SIG = 33639248;
+  var EOCD_SIG = 101010256;
+  var ZIP64_EOCD_SIG = 101075792;
+  var UTF8_FLAG = 2048;
+  var MAX32 = 4294967295;
+  var ZIP_METHODS = /* @__PURE__ */ new Set([0, 8, 93]);
+  function uint64(view, at) {
+    return view.getUint32(at, true) + view.getUint32(at + 4, true) * 2 ** 32;
+  }
+  function viewOf(bytes) {
+    return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+  function lastSignature(bytes, signature) {
+    const view = viewOf(bytes);
+    for (let at = bytes.length - 4; at >= 0; at -= 1) if (view.getUint32(at, true) === signature) return at;
+    return -1;
+  }
+  function centralDirectoryOf(tail) {
+    const at = lastSignature(tail, EOCD_SIG);
+    if (at < 0 || at + 22 > tail.length) throw new Error("no end of central directory in the ZIP's last bytes");
+    const view = viewOf(tail);
+    let size = view.getUint32(at + 12, true);
+    let offset = view.getUint32(at + 16, true);
+    if (size === MAX32 || offset === MAX32 || view.getUint16(at + 10, true) === 65535) {
+      const zip64 = lastSignature(tail.subarray(0, at), ZIP64_EOCD_SIG);
+      if (zip64 < 0 || zip64 + 56 > at) throw new Error("a ZIP64 end of central directory is not in the ZIP's last bytes");
+      size = uint64(view, zip64 + 40);
+      offset = uint64(view, zip64 + 48);
+    }
+    return { offset, size };
+  }
+  function directoryEntries(directory) {
+    const view = viewOf(directory);
+    const out = [];
+    let at = 0;
+    while (at + 46 <= directory.length && view.getUint32(at, true) === CENTRAL_SIG) {
+      const nameLength = view.getUint16(at + 28, true);
+      const extraLength = view.getUint16(at + 30, true);
+      const commentLength = view.getUint16(at + 32, true);
+      let compressedSize = view.getUint32(at + 20, true);
+      let size = view.getUint32(at + 24, true);
+      let localOffset = view.getUint32(at + 42, true);
+      let extra = at + 46 + nameLength;
+      const extraEnd = extra + extraLength;
+      while (extra + 4 <= extraEnd) {
+        const id = view.getUint16(extra, true);
+        const length = view.getUint16(extra + 2, true);
+        if (id === 1) {
+          let field = extra + 4;
+          if (size === MAX32) {
+            size = uint64(view, field);
+            field += 8;
+          }
+          if (compressedSize === MAX32) {
+            compressedSize = uint64(view, field);
+            field += 8;
+          }
+          if (localOffset === MAX32) localOffset = uint64(view, field);
+        }
+        extra += 4 + length;
+      }
+      out.push({
+        name: directory.slice(at + 46, at + 46 + nameLength),
+        utf8: (view.getUint16(at + 8, true) & UTF8_FLAG) !== 0,
+        method: view.getUint16(at + 10, true),
+        crc32: view.getUint32(at + 16, true),
+        compressedSize,
+        size,
+        localOffset
+      });
+      at = extraEnd + commentLength;
+    }
+    return out;
+  }
+  var CP437_HIGH = "\xC7\xFC\xE9\xE2\xE4\xE0\xE5\xE7\xEA\xEB\xE8\xEF\xEE\xEC\xC4\xC5\xC9\xE6\xC6\xF4\xF6\xF2\xFB\xF9\xFF\xD6\xDC\xA2\xA3\xA5\u20A7\u0192\xE1\xED\xF3\xFA\xF1\xD1\xAA\xBA\xBF\u2310\xAC\xBD\xBC\xA1\xAB\xBB\u2591\u2592\u2593\u2502\u2524\u2561\u2562\u2556\u2555\u2563\u2551\u2557\u255D\u255C\u255B\u2510\u2514\u2534\u252C\u251C\u2500\u253C\u255E\u255F\u255A\u2554\u2569\u2566\u2560\u2550\u256C\u2567\u2568\u2564\u2565\u2559\u2558\u2552\u2553\u256B\u256A\u2518\u250C\u2588\u2584\u258C\u2590\u2580\u03B1\xDF\u0393\u03C0\u03A3\u03C3\xB5\u03C4\u03A6\u0398\u03A9\u03B4\u221E\u03C6\u03B5\u2229\u2261\xB1\u2265\u2264\u2320\u2321\xF7\u2248\xB0\u2219\xB7\u221A\u207F\xB2\u25A0\xA0";
+  function entryNames(entry2) {
+    if (entry2.utf8) return [utf8Decode(entry2.name)];
+    const cp437 = [...entry2.name].map((byte) => byte < 128 ? String.fromCharCode(byte) : CP437_HIGH[byte - 128]).join("");
+    const latin15 = [...entry2.name].map((byte) => String.fromCharCode(byte)).join("");
+    return [.../* @__PURE__ */ new Set([cp437, latin15, utf8Decode(entry2.name)])];
+  }
+  function hostMemberName(entry2) {
+    const decoded2 = utf8Decode(entry2.name);
+    const again = utf8Encode(decoded2);
+    return again.length === entry2.name.length && again.every((byte, at) => byte === entry2.name[at]) ? decoded2 : null;
+  }
+  function collapsedSpaces(name) {
+    return name.replace(/ {2,}/g, " ");
+  }
+  function writeOneEntryHeaders(out, entry2, nameBytes, dataLength) {
+    if (dataLength >= MAX32 || entry2.size >= MAX32) throw new Error("a member this large is not read by range");
+    const view = viewOf(out);
+    const local = 0;
+    view.setUint32(local, LOCAL_SIG, true);
+    view.setUint16(local + 4, 20, true);
+    view.setUint16(local + 6, UTF8_FLAG, true);
+    view.setUint16(local + 8, entry2.method, true);
+    view.setUint32(local + 14, entry2.crc32, true);
+    view.setUint32(local + 18, dataLength, true);
+    view.setUint32(local + 22, entry2.size, true);
+    view.setUint16(local + 26, nameBytes.length, true);
+    out.set(nameBytes, local + 30);
+    const central = 30 + nameBytes.length + dataLength;
+    view.setUint32(central, CENTRAL_SIG, true);
+    view.setUint16(central + 4, 20, true);
+    view.setUint16(central + 6, 20, true);
+    view.setUint16(central + 8, UTF8_FLAG, true);
+    view.setUint16(central + 10, entry2.method, true);
+    view.setUint32(central + 16, entry2.crc32, true);
+    view.setUint32(central + 20, dataLength, true);
+    view.setUint32(central + 24, entry2.size, true);
+    view.setUint16(central + 28, nameBytes.length, true);
+    out.set(nameBytes, central + 46);
+    const end = central + 46 + nameBytes.length;
+    view.setUint32(end, EOCD_SIG, true);
+    view.setUint16(end + 8, 1, true);
+    view.setUint16(end + 10, 1, true);
+    view.setUint32(end + 12, 46 + nameBytes.length, true);
+    view.setUint32(end + 16, central, true);
+  }
+  function bodyOf(response) {
+    return response.bodyBase64 !== void 0 && response.bodyBase64 !== "" ? base64Decode(response.bodyBase64) : utf8Encode(response.body);
+  }
+  function headerOf(response, name) {
+    const wanted = name.toLowerCase();
+    for (const [key, value] of Object.entries(response.headers ?? {})) if (key.toLowerCase() === wanted) return value;
+    return "";
+  }
+  function rangeRead(response, url) {
+    if (response.status !== 206) throw new Error(`a range of ${url} answered HTTP ${response.status}, not 206`);
+    return { bytes: bodyOf(response), total: Number(/\/(\d+)\s*$/.exec(headerOf(response, "Content-Range"))?.[1] ?? Number.NaN) };
+  }
+  var RangedFile = class {
+    constructor(host, url) {
+      this.host = host;
+      this.url = url;
+    }
+    /** One range (`bytes=<range>`), and the file's whole size from `Content-Range`. */
+    async read(range) {
+      const response = await withArchiveAccount(
+        this.host,
+        this.url,
+        async (auth) => await this.host.http.fetch({ url: this.url, headers: { ...auth, Range: `bytes=${range}` }, timeoutMs: RANGE_TIMEOUT_MS }),
+        (answer) => answer.status === 401 || answer.status === 403 ? answer.status : null
+      );
+      return rangeRead(response, this.url);
+    }
+    /** `length` bytes from `offset` into `out` at `at`, a chunk per request. */
+    async readInto(out, at, offset, length) {
+      for (let done = 0; done < length; ) {
+        const take = Math.min(RANGE_CHUNK_BYTES, length - done);
+        const { bytes } = await this.read(`${offset + done}-${offset + done + take - 1}`);
+        if (bytes.length !== take) throw new Error(`a range of ${this.url} answered ${bytes.length} bytes, not ${take}`);
+        out.set(bytes, at + done);
+        done += take;
+      }
+    }
   };
-  function jobLine(verdict, detail = "") {
-    return detail === "" ? VERDICTS[verdict] : `${VERDICTS[verdict]} ${detail}`;
+  async function readRange2(host, url, offset, length) {
+    return (await new RangedFile(host, url).read(`${offset}-${offset + length - 1}`)).bytes;
+  }
+  async function directoryOf(file) {
+    return await directoryFrom(file, await file.read(`-${TAIL_BYTES}`));
+  }
+  async function directoryFrom(file, tail) {
+    if (!Number.isFinite(tail.total)) throw new Error(`a range of ${file.url} did not say the file's size`);
+    const where = centralDirectoryOf(tail.bytes);
+    const tailStart = tail.total - tail.bytes.length;
+    let directory;
+    if (where.offset >= tailStart) {
+      directory = tail.bytes.subarray(where.offset - tailStart, where.offset - tailStart + where.size);
+    } else {
+      directory = new Uint8Array(where.size);
+      await file.readInto(directory, 0, where.offset, where.size);
+    }
+    return directoryEntries(directory);
+  }
+  async function dataOffsetOf(file, entry2, label) {
+    const header = (await file.read(`${entry2.localOffset}-${entry2.localOffset + 29}`)).bytes;
+    if (header.length < 30 || viewOf(header).getUint32(0, true) !== LOCAL_SIG) throw new Error(`${label}: no local header where the directory says`);
+    return entry2.localOffset + 30 + viewOf(header).getUint16(26, true) + viewOf(header).getUint16(28, true);
+  }
+  async function oneEntryZip(file, entry2, inner, label) {
+    const dataOffset = await dataOffsetOf(file, entry2, label);
+    const nameBytes = utf8Encode(inner);
+    const zip = new Uint8Array(30 + nameBytes.length + entry2.compressedSize + 46 + nameBytes.length + 22);
+    writeOneEntryHeaders(zip, entry2, nameBytes, entry2.compressedSize);
+    await file.readInto(zip, 30 + nameBytes.length, dataOffset, entry2.compressedSize);
+    return zip;
+  }
+  async function rangedZipMember(host, blobs, url, member, name) {
+    const file = new RangedFile(host, url);
+    const entries = await directoryOf(file);
+    const entry2 = entries.find((each) => entryNames(each).includes(member)) ?? entries.find((each) => entryNames(each).some((spelled) => collapsedSpaces(spelled) === collapsedSpaces(member)));
+    if (entry2 === void 0) throw new Error(`${member} is not in the ZIP`);
+    return await memberOf(blobs, file, entry2, member, name);
+  }
+  async function rangedKnownMember(host, blobs, url, entry2, name) {
+    const known = {
+      name: utf8Encode(entry2.name),
+      utf8: true,
+      method: entry2.method,
+      crc32: Number.parseInt(entry2.crc32, 16) >>> 0,
+      compressedSize: entry2.compressedSize,
+      size: entry2.size,
+      localOffset: entry2.localOffset
+    };
+    return await memberOf(blobs, new RangedFile(host, url), known, entry2.name, name, { byHost: false });
+  }
+  async function memberOf(blobs, file, entry2, member, name, options = {}) {
+    const stored = options.byHost === false ? null : hostMemberName(entry2);
+    if (stored !== null) {
+      const fetched = await blobs.fetch(file.url, name, { temporary: true, member: stored });
+      return { blob: fetched.blob, size: fetched.size };
+    }
+    if (entry2.compressedSize > RANGED_MEMBER_MAX_BYTES) {
+      throw new Error(`${member} is ${entry2.compressedSize} bytes compressed, over the ${RANGED_MEMBER_MAX_BYTES} read by range`);
+    }
+    if (entry2.method === 0) {
+      const data = new Uint8Array(entry2.compressedSize);
+      await file.readInto(data, 0, await dataOffsetOf(file, entry2, member), entry2.compressedSize);
+      return { blob: await blobs.putTemporary(name, data), size: data.length };
+    }
+    const zip = await oneEntryZip(file, entry2, "member", member);
+    const wrapper = await blobs.putTemporary(`${name}.zip`, zip);
+    try {
+      const archive = await blobs.reopen(wrapper, zip.length, file.url);
+      const extracted = await blobs.extract(wrapper, archive.members[0]);
+      return { blob: extracted.ref, size: extracted.size };
+    } finally {
+      await blobs.discard([wrapper], "a ZIP written to extract a member read by range");
+    }
+  }
+  async function rangedZipFiles(host, url) {
+    return filesOf(await directoryOf(new RangedFile(host, url)));
+  }
+  async function rangedZipsFiles(host, urls) {
+    if (urls.length === 0) return [];
+    const answers = await withArchiveAccount(
+      host,
+      urls[0],
+      async (auth) => await host.http.fetchMany(urls.map((url) => ({ url, headers: { ...auth, Range: `bytes=-${TAIL_BYTES}` }, timeoutMs: RANGE_TIMEOUT_MS }))),
+      (all) => all.map((answer) => "error" in answer ? 0 : answer.status).find((status) => status === 401 || status === 403) ?? null
+    );
+    const out = [];
+    for (const [at, url] of urls.entries()) {
+      const answer = answers[at];
+      try {
+        out.push(answer === void 0 || "error" in answer ? null : filesOf(await directoryFrom(new RangedFile(host, url), rangeRead(answer, url))));
+      } catch {
+        out.push(null);
+      }
+    }
+    return out;
+  }
+  function filesOf(entries) {
+    const files = [];
+    for (const entry2 of entries) {
+      const name = entryNames(entry2)[0] ?? "";
+      if (name === "" || name.endsWith("/") || !(entry2.size > 0)) continue;
+      files.push({ name, size: entry2.size, crc32: (entry2.crc32 >>> 0).toString(16).padStart(8, "0") });
+    }
+    return files;
+  }
+  var RANGED_ARCHIVE_MIN_BYTES = 16 * 1024 * 1024;
+  async function rangedMemberArchive(host, blobs, url, wanted, name) {
+    const crc = Number.parseInt(wanted.crc32, 16);
+    if (!/^[0-9a-f]{1,8}$/i.test(wanted.crc32.trim()) || !Number.isFinite(crc)) return null;
+    const file = new RangedFile(host, url);
+    const matches2 = (await directoryOf(file)).filter((entry3) => entry3.crc32 === crc && entry3.size === wanted.size);
+    const base2 = (path) => path.slice(path.lastIndexOf("/") + 1).toLowerCase();
+    const entry2 = matches2.find((each) => entryNames(each).some((spelled) => base2(spelled) === base2(wanted.rom))) ?? matches2[0];
+    if (entry2 === void 0) return null;
+    const readGuest = async () => {
+      if (entry2.compressedSize > RANGED_MEMBER_MAX_BYTES || !ZIP_METHODS.has(entry2.method)) return null;
+      const zip = await oneEntryZip(file, entry2, wanted.rom.slice(wanted.rom.lastIndexOf("/") + 1), wanted.rom);
+      return { blob: await blobs.putTemporary(`${name}.zip`, zip), size: zip.length };
+    };
+    const stored = hostMemberName(entry2);
+    if (stored !== null) return { member: stored, fallback: readGuest };
+    return await readGuest();
+  }
+  var TOGETHER_MEMBERS = 64;
+  var TOGETHER_BYTES = 8 * 1024 * 1024;
+  var LOCAL_EXTRA_SLACK = 256;
+  async function rangedMembersTogether(host, url, wanted) {
+    const out = wanted.map(() => null);
+    const entries = await directoryOf(new RangedFile(host, url));
+    const spanOf = (entry2) => 30 + entry2.name.length + LOCAL_EXTRA_SLACK + entry2.compressedSize;
+    const batches = [];
+    let bytes = 0;
+    wanted.forEach((want, at) => {
+      const crc = Number.parseInt(want.crc32, 16);
+      const entry2 = entries.find((each) => each.crc32 === crc && each.size === want.size);
+      if (entry2 === void 0 || spanOf(entry2) > TOGETHER_BYTES) return;
+      const last = batches[batches.length - 1];
+      if (last === void 0 || last.length >= TOGETHER_MEMBERS || bytes + spanOf(entry2) > TOGETHER_BYTES) {
+        batches.push([{ at, entry: entry2 }]);
+        bytes = spanOf(entry2);
+      } else {
+        last.push({ at, entry: entry2 });
+        bytes += spanOf(entry2);
+      }
+    });
+    for (const batch of batches) {
+      const answers = await withArchiveAccount(
+        host,
+        url,
+        async (auth) => await host.http.fetchMany(
+          batch.map(({ entry: entry2 }) => ({
+            url,
+            headers: { ...auth, Range: `bytes=${entry2.localOffset}-${entry2.localOffset + spanOf(entry2) - 1}` },
+            timeoutMs: RANGE_TIMEOUT_MS
+          }))
+        ),
+        (all) => all.map((answer) => "error" in answer ? 0 : answer.status).find((status) => status === 401 || status === 403) ?? null
+      );
+      batch.forEach(({ at, entry: entry2 }, index) => {
+        const answer = answers[index];
+        if (answer === void 0 || "error" in answer || answer.status !== 206) return;
+        const read2 = bodyOf(answer);
+        if (read2.length < 30 || viewOf(read2).getUint32(0, true) !== LOCAL_SIG) return;
+        const start = 30 + viewOf(read2).getUint16(26, true) + viewOf(read2).getUint16(28, true);
+        if (start + entry2.compressedSize > read2.length) return;
+        const rom2 = wanted[at].rom;
+        const nameBytes = utf8Encode(rom2.slice(rom2.lastIndexOf("/") + 1));
+        const zip = new Uint8Array(30 + nameBytes.length + entry2.compressedSize + 46 + nameBytes.length + 22);
+        writeOneEntryHeaders(zip, entry2, nameBytes, entry2.compressedSize);
+        zip.set(read2.subarray(start, start + entry2.compressedSize), 30 + nameBytes.length);
+        out[at] = zip;
+      });
+    }
+    return out;
+  }
+
+  // src/sources/containers.ts
+  function containerFormat(name) {
+    const lower = name.toLowerCase();
+    if (lower.endsWith(".zip") || lower.endsWith(".cbz") || lower.endsWith(".epub")) return "zip";
+    if (lower.endsWith(".7z") || lower.endsWith(".cb7")) return "7z";
+    if (lower.endsWith(".rar") || lower.endsWith(".cbr")) return "rar";
+    return null;
+  }
+
+  // src/sources/sheet-repair.ts
+  function sheetKind(name) {
+    const lower = name.toLowerCase();
+    if (lower.endsWith(".cue")) return "cue";
+    if (lower.endsWith(".gdi")) return "gdi";
+    return null;
+  }
+  var SHEET_REPAIR_MAX_BYTES = 64 * 1024;
+  function trackOf(name) {
+    const match = /\(Track 0*(\d+)\)/i.exec(name);
+    return match === null ? null : Number(match[1]);
+  }
+  function latin1(bytes) {
+    let out = "";
+    for (const byte of bytes) out += String.fromCharCode(byte);
+    return out;
+  }
+  function splitLines(text4) {
+    const lines = [];
+    const endings = [];
+    let at = 0;
+    while (at < text4.length) {
+      const lf = text4.indexOf("\n", at);
+      if (lf < 0) {
+        lines.push(text4.slice(at));
+        endings.push("");
+        break;
+      }
+      const cr = lf > at && text4[lf - 1] === "\r";
+      lines.push(text4.slice(at, cr ? lf - 1 : lf));
+      endings.push(cr ? "\r\n" : "\n");
+      at = lf + 1;
+    }
+    return { lines, endings };
+  }
+  function slotsOf(kind, lines) {
+    const slots = [];
+    if (kind === "cue") {
+      for (let line = 0; line < lines.length; line += 1) {
+        const text4 = lines[line];
+        const track = /^\s*TRACK\s+0*(\d+)\b/i.exec(text4);
+        if (track !== null) {
+          const last = slots[slots.length - 1];
+          if (last !== void 0 && last.track === null) last.track = Number(track[1]);
+          continue;
+        }
+        const file = /^(\s*FILE\s+)("([^"]*)"|(\S+))(\s+\S+\s*)$/i.exec(text4);
+        if (file === null) continue;
+        const start = file[1].length;
+        slots.push({ line, start, end: start + file[2].length, name: file[3] ?? file[4], track: null });
+      }
+    } else {
+      for (let line = 0; line < lines.length; line += 1) {
+        const text4 = lines[line];
+        const match = /^(\s*(\d+)\s+\d+\s+\d+\s+\d+\s+)("([^"]*)"|(\S+))(\s+-?\d+\s*)$/.exec(text4);
+        if (match === null) continue;
+        const start = match[1].length;
+        slots.push({ line, start, end: start + match[3].length, name: match[4] ?? match[5], track: Number(match[2]) });
+      }
+    }
+    return slots;
+  }
+  function targetNames(slots, siblings) {
+    const tracks = siblings.filter((name) => sheetKind(name) === null).map(baseOf);
+    if (tracks.length === 0 || slots.length === 0) return null;
+    const out = [];
+    for (let index = 0; index < slots.length; index += 1) {
+      const slot = slots[index];
+      const wantedTrack = trackOf(slot.name) ?? slot.track;
+      const byTrack = wantedTrack === null ? [] : tracks.filter((name) => trackOf(name) === wantedTrack);
+      if (byTrack.length === 1) {
+        out.push(byTrack[0]);
+        continue;
+      }
+      const sameExtension = tracks.filter((name) => extensionOf(name) === extensionOf(slot.name));
+      const pool = sameExtension.length === slots.length ? sameExtension : tracks.length === slots.length ? tracks : null;
+      if (pool === null) return null;
+      out.push(pool[index]);
+    }
+    return out;
+  }
+  function repairSheet(name, bytes, siblings) {
+    const kind = sheetKind(name);
+    if (kind === null || bytes.length > SHEET_REPAIR_MAX_BYTES) return [];
+    const { lines, endings } = splitLines(latin1(bytes));
+    const slots = slotsOf(kind, lines);
+    const names2 = targetNames(slots, siblings);
+    if (names2 === null) return [];
+    const quote = (target) => kind === "gdi" && !/\s/.test(target) ? target : `"${target}"`;
+    const lineBytes = lines.map((text4) => latin1Bytes(text4));
+    slots.forEach((slot, index) => {
+      const text4 = lines[slot.line];
+      lineBytes[slot.line] = concat2([
+        latin1Bytes(text4.slice(0, slot.start)),
+        utf8Encode(quote(names2[index])),
+        latin1Bytes(text4.slice(slot.end))
+      ]);
+    });
+    const variants = [];
+    const seen = /* @__PURE__ */ new Set();
+    const finalEnding = endings[endings.length - 1] ?? "";
+    for (const style of ["asFound", "\r\n", "\n"]) {
+      const parts = [];
+      lineBytes.forEach((line, index) => {
+        parts.push(line);
+        const ending = endings[index];
+        const use = style === "asFound" || index === lineBytes.length - 1 && finalEnding === "" ? ending : style;
+        parts.push(latin1Bytes(use));
+      });
+      const out = concat2(parts);
+      const key = latin1(out);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      variants.push(out);
+    }
+    return variants;
+  }
+  function latin1Bytes(text4) {
+    const out = new Uint8Array(text4.length);
+    for (let index = 0; index < text4.length; index += 1) out[index] = text4.charCodeAt(index) & 255;
+    return out;
+  }
+  function concat2(parts) {
+    const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+    let at = 0;
+    for (const part of parts) {
+      out.set(part, at);
+      at += part.length;
+    }
+    return out;
+  }
+
+  // src/sources/verify.ts
+  var UNDECODABLE = /unsupported [0-9a-z]+ coder|not sequentially decodable|compression method cannot|unsupported compression|unsupported method/i;
+  function matches(expected, actual) {
+    const sha1s = acceptedSha1s(expected);
+    if (sha1s.length > 0) return sha1s.includes(actual.sha1.toLowerCase());
+    const crc323 = expected.crc32.trim().toLowerCase();
+    if (!crc323) return false;
+    if (actual.crc32.toLowerCase() !== crc323) return false;
+    return expected.size !== null && expected.size === actual.size;
+  }
+  function unverifiable(expected) {
+    if (expected.sha1.trim() !== "") return null;
+    if (expected.crc32.trim() === "") return "the catalogue record carries no digest to verify against";
+    if (expected.size === null) return "the catalogue record has a CRC32 but no size to corroborate it";
+    return null;
+  }
+  async function acquire(blobs, expected, url, options) {
+    const reason = unverifiable(expected);
+    if (reason) return { ok: false, reason };
+    let digests;
+    try {
+      digests = await blobs.fetch(url, options.name);
+    } catch (caught) {
+      return { ok: false, reason: caught instanceof Error ? caught.message : String(caught) };
+    }
+    if (!matches(expected, digests)) {
+      const wanted = expected.sha1 ? `sha1 ${expected.sha1}` : `crc32 ${expected.crc32} (${expected.size} bytes)`;
+      const got = `sha1 ${digests.sha1}, crc32 ${digests.crc32}, ${digests.size} bytes`;
+      return { ok: false, reason: `the download is not the catalogued file: expected ${wanted}; got ${got}`, digests };
+    }
+    return {
+      ok: true,
+      digests,
+      source: {
+        id: options.id ?? `verified:${digests.sha1}`,
+        origin: "verified",
+        pattern: "download",
+        mime: options.mime ?? "application/octet-stream",
+        size: digests.size,
+        blobRef: digests.blob,
+        // The label is what an owner sees in the item drawer when a client asks why
+        // this source was chosen, so it names the evidence rather than the pattern.
+        label: options.label ?? `verified by sha1 ${digests.sha1.slice(0, 12)}`
+      }
+    };
+  }
+  async function verifyZipMember(blobs, expected, zipUrl, member, options) {
+    const reason = unverifiable(expected);
+    if (reason) return { ok: false, reason };
+    let digests;
+    try {
+      digests = await blobs.fetch(zipUrl, options.name, { member });
+    } catch (caught) {
+      return { ok: false, reason: `${member} alone out of its ZIP: ${caught instanceof Error ? caught.message : String(caught)}` };
+    }
+    if (!matches(expected, digests)) {
+      await blobs.discard([digests.blob], "a ZIP member that did not match");
+      const wanted = acceptedSha1s(expected).length > 0 ? `sha1 ${acceptedSha1s(expected).join(" or ")}` : `crc32 ${expected.crc32} (${expected.size} bytes)`;
+      return { ok: false, reason: `${member} is not the catalogued file: expected ${wanted}; got sha1 ${digests.sha1}, crc32 ${digests.crc32}, ${digests.size} bytes`, digests };
+    }
+    return {
+      ok: true,
+      member,
+      memberIndex: -1,
+      size: digests.size,
+      crc32: digests.crc32,
+      blob: digests.blob,
+      source: memberBlobSource(digests.blob, member, digests.size, { ...options, label: options.label ?? `${member} taken alone out of ${options.name}, verified` })
+    };
+  }
+  async function hashRemote(host, url, expected, headers) {
+    const accepted = acceptedSha1s(expected);
+    if (accepted.length === 0) return { kind: "unavailable" };
+    if (expected.size !== null && expected.size > ONE_HASH_BYTES) return { kind: "unavailable" };
+    let answer;
+    try {
+      answer = await host.http.hash({
+        url,
+        algo: "sha1",
+        ...expected.size === null ? {} : { expectSize: expected.size },
+        ...headers !== void 0 && Object.keys(headers).length > 0 ? { headers } : {}
+      });
+    } catch (caught) {
+      return { kind: "unavailable" };
+    }
+    if (answer === void 0 || answer.pending || !answer.sha1) return { kind: "unavailable" };
+    if (expected.size !== null && answer.size !== expected.size) {
+      return { kind: "mismatch", reason: `the remote file is ${answer.size} bytes, not ${expected.size}` };
+    }
+    const got = answer.sha1.trim().toLowerCase();
+    if (!accepted.includes(got)) {
+      return {
+        kind: "mismatch",
+        reason: `the remote file's sha1 is ${got.slice(0, 12)}\u2026, not the catalogued one`
+      };
+    }
+    return { kind: "match", size: answer.size, digest: got };
+  }
+  function namedFirst(members, wanted) {
+    if (wanted === void 0 || wanted === "") return [...members];
+    const base2 = (name) => name.slice(name.lastIndexOf("/") + 1).toLowerCase();
+    const target = base2(wanted);
+    const named2 = members.filter((member) => base2(member.name) === target);
+    return named2.length === 0 ? [...members] : [...named2, ...members.filter((member) => base2(member.name) !== target)];
+  }
+  async function verifyInArchive(blobs, expected, url, options) {
+    const stepMs = options.stepMs ?? 0;
+    const outOfTime = () => options.deadlineAt !== void 0 && Date.now() + stepMs >= options.deadlineAt;
+    if (expected.sha1.trim() === "" && (expected.crc32.trim() === "" || expected.size === null)) {
+      return { ok: false, reason: "this record has no CRC32 and size, so a member extracted from an archive cannot be verified" };
+    }
+    if (outOfTime()) {
+      return {
+        ok: false,
+        deferred: true,
+        reason: "skipped: this call has no time left to download the archive and check a member inside it"
+      };
+    }
+    let archive;
+    try {
+      archive = await blobs.archiveForChecking(url, options.name, Date.now, { cachedOnly: options.cachedOnly === true, mayBeGone: true, ...options.fetch === void 0 ? {} : { fetch: options.fetch } });
+    } catch (caught) {
+      if (caught instanceof NotCachedError) return { ok: false, deferred: true, reason: `skipped: ${caught.message}` };
+      const reason = caught instanceof Error ? caught.message : String(caught);
+      if (!(caught instanceof UnreadableArchive)) return { ok: false, reason };
+      const failure = archiveFailure(caught);
+      if (failure === "limit") return { ok: false, absent: true, reason };
+      return { ok: false, unread: true, reason: failure === "damaged" ? damageWords(reason) : reason };
+    }
+    const wanted = expected.crc32.trim().toLowerCase();
+    const wantedSha1 = expected.sha1.trim().toLowerCase();
+    const accepted = acceptedSha1s(expected);
+    const rejections = [];
+    let undecodable = 0;
+    let damaged = 0;
+    let unread = 0;
+    let tried = 0;
+    const members = namedFirst(archive.members, options.member);
+    for (const member of members) {
+      if (expected.size !== null && member.size !== expected.size) continue;
+      if (outOfTime()) {
+        return { ok: false, deferred: true, reason: "skipped: this call has no time left to finish checking members" };
+      }
+      tried += 1;
+      let extracted;
+      try {
+        extracted = await blobs.extract(archive.blob, member);
+      } catch (caught) {
+        const message = caught instanceof Error ? caught.message : String(caught);
+        if (/blob not found/.test(message)) {
+          if (options.refetched !== true) await blobs.forgetArchive(url);
+          if (options.cachedOnly === true) return { ok: false, deferred: true, reason: `skipped: ${options.name} is no longer in the cache` };
+          if (options.refetched !== true) return await verifyInArchive(blobs, expected, url, { ...options, refetched: true });
+        }
+        const failure = UNDECODABLE.test(message) ? "undecodable" : archiveFailure(caught);
+        if (failure === "undecodable") undecodable += 1;
+        else if (failure === "damaged") damaged += 1;
+        else if (failure !== "limit") unread += 1;
+        rejections.push(`${member.name}: ${failure === "damaged" ? damageWords(message) : message}`);
+        continue;
+      }
+      if (accepted.length > 0 ? !accepted.includes(extracted.sha1.toLowerCase()) : extracted.crc32.toLowerCase().padStart(8, "0") !== wanted.padStart(8, "0")) {
+        await blobs.discard([extracted.ref], "a member that did not match");
+        rejections.push(
+          accepted.length > 0 ? `${member.name}: sha1 ${extracted.sha1} is not ${accepted.join(" or ")}` : `${member.name}: crc32 ${extracted.crc32} is not ${wanted}`
+        );
+        continue;
+      }
+      return {
+        ok: true,
+        member: member.name,
+        memberIndex: member.index,
+        size: extracted.size,
+        crc32: extracted.crc32,
+        // **The member's own blob, not the archive's.** `archive.extract` writes the member into
+        // the cache and answers `ref: blob:<sha256>`, so this is the file. Recording
+        // `archive.blob` here instead — with the member's size beside it — is what made every
+        // archive-verified item unplayable: the remembered verdict was replayed as a `download`
+        // source naming the ZIP and declaring the member's length, and Ether refused it with
+        // `kindstream: blobRef size 11422 != declared 34128`. Measured on a live install: the
+        // resolve succeeded, the blob existed, and the client got a 503.
+        blob: extracted.ref,
+        source: memberBlobSource(extracted.ref, member.name, extracted.size, options)
+      };
+    }
+    const repaired = await repairedSheet(blobs, archive, expected, options, outOfTime);
+    if (repaired !== null) return repaired;
+    if (tried > 0 && undecodable === tried) {
+      return {
+        ok: false,
+        absent: true,
+        reason: `${options.label ?? options.name} uses a compression Ether cannot decode, so its copy cannot be served: ${rejections[0] ?? ""}`.slice(0, 400)
+      };
+    }
+    if (unread > 0) {
+      return { ok: false, unread: true, reason: `${unread} file${unread === 1 ? "" : "s"} in it could not be read, so it was not checked: ${rejections.slice(0, 3).join("; ")}`.slice(0, 400) };
+    }
+    if (damaged > 0) {
+      return { ok: false, absent: true, reason: `${options.label ?? options.name} is damaged, so the file cannot be taken out of it: ${rejections.slice(0, 3).join("; ")}`.slice(0, 400) };
+    }
+    if (wantedSha1 === "") return { ...crcMiss(options.name, expected.size, rejections), archive: archiveFacts(archive) };
+    return {
+      ok: false,
+      absent: true,
+      archive: archiveFacts(archive),
+      reason: `no member of ${options.label ?? options.name} matches sha1 ${accepted.join(" or ")}${rejections.length > 0 ? `: ${rejections.slice(0, 3).join("; ")}` : ""}`
+    };
+  }
+  async function repairedSheet(blobs, archive, expected, options, outOfTime) {
+    const wanted = options.member ?? "";
+    const kind = sheetKind(wanted);
+    const siblings = options.siblings ?? [];
+    if (kind === null || siblings.length === 0) return null;
+    const accepted = acceptedSha1s(expected);
+    const wantedCrc = expected.crc32.trim().toLowerCase();
+    if (accepted.length === 0 && (wantedCrc === "" || expected.size === null)) return null;
+    for (const member of namedFirst(archive.members.filter((each) => sheetKind(each.name) === kind), wanted)) {
+      if (member.size > SHEET_REPAIR_MAX_BYTES) continue;
+      if (outOfTime()) return null;
+      let bytes;
+      try {
+        bytes = await archive.bytes(member);
+      } catch {
+        continue;
+      }
+      for (const candidate of repairSheet(member.name, bytes, siblings)) {
+        if (expected.size !== null && candidate.length !== expected.size) continue;
+        const digest = crc32(candidate);
+        if (accepted.length > 0 ? !accepted.includes(sha1Hex(candidate)) : digest.padStart(8, "0") !== wantedCrc.padStart(8, "0")) continue;
+        const repairedName = wanted.slice(wanted.lastIndexOf("/") + 1);
+        const blob = await blobs.put(repairedName, candidate);
+        return {
+          ok: true,
+          member: member.name,
+          memberIndex: member.index,
+          size: candidate.length,
+          crc32: digest,
+          blob,
+          source: memberBlobSource(blob, repairedName, candidate.length, {
+            ...options,
+            label: `${options.label ?? options.name}: ${member.name}, track names restored to the catalogue's and verified`
+          })
+        };
+      }
+    }
+    return null;
+  }
+  function archiveFacts(archive) {
+    return { blob: archive.blob, size: archive.size, members: archive.members.map((member) => ({ name: member.name, size: member.size, index: member.index })) };
+  }
+  function crcMiss(name, size, rejections) {
+    return {
+      ok: false,
+      absent: true,
+      reason: rejections.length > 0 ? `nothing inside ${name} matched: ${rejections.slice(0, 3).join("; ")}` : `${name} holds no member of ${size} bytes, so nothing could be the catalogued file`
+    };
+  }
+  function remoteArchiveSource(archive, wanted, options) {
+    return {
+      id: options.id,
+      origin: "stream",
+      pattern: "container",
+      // Supplied by the caller: `romMime` lives in `intake/resolve.ts`, which imports this module, so
+      // reading it here would be a cycle for one switch statement.
+      mime: options.mime,
+      container: {
+        // **The real format, not `"zip"`.** Ether detects the format by signature and refuses on a
+        // mismatch (`kindstream/container.go`, `resolveFormat`), so guessing ZIP for a `.7z` would
+        // turn a streamable member into a hard error. It also decides whether the member can be read
+        // at all: a compressed member of a non-ZIP container cannot be decoded for a client, while a
+        // ZIP, or a stored member of any format, streams by range.
+        format: containerFormat(archive.name) ?? "",
+        // `size` is the archive's own length, which Ether uses as the known size of the volume.
+        volumes: [{ url: archive.url, size: archive.size }]
+        // **No `member` hint, deliberately.** The catalogue names a file by its DAT entry
+        // (`combat - tank-plus (tank) (1977) … .bin`) and the archive names it by its set's
+        // convention (`Combat ~ Tank-Plus (USA).bin`), so the two never agree — measured, Ether
+        // answered `container: archive member "…" not found` for an archive that held the game.
+        //
+        // Omitting it makes `selectArchiveMember` take `nonDir[0]` (`kindstream/container.go`),
+        // which is exactly right for a set that ships one game per archive — the shape every
+        // No-Intro-style collection uses, and the only shape the index lists per game.
+        //
+        // The member is therefore chosen by position rather than by name. That is consistent with
+        // this tier's label: the bytes were already matched by name, not hashed, and the caller
+        // says so.
+      },
+      label: `streaming ${wanted.rom} from ${archive.label} \xB7 read from the archive by range; the member was matched by name and was not hashed`
+    };
+  }
+  function memberBlobSource(blobRef, memberName, size, options) {
+    return {
+      id: `verified:${blobRef.slice(-16)}:${memberName}`,
+      origin: "verified",
+      pattern: "download",
+      mime: options.mime ?? "application/octet-stream",
+      size,
+      blobRef,
+      label: options.label ?? `${memberName} in ${options.name}`
+    };
   }
 
   // src/sources/enroms-disc-files.ts
@@ -8029,9 +8801,9 @@ ${credentials.password}`;
     for (const record of records) {
       if (record.gameName.startsWith("_")) continue;
       if (entry2.leavesOutFolders === true && /[\\/]/.test(record.romName)) continue;
-      const held2 = games.get(record.gameName);
-      if (held2 === void 0) games.set(record.gameName, [record]);
-      else held2.push(record);
+      const held3 = games.get(record.gameName);
+      if (held3 === void 0) games.set(record.gameName, [record]);
+      else held3.push(record);
     }
     const kept3 = [];
     for (const files of games.values()) {
@@ -8122,6 +8894,7 @@ ${credentials.password}`;
     }
   }
   async function beyondAccount(host, identifier) {
+    if (LISTING) return false;
     if (!(await restrictedItems(host.kv)).has(identifier)) return false;
     return !await accountConfigured(host).catch(() => false);
   }
@@ -8144,347 +8917,6 @@ ${credentials.password}`;
   }
   function needsAccountReason(label, signInNote) {
     return signInNote === null ? `${label}: the Internet Archive limits this item to signed-in users, and no Internet Archive account is saved in the plugin's settings, so it can't be downloaded or streamed` : `${label}: the Internet Archive limits this item to signed-in users, and the saved account could not sign in (${signInNote.replace(/\.$/, "")}), so it can't be downloaded or streamed`;
-  }
-
-  // src/sources/ranged-zip.ts
-  var RANGED_MEMBER_MAX_BYTES = 32 * 1024 * 1024;
-  var RANGE_CHUNK_BYTES = 8 * 1024 * 1024;
-  var TAIL_BYTES = 128 * 1024;
-  var RANGE_TIMEOUT_MS = 6e4;
-  var LOCAL_SIG = 67324752;
-  var CENTRAL_SIG = 33639248;
-  var EOCD_SIG = 101010256;
-  var ZIP64_EOCD_SIG = 101075792;
-  var UTF8_FLAG = 2048;
-  var MAX32 = 4294967295;
-  var ZIP_METHODS = /* @__PURE__ */ new Set([0, 8, 93]);
-  function uint64(view, at) {
-    return view.getUint32(at, true) + view.getUint32(at + 4, true) * 2 ** 32;
-  }
-  function viewOf(bytes) {
-    return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  }
-  function lastSignature(bytes, signature) {
-    const view = viewOf(bytes);
-    for (let at = bytes.length - 4; at >= 0; at -= 1) if (view.getUint32(at, true) === signature) return at;
-    return -1;
-  }
-  function centralDirectoryOf(tail) {
-    const at = lastSignature(tail, EOCD_SIG);
-    if (at < 0 || at + 22 > tail.length) throw new Error("no end of central directory in the ZIP's last bytes");
-    const view = viewOf(tail);
-    let size = view.getUint32(at + 12, true);
-    let offset = view.getUint32(at + 16, true);
-    if (size === MAX32 || offset === MAX32 || view.getUint16(at + 10, true) === 65535) {
-      const zip64 = lastSignature(tail.subarray(0, at), ZIP64_EOCD_SIG);
-      if (zip64 < 0 || zip64 + 56 > at) throw new Error("a ZIP64 end of central directory is not in the ZIP's last bytes");
-      size = uint64(view, zip64 + 40);
-      offset = uint64(view, zip64 + 48);
-    }
-    return { offset, size };
-  }
-  function directoryEntries(directory) {
-    const view = viewOf(directory);
-    const out = [];
-    let at = 0;
-    while (at + 46 <= directory.length && view.getUint32(at, true) === CENTRAL_SIG) {
-      const nameLength = view.getUint16(at + 28, true);
-      const extraLength = view.getUint16(at + 30, true);
-      const commentLength = view.getUint16(at + 32, true);
-      let compressedSize = view.getUint32(at + 20, true);
-      let size = view.getUint32(at + 24, true);
-      let localOffset = view.getUint32(at + 42, true);
-      let extra = at + 46 + nameLength;
-      const extraEnd = extra + extraLength;
-      while (extra + 4 <= extraEnd) {
-        const id = view.getUint16(extra, true);
-        const length = view.getUint16(extra + 2, true);
-        if (id === 1) {
-          let field = extra + 4;
-          if (size === MAX32) {
-            size = uint64(view, field);
-            field += 8;
-          }
-          if (compressedSize === MAX32) {
-            compressedSize = uint64(view, field);
-            field += 8;
-          }
-          if (localOffset === MAX32) localOffset = uint64(view, field);
-        }
-        extra += 4 + length;
-      }
-      out.push({
-        name: directory.slice(at + 46, at + 46 + nameLength),
-        utf8: (view.getUint16(at + 8, true) & UTF8_FLAG) !== 0,
-        method: view.getUint16(at + 10, true),
-        crc32: view.getUint32(at + 16, true),
-        compressedSize,
-        size,
-        localOffset
-      });
-      at = extraEnd + commentLength;
-    }
-    return out;
-  }
-  var CP437_HIGH = "\xC7\xFC\xE9\xE2\xE4\xE0\xE5\xE7\xEA\xEB\xE8\xEF\xEE\xEC\xC4\xC5\xC9\xE6\xC6\xF4\xF6\xF2\xFB\xF9\xFF\xD6\xDC\xA2\xA3\xA5\u20A7\u0192\xE1\xED\xF3\xFA\xF1\xD1\xAA\xBA\xBF\u2310\xAC\xBD\xBC\xA1\xAB\xBB\u2591\u2592\u2593\u2502\u2524\u2561\u2562\u2556\u2555\u2563\u2551\u2557\u255D\u255C\u255B\u2510\u2514\u2534\u252C\u251C\u2500\u253C\u255E\u255F\u255A\u2554\u2569\u2566\u2560\u2550\u256C\u2567\u2568\u2564\u2565\u2559\u2558\u2552\u2553\u256B\u256A\u2518\u250C\u2588\u2584\u258C\u2590\u2580\u03B1\xDF\u0393\u03C0\u03A3\u03C3\xB5\u03C4\u03A6\u0398\u03A9\u03B4\u221E\u03C6\u03B5\u2229\u2261\xB1\u2265\u2264\u2320\u2321\xF7\u2248\xB0\u2219\xB7\u221A\u207F\xB2\u25A0\xA0";
-  function entryNames(entry2) {
-    if (entry2.utf8) return [utf8Decode(entry2.name)];
-    const cp437 = [...entry2.name].map((byte) => byte < 128 ? String.fromCharCode(byte) : CP437_HIGH[byte - 128]).join("");
-    const latin15 = [...entry2.name].map((byte) => String.fromCharCode(byte)).join("");
-    return [.../* @__PURE__ */ new Set([cp437, latin15, utf8Decode(entry2.name)])];
-  }
-  function hostMemberName(entry2) {
-    const decoded2 = utf8Decode(entry2.name);
-    const again = utf8Encode(decoded2);
-    return again.length === entry2.name.length && again.every((byte, at) => byte === entry2.name[at]) ? decoded2 : null;
-  }
-  function collapsedSpaces(name) {
-    return name.replace(/ {2,}/g, " ");
-  }
-  function writeOneEntryHeaders(out, entry2, nameBytes, dataLength) {
-    if (dataLength >= MAX32 || entry2.size >= MAX32) throw new Error("a member this large is not read by range");
-    const view = viewOf(out);
-    const local = 0;
-    view.setUint32(local, LOCAL_SIG, true);
-    view.setUint16(local + 4, 20, true);
-    view.setUint16(local + 6, UTF8_FLAG, true);
-    view.setUint16(local + 8, entry2.method, true);
-    view.setUint32(local + 14, entry2.crc32, true);
-    view.setUint32(local + 18, dataLength, true);
-    view.setUint32(local + 22, entry2.size, true);
-    view.setUint16(local + 26, nameBytes.length, true);
-    out.set(nameBytes, local + 30);
-    const central = 30 + nameBytes.length + dataLength;
-    view.setUint32(central, CENTRAL_SIG, true);
-    view.setUint16(central + 4, 20, true);
-    view.setUint16(central + 6, 20, true);
-    view.setUint16(central + 8, UTF8_FLAG, true);
-    view.setUint16(central + 10, entry2.method, true);
-    view.setUint32(central + 16, entry2.crc32, true);
-    view.setUint32(central + 20, dataLength, true);
-    view.setUint32(central + 24, entry2.size, true);
-    view.setUint16(central + 28, nameBytes.length, true);
-    out.set(nameBytes, central + 46);
-    const end = central + 46 + nameBytes.length;
-    view.setUint32(end, EOCD_SIG, true);
-    view.setUint16(end + 8, 1, true);
-    view.setUint16(end + 10, 1, true);
-    view.setUint32(end + 12, 46 + nameBytes.length, true);
-    view.setUint32(end + 16, central, true);
-  }
-  function bodyOf(response) {
-    return response.bodyBase64 !== void 0 && response.bodyBase64 !== "" ? base64Decode(response.bodyBase64) : utf8Encode(response.body);
-  }
-  function headerOf(response, name) {
-    const wanted = name.toLowerCase();
-    for (const [key, value] of Object.entries(response.headers ?? {})) if (key.toLowerCase() === wanted) return value;
-    return "";
-  }
-  function rangeRead(response, url) {
-    if (response.status !== 206) throw new Error(`a range of ${url} answered HTTP ${response.status}, not 206`);
-    return { bytes: bodyOf(response), total: Number(/\/(\d+)\s*$/.exec(headerOf(response, "Content-Range"))?.[1] ?? Number.NaN) };
-  }
-  var RangedFile = class {
-    constructor(host, url) {
-      this.host = host;
-      this.url = url;
-    }
-    /** One range (`bytes=<range>`), and the file's whole size from `Content-Range`. */
-    async read(range) {
-      const response = await withArchiveAccount(
-        this.host,
-        this.url,
-        async (auth) => await this.host.http.fetch({ url: this.url, headers: { ...auth, Range: `bytes=${range}` }, timeoutMs: RANGE_TIMEOUT_MS }),
-        (answer) => answer.status === 401 || answer.status === 403 ? answer.status : null
-      );
-      return rangeRead(response, this.url);
-    }
-    /** `length` bytes from `offset` into `out` at `at`, a chunk per request. */
-    async readInto(out, at, offset, length) {
-      for (let done = 0; done < length; ) {
-        const take = Math.min(RANGE_CHUNK_BYTES, length - done);
-        const { bytes } = await this.read(`${offset + done}-${offset + done + take - 1}`);
-        if (bytes.length !== take) throw new Error(`a range of ${this.url} answered ${bytes.length} bytes, not ${take}`);
-        out.set(bytes, at + done);
-        done += take;
-      }
-    }
-  };
-  async function readRange2(host, url, offset, length) {
-    return (await new RangedFile(host, url).read(`${offset}-${offset + length - 1}`)).bytes;
-  }
-  async function directoryOf(file) {
-    return await directoryFrom(file, await file.read(`-${TAIL_BYTES}`));
-  }
-  async function directoryFrom(file, tail) {
-    if (!Number.isFinite(tail.total)) throw new Error(`a range of ${file.url} did not say the file's size`);
-    const where = centralDirectoryOf(tail.bytes);
-    const tailStart = tail.total - tail.bytes.length;
-    let directory;
-    if (where.offset >= tailStart) {
-      directory = tail.bytes.subarray(where.offset - tailStart, where.offset - tailStart + where.size);
-    } else {
-      directory = new Uint8Array(where.size);
-      await file.readInto(directory, 0, where.offset, where.size);
-    }
-    return directoryEntries(directory);
-  }
-  async function dataOffsetOf(file, entry2, label) {
-    const header = (await file.read(`${entry2.localOffset}-${entry2.localOffset + 29}`)).bytes;
-    if (header.length < 30 || viewOf(header).getUint32(0, true) !== LOCAL_SIG) throw new Error(`${label}: no local header where the directory says`);
-    return entry2.localOffset + 30 + viewOf(header).getUint16(26, true) + viewOf(header).getUint16(28, true);
-  }
-  async function oneEntryZip(file, entry2, inner, label) {
-    const dataOffset = await dataOffsetOf(file, entry2, label);
-    const nameBytes = utf8Encode(inner);
-    const zip = new Uint8Array(30 + nameBytes.length + entry2.compressedSize + 46 + nameBytes.length + 22);
-    writeOneEntryHeaders(zip, entry2, nameBytes, entry2.compressedSize);
-    await file.readInto(zip, 30 + nameBytes.length, dataOffset, entry2.compressedSize);
-    return zip;
-  }
-  async function rangedZipMember(host, blobs, url, member, name) {
-    const file = new RangedFile(host, url);
-    const entries = await directoryOf(file);
-    const entry2 = entries.find((each) => entryNames(each).includes(member)) ?? entries.find((each) => entryNames(each).some((spelled) => collapsedSpaces(spelled) === collapsedSpaces(member)));
-    if (entry2 === void 0) throw new Error(`${member} is not in the ZIP`);
-    return await memberOf(blobs, file, entry2, member, name);
-  }
-  async function rangedKnownMember(host, blobs, url, entry2, name) {
-    const known = {
-      name: utf8Encode(entry2.name),
-      utf8: true,
-      method: entry2.method,
-      crc32: Number.parseInt(entry2.crc32, 16) >>> 0,
-      compressedSize: entry2.compressedSize,
-      size: entry2.size,
-      localOffset: entry2.localOffset
-    };
-    return await memberOf(blobs, new RangedFile(host, url), known, entry2.name, name, { byHost: false });
-  }
-  async function memberOf(blobs, file, entry2, member, name, options = {}) {
-    const stored = options.byHost === false ? null : hostMemberName(entry2);
-    if (stored !== null) {
-      const fetched = await blobs.fetch(file.url, name, { temporary: true, member: stored });
-      return { blob: fetched.blob, size: fetched.size };
-    }
-    if (entry2.compressedSize > RANGED_MEMBER_MAX_BYTES) {
-      throw new Error(`${member} is ${entry2.compressedSize} bytes compressed, over the ${RANGED_MEMBER_MAX_BYTES} read by range`);
-    }
-    if (entry2.method === 0) {
-      const data = new Uint8Array(entry2.compressedSize);
-      await file.readInto(data, 0, await dataOffsetOf(file, entry2, member), entry2.compressedSize);
-      return { blob: await blobs.putTemporary(name, data), size: data.length };
-    }
-    const zip = await oneEntryZip(file, entry2, "member", member);
-    const wrapper = await blobs.putTemporary(`${name}.zip`, zip);
-    try {
-      const archive = await blobs.reopen(wrapper, zip.length, file.url);
-      const extracted = await blobs.extract(wrapper, archive.members[0]);
-      return { blob: extracted.ref, size: extracted.size };
-    } finally {
-      await blobs.discard([wrapper], "a ZIP written to extract a member read by range");
-    }
-  }
-  async function rangedZipFiles(host, url) {
-    return filesOf(await directoryOf(new RangedFile(host, url)));
-  }
-  async function rangedZipsFiles(host, urls) {
-    if (urls.length === 0) return [];
-    const answers = await withArchiveAccount(
-      host,
-      urls[0],
-      async (auth) => await host.http.fetchMany(urls.map((url) => ({ url, headers: { ...auth, Range: `bytes=-${TAIL_BYTES}` }, timeoutMs: RANGE_TIMEOUT_MS }))),
-      (all) => all.map((answer) => "error" in answer ? 0 : answer.status).find((status) => status === 401 || status === 403) ?? null
-    );
-    const out = [];
-    for (const [at, url] of urls.entries()) {
-      const answer = answers[at];
-      try {
-        out.push(answer === void 0 || "error" in answer ? null : filesOf(await directoryFrom(new RangedFile(host, url), rangeRead(answer, url))));
-      } catch {
-        out.push(null);
-      }
-    }
-    return out;
-  }
-  function filesOf(entries) {
-    const files = [];
-    for (const entry2 of entries) {
-      const name = entryNames(entry2)[0] ?? "";
-      if (name === "" || name.endsWith("/") || !(entry2.size > 0)) continue;
-      files.push({ name, size: entry2.size, crc32: (entry2.crc32 >>> 0).toString(16).padStart(8, "0") });
-    }
-    return files;
-  }
-  var RANGED_ARCHIVE_MIN_BYTES = 16 * 1024 * 1024;
-  async function rangedMemberArchive(host, blobs, url, wanted, name) {
-    const crc = Number.parseInt(wanted.crc32, 16);
-    if (!/^[0-9a-f]{1,8}$/i.test(wanted.crc32.trim()) || !Number.isFinite(crc)) return null;
-    const file = new RangedFile(host, url);
-    const matches2 = (await directoryOf(file)).filter((entry3) => entry3.crc32 === crc && entry3.size === wanted.size);
-    const base2 = (path) => path.slice(path.lastIndexOf("/") + 1).toLowerCase();
-    const entry2 = matches2.find((each) => entryNames(each).some((spelled) => base2(spelled) === base2(wanted.rom))) ?? matches2[0];
-    if (entry2 === void 0) return null;
-    const readGuest = async () => {
-      if (entry2.compressedSize > RANGED_MEMBER_MAX_BYTES || !ZIP_METHODS.has(entry2.method)) return null;
-      const zip = await oneEntryZip(file, entry2, wanted.rom.slice(wanted.rom.lastIndexOf("/") + 1), wanted.rom);
-      return { blob: await blobs.putTemporary(`${name}.zip`, zip), size: zip.length };
-    };
-    const stored = hostMemberName(entry2);
-    if (stored !== null) return { member: stored, fallback: readGuest };
-    return await readGuest();
-  }
-  var TOGETHER_MEMBERS = 64;
-  var TOGETHER_BYTES = 8 * 1024 * 1024;
-  var LOCAL_EXTRA_SLACK = 256;
-  async function rangedMembersTogether(host, url, wanted) {
-    const out = wanted.map(() => null);
-    const entries = await directoryOf(new RangedFile(host, url));
-    const spanOf = (entry2) => 30 + entry2.name.length + LOCAL_EXTRA_SLACK + entry2.compressedSize;
-    const batches = [];
-    let bytes = 0;
-    wanted.forEach((want, at) => {
-      const crc = Number.parseInt(want.crc32, 16);
-      const entry2 = entries.find((each) => each.crc32 === crc && each.size === want.size);
-      if (entry2 === void 0 || spanOf(entry2) > TOGETHER_BYTES) return;
-      const last = batches[batches.length - 1];
-      if (last === void 0 || last.length >= TOGETHER_MEMBERS || bytes + spanOf(entry2) > TOGETHER_BYTES) {
-        batches.push([{ at, entry: entry2 }]);
-        bytes = spanOf(entry2);
-      } else {
-        last.push({ at, entry: entry2 });
-        bytes += spanOf(entry2);
-      }
-    });
-    for (const batch of batches) {
-      const answers = await withArchiveAccount(
-        host,
-        url,
-        async (auth) => await host.http.fetchMany(
-          batch.map(({ entry: entry2 }) => ({
-            url,
-            headers: { ...auth, Range: `bytes=${entry2.localOffset}-${entry2.localOffset + spanOf(entry2) - 1}` },
-            timeoutMs: RANGE_TIMEOUT_MS
-          }))
-        ),
-        (all) => all.map((answer) => "error" in answer ? 0 : answer.status).find((status) => status === 401 || status === 403) ?? null
-      );
-      batch.forEach(({ at, entry: entry2 }, index) => {
-        const answer = answers[index];
-        if (answer === void 0 || "error" in answer || answer.status !== 206) return;
-        const read2 = bodyOf(answer);
-        if (read2.length < 30 || viewOf(read2).getUint32(0, true) !== LOCAL_SIG) return;
-        const start = 30 + viewOf(read2).getUint16(26, true) + viewOf(read2).getUint16(28, true);
-        if (start + entry2.compressedSize > read2.length) return;
-        const rom2 = wanted[at].rom;
-        const nameBytes = utf8Encode(rom2.slice(rom2.lastIndexOf("/") + 1));
-        const zip = new Uint8Array(30 + nameBytes.length + entry2.compressedSize + 46 + nameBytes.length + 22);
-        writeOneEntryHeaders(zip, entry2, nameBytes, entry2.compressedSize);
-        zip.set(read2.subarray(start, start + entry2.compressedSize), 30 + nameBytes.length);
-        out[at] = zip;
-      });
-    }
-    return out;
   }
 
   // src/providers/files-cache.ts
@@ -9497,12 +9929,12 @@ ${credentials.password}`;
         }
       }
       if (response.status >= 400) throw new ArchiveOrgError(`${url} answered ${response.status}`, response.status === 429 || response.status >= 500);
-      const listed = parseArchiveListing(response.bodyBase64 ? utf8Decode(decode(response.bodyBase64)) : response.body);
-      if (!listed.some((member) => looseMember(member.name))) return listed;
+      const listed2 = parseArchiveListing(response.bodyBase64 ? utf8Decode(decode(response.bodyBase64)) : response.body);
+      if (!listed2.some((member) => looseMember(member.name))) return listed2;
       try {
         return await rangedZipFiles(this.host, downloadUrl(identifier, archive));
       } catch {
-        return listed;
+        return listed2;
       }
     }
     /**
@@ -9825,9 +10257,9 @@ ${credentials.password}`;
     add({ term, nameType }, value) {
       if (nameType === "short") {
         const key = shortName(term);
-        const held2 = this.byShort.get(key) ?? [];
-        held2.push({ tags: tagsOf(term), value });
-        this.byShort.set(key, held2);
+        const held3 = this.byShort.get(key) ?? [];
+        held3.push({ tags: tagsOf(term), value });
+        this.byShort.set(key, held3);
       } else if (nameType === "regex") {
         const pattern = patternOf(`^(?:${term})$`);
         if (pattern !== null) this.others.push({ matches: (fullName) => pattern.test(fullName), value });
@@ -10215,11 +10647,11 @@ ${credentials.password}`;
   var indexes = /* @__PURE__ */ new Map();
   var INDEX_FOR_MS = 10 * 60 * 1e3;
   function prebuiltPrint(url) {
-    for (const [base2, held2] of indexes) if (base2 + prebuiltIndexName() === url) return held2.print;
+    for (const [base2, held3] of indexes) if (base2 + prebuiltIndexName() === url) return held3.print;
     return null;
   }
   function dropOldPrebuiltIndex(url, print) {
-    for (const [base2, held2] of indexes) if (base2 + prebuiltIndexName() === url && held2.print !== null && compare(held2.print, print) === "changed") indexes.delete(base2);
+    for (const [base2, held3] of indexes) if (base2 + prebuiltIndexName() === url && held3.print !== null && compare(held3.print, print) === "changed") indexes.delete(base2);
   }
   async function fetchText(host, url) {
     const answer = await host.http.fetch({ url, timeoutMs: 6e4 });
@@ -10231,8 +10663,8 @@ ${credentials.password}`;
     };
   }
   async function prebuiltIndex(host, base2, format, now = Date.now()) {
-    const held2 = indexes.get(base2);
-    if (held2 !== void 0 && now - held2.at < INDEX_FOR_MS) return held2.index;
+    const held3 = indexes.get(base2);
+    if (held3 !== void 0 && now - held3.at < INDEX_FOR_MS) return held3.index;
     const { text: text4, print } = await fetchText(host, base2 + prebuiltIndexName());
     const index = JSON.parse(text4);
     if (index.version !== PREBUILT_VERSION) throw new NotPrebuilt(`the built catalogue is version ${index.version}, and this plugin reads ${PREBUILT_VERSION}`);
@@ -10408,7 +10840,7 @@ ${credentials.password}`;
   async function readXiso(read2, size) {
     if (!(size > XISO_DESCRIPTOR + SECTOR)) return { ok: false, why: `its ${size} bytes are too few for an Xbox image` };
     const descriptor = await read2(XISO_DESCRIPTOR, SECTOR);
-    if (descriptor.length < SECTOR || latin1(descriptor, 0, MAGIC.length) !== MAGIC || latin1(descriptor, 2028, MAGIC.length) !== MAGIC) {
+    if (descriptor.length < SECTOR || latin12(descriptor, 0, MAGIC.length) !== MAGIC || latin12(descriptor, 2028, MAGIC.length) !== MAGIC) {
       return { ok: false, why: `it has no Xbox volume descriptor at ${XISO_DESCRIPTOR}, so it is not an XISO` };
     }
     const view = viewOf2(descriptor);
@@ -10423,7 +10855,7 @@ ${credentials.password}`;
     if (xbe.sector * SECTOR + xbe.size > size || xbe.size < 384) return { ok: false, why: "its default.xbe is not inside the image" };
     const xbeAt = xbe.sector * SECTOR;
     let head = await read2(xbeAt, Math.min(XBE_HEAD, xbe.size));
-    if (latin1(head, 0, 4) !== "XBEH") return { ok: false, why: "its default.xbe is not an Xbox executable" };
+    if (latin12(head, 0, 4) !== "XBEH") return { ok: false, why: "its default.xbe is not an Xbox executable" };
     const headView = viewOf2(head);
     const base2 = headView.getUint32(260, true);
     const certificate = headView.getUint32(280, true) - base2;
@@ -10455,7 +10887,7 @@ ${credentials.password}`;
       if (left === 65535 && right === 65535) continue;
       const length = directory[at + 13];
       if (at + 14 + length > directory.length) continue;
-      if (latin1(directory, at + 14, length).toLowerCase() === wanted) return { sector: view.getUint32(at + 4, true), size: view.getUint32(at + 8, true) };
+      if (latin12(directory, at + 14, length).toLowerCase() === wanted) return { sector: view.getUint32(at + 4, true), size: view.getUint32(at + 8, true) };
       if (left !== 0) stack.push(left * 4);
       if (right !== 0) stack.push(right * 4);
     }
@@ -10468,7 +10900,7 @@ ${credentials.password}`;
   function viewOf2(bytes) {
     return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
-  function latin1(bytes, at, length) {
+  function latin12(bytes, at, length) {
     let out = "";
     for (let i = at; i < at + length && i < bytes.length; i += 1) out += String.fromCharCode(bytes[i]);
     return out;
@@ -11355,10 +11787,10 @@ ${credentials.password}`;
   }
   function rhdnRecords(patches, records) {
     const bases = /* @__PURE__ */ new Map();
-    const listed = /* @__PURE__ */ new Set();
+    const listed2 = /* @__PURE__ */ new Set();
     for (const record of records) {
-      if (record.sha1 !== "") listed.add(record.sha1.toLowerCase());
-      else if (record.crc32 !== "" && record.size !== null) listed.add(`${record.crc32.toLowerCase()}:${record.size}`);
+      if (record.sha1 !== "") listed2.add(record.sha1.toLowerCase());
+      else if (record.crc32 !== "" && record.size !== null) listed2.add(`${record.crc32.toLowerCase()}:${record.size}`);
     }
     for (const plain of [true, false]) {
       for (const record of records) {
@@ -11378,8 +11810,8 @@ ${credentials.password}`;
           later.push(patch);
           continue;
         }
-        if (listed.has(sha1) || listed.has(`${patch.target.crc32.toLowerCase()}:${patch.target.size}`)) continue;
-        listed.add(sha1);
+        if (listed2.has(sha1) || listed2.has(`${patch.target.crc32.toLowerCase()}:${patch.target.size}`)) continue;
+        listed2.add(sha1);
         listedThisPass = true;
         const title = rhdnTitle(patch, base2.gameName);
         const record = {
@@ -12174,7 +12606,7 @@ ${zip}`;
         for (const archive of bucket) {
           const same = byKey.get(archive.key);
           if (same === void 0) byKey.set(archive.key, [archive]);
-          else if (same.some((held2) => held2.name === archive.name && held2.identifier === archive.identifier)) continue;
+          else if (same.some((held3) => held3.name === archive.name && held3.identifier === archive.identifier)) continue;
           else same.push(archive);
           const loose = archive.loose ?? archive.key;
           (byLoose.get(loose) ?? byLoose.set(loose, []).get(loose)).push(archive);
@@ -12289,10 +12721,10 @@ ${zip}`;
       const record = await this.lookupRecord(platformSlug);
       if (record === null || record.partial) return null;
       const lookups = Array.from({ length: LOOKUP_BUCKETS }, () => []);
-      for (const [game, ask2] of asked) {
-        const short = ask2.short.map((value) => ({ field: "short", value }));
-        [...short, ...nameLookups(ask2.title, ask2.wanted)].forEach(({ field, value }, place) => {
-          lookups[lookupBucket(field === "short" ? nameKey(value) : value)].push({ game, ask: ask2, place, field, value });
+      for (const [game, ask3] of asked) {
+        const short = ask3.short.map((value) => ({ field: "short", value }));
+        [...short, ...nameLookups(ask3.title, ask3.wanted)].forEach(({ field, value }, place) => {
+          lookups[lookupBucket(field === "short" ? nameKey(value) : value)].push({ game, ask: ask3, place, field, value });
         });
       }
       let read2 = 0;
@@ -12311,9 +12743,9 @@ ${zip}`;
             byKey.get(archive.key)?.push(archive);
             byLoose.get(looseOf(archive))?.push(archive);
           }
-          for (const { game, ask: ask2, place, field, value } of lookups[index]) {
+          for (const { game, ask: ask3, place, field, value } of lookups[index]) {
             if (!wants(game, place)) continue;
-            const found = field === "short" ? byKey.get(nameKey(value)).find((archive) => softwareListArchive(archive, [value])) : best((field === "key" ? byKey : byLoose).get(value), [ask2.title, ask2.wanted].filter((name) => name !== ""), false, ask2.kind);
+            const found = field === "short" ? byKey.get(nameKey(value)).find((archive) => softwareListArchive(archive, [value])) : best((field === "key" ? byKey : byLoose).get(value), [ask3.title, ask3.wanted].filter((name) => name !== ""), false, ask3.kind);
             if (found !== void 0 && found !== null) answer(game, place, found, field === "short");
           }
         }
@@ -12524,286 +12956,172 @@ ${zip}`;
     return null;
   }
 
-  // src/sources/disc-files.ts
-  var SHEET = /\.(?:cue|ccd|gdi)$/i;
-  var DISC_FILE = /\(Track \d+\)|\.(?:cue|ccd|gdi|iso|chd|cdi|img|mds)$/i;
-  var FLUX_TRACK = /\d{2}\.[01]\.raw$/i;
-  function sheetStem(sheet) {
-    return sheet.replace(SHEET, "");
+  // src/sources/source-plugins.ts
+  var resolver = (host) => host.sources?.resolve.bind(host.sources);
+  var byteLength = (text4) => utf8Encode(text4).length;
+  var cut = (text4) => {
+    let out = text4;
+    while (byteLength(out) > 250) out = out.slice(0, -1);
+    return out;
+  };
+  function splitMember(path) {
+    const at = /^(.*?\.(?:zip|7z|rar))\/(.+)$/i.exec(path);
+    return at === null ? { file: path } : { file: at[1], member: at[2] };
   }
-
-  // src/sources/health-log.ts
-  var HEALTH_FAILURES_KEY = "health:v1:failures";
-  var MAX_GROUPS = 60;
-  var MAX_AGE_MS = 14 * 24 * 60 * 60 * 1e3;
-  var MAX_LOG_BYTES = 16 * 1024;
-  var MAX_SAMPLE = 80;
-  function parse(raw) {
-    if (raw === null || raw === "") return [];
-    try {
-      const parsed2 = JSON.parse(raw);
-      if (!Array.isArray(parsed2?.e)) return [];
-      return parsed2.e.filter(
-        (entry2) => Array.isArray(entry2) && entry2.length === 8 && typeof entry2[0] === "string" && typeof entry2[1] === "string" && typeof entry2[2] === "string" && [3, 4, 5, 6].every((at) => typeof entry2[at] === "number") && typeof entry2[7] === "string"
-      );
-    } catch {
-      return [];
-    }
-  }
-  async function readFailures(kv, now = Date.now()) {
-    const stored = parse(await kv.get(HEALTH_FAILURES_KEY));
-    return stored.filter((entry2) => now - entry2[5] < MAX_AGE_MS).sort((a, b) => b[5] - a[5]).map(([platform2, source, reason, count6, first, last, until, sample]) => ({
-      platform: platform2,
-      source,
-      reason,
-      count: count6,
-      first,
-      last,
-      until: until > 0 ? until : null,
-      sample
-    }));
-  }
-  function boundedLog(entries, now) {
-    const kept3 = entries.filter((entry2) => now - entry2[5] < MAX_AGE_MS).sort((a, b) => b[5] - a[5]).slice(0, MAX_GROUPS);
-    let text4 = JSON.stringify({ e: kept3 });
-    while (kept3.length > 0 && text4.length > MAX_LOG_BYTES) {
-      kept3.pop();
-      text4 = JSON.stringify({ e: kept3 });
-    }
-    return text4;
-  }
-  function clip(text4, max) {
-    const flat = text4.replace(/\s+/g, " ").trim();
-    return flat.length <= max ? flat : `${flat.slice(0, max - 1)}\u2026`;
-  }
-  async function noteFailures(kv, notes, now = Date.now()) {
-    if (notes.length === 0) return;
-    try {
-      const entries = parse(await kv.get(HEALTH_FAILURES_KEY));
-      for (const note2 of notes) {
-        const platform2 = clip(note2.platform, 40);
-        const source = clip(note2.source, 40);
-        const reason = clip(note2.reason, 60);
-        const sample = note2.sample === void 0 ? "" : clip(note2.sample, MAX_SAMPLE);
-        const until = note2.until !== void 0 && Number.isFinite(note2.until) ? note2.until : 0;
-        const count6 = Math.max(1, Math.floor(note2.count ?? 1));
-        const held2 = entries.find((entry2) => entry2[0] === platform2 && entry2[1] === source && entry2[2] === reason);
-        if (held2 === void 0) {
-          entries.push([platform2, source, reason, count6, now, now, until, sample]);
-        } else {
-          held2[3] += count6;
-          held2[5] = now;
-          if (note2.until !== void 0) held2[6] = until;
-          if (sample !== "") held2[7] = sample;
-        }
-      }
-      await kv.put(HEALTH_FAILURES_KEY, boundedLog(entries, now));
-    } catch {
-    }
-  }
-  async function noteFailure(kv, note2, now = Date.now()) {
-    await noteFailures(kv, [note2], now);
-  }
-  async function clearFailure(kv, platform2, source, now = Date.now()) {
-    try {
-      const entries = parse(await kv.get(HEALTH_FAILURES_KEY));
-      const kept3 = entries.filter((entry2) => entry2[0] !== platform2 || entry2[1] !== source);
-      if (kept3.length < entries.length) await kv.put(HEALTH_FAILURES_KEY, boundedLog(kept3, now));
-    } catch {
-    }
-  }
-  function sourceOfHost(host) {
-    const name = host.toLowerCase();
-    if (name === "archive.org" || name.endsWith(".archive.org") || name.endsWith(".us.archive.org")) return "archive.org";
-    if (name.includes("minerva")) return "Minerva";
-    if (name.endsWith("playstation.net") || name.includes("nopaystation")) return "NoPayStation";
-    if (name.endsWith("github.com") || name.endsWith("githubusercontent.com")) return "GitHub";
-    return name;
-  }
-  function httpFailuresIn(text4) {
-    const out = /* @__PURE__ */ new Map();
-    const add = (source, status) => {
-      if (status >= 400 && status <= 599) out.set(`${source}|HTTP ${status}`, { source, reason: `HTTP ${status}` });
-    };
-    for (const note2 of text4.split(" \xB7 ")) {
-      for (const match of note2.matchAll(/https?:\/\/([a-z0-9.-]+)[^\s]* answered (\d{3})\b/gi)) add(sourceOfHost(match[1]), Number(match[2]));
-      for (const match of note2.matchAll(/fetchToCache HTTP (\d{3})\b/g)) add(/minerva/i.test(note2) ? "Minerva" : "archive.org", Number(match[1]));
-    }
-    return [...out.values()];
-  }
-
-  // src/sources/remote-streams.ts
-  var PASSED_BY_KEPT = 6;
-  var SHARDS2 = 64;
-  var SHARD_ENTRIES = 48;
-  var REMOTE_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
-  var OFFER_WINDOW_MS = 4 * 60 * 1e3;
-  var FAILED_HOLD_MS = 6 * 60 * 60 * 1e3;
-  var PREFIX = "remote:v3:";
-  function shardKey(index) {
-    return `${PREFIX}${index}`;
-  }
-  function shardOfSha1(sha1) {
-    const head = Number.parseInt(sha1.slice(0, 4), 16);
-    return Number.isFinite(head) ? head % SHARDS2 : 0;
-  }
-  function normal(sha1) {
-    return sha1.trim().toLowerCase();
-  }
-  async function readShard(kv, index) {
-    try {
-      const raw = await kv.get(shardKey(index));
-      if (!raw) return {};
-      const parsed2 = JSON.parse(raw);
-      return typeof parsed2 === "object" && parsed2 !== null && !Array.isArray(parsed2) ? parsed2 : {};
-    } catch {
-      return {};
-    }
-  }
-  async function writeShard(kv, index, shard) {
-    const kept3 = Object.entries(shard).sort((a, b) => (b[1].touched ?? 0) - (a[1].touched ?? 0)).slice(0, SHARD_ENTRIES);
-    try {
-      await kv.put(shardKey(index), JSON.stringify(Object.fromEntries(kept3)));
-    } catch {
-    }
-  }
-  function validRecord(raw) {
-    const record = raw;
-    if (typeof record?.url !== "string" || typeof record.size !== "number" || typeof record.at !== "number") return null;
+  function searchOf(game, timeoutMs) {
+    const { part, platformSlug, title } = game;
+    const digests = [part.sha1, ...part.alt ?? []].filter(Boolean).slice(0, 5).join(",");
     return {
-      url: record.url,
-      size: record.size,
-      identifier: typeof record.identifier === "string" ? record.identifier : "",
-      name: typeof record.name === "string" ? record.name : "",
-      how: record.how === "crc32" || record.how === "hashed" ? record.how : "sha1",
-      at: record.at,
-      ...record.streamOnly === true ? { streamOnly: true } : {},
-      ...typeof record.sha1 === "string" && /^[0-9a-f]{40}$/.test(record.sha1) ? { sha1: record.sha1 } : {}
+      kind: "indexer_search",
+      query: `${title || part.rom} file`,
+      category: "1000",
+      firstResults: true,
+      timeoutMs,
+      lookup: { type: game.what ?? "rom", fields: {
+        platform: platformSlug,
+        title: cut(title),
+        file: cut(part.rom),
+        check: `${part.size ?? ""}:${part.crc32}:${digests}`,
+        ...game.set === void 0 ? { ...game.size ? { of: String(game.size) } : {}, ...part.kind ? { kind: part.kind } : {}, ...part.sets?.length ? { sets: cut(part.sets.join(",")) } : {} } : { set: cut(game.set.name), of: String(game.set.of), ...part.kind ? { kind: part.kind } : {}, ...part.sets?.length ? { sets: cut(part.sets.join(",")) } : {} }
+      } }
     };
   }
-  async function failedStreamUrl(kv, sha1, now = Date.now()) {
-    if (!sha1) return null;
-    const entry2 = (await readShard(kv, shardOfSha1(normal(sha1))))[normal(sha1)];
-    if (entry2?.failedAt === void 0 || now - entry2.failedAt >= FAILED_HOLD_MS) return null;
-    return entry2.failedUrl ?? null;
+  var NO_SOURCE_PLUGIN = "No source plugin is installed, so there is nowhere to get this game from.";
+  var sourcePlugins = null;
+  async function ask(host, query2) {
+    const only = sourcePlugins !== null && Date.now() - sourcePlugins.at < 10 * 6e4 ? sourcePlugins.ids : [];
+    const found = await resolver(host)?.({ ...query2, ...only.length > 0 ? { onlyIndexers: only } : {} });
+    const ids = (found?.indexers ?? []).map((each) => each.indexerId ?? "").filter((each) => each.startsWith("plugin:"));
+    if (ids.length > 0 && only.length === 0) sourcePlugins = { at: Date.now(), ids };
+    if ((found?.candidates ?? []).length === 0) console.log(`[ask0] ${String(query2.query)}: ${JSON.stringify(found).slice(0, 400)}`);
+    return found?.candidates ?? [];
   }
-  var ABSENT_HOLD_MS = 7 * 24 * 60 * 60 * 1e3;
-  function kept2(entry2) {
-    return entry2?.passed === void 0 ? {} : { passed: entry2.passed };
+  async function candidatesOf(host, game, timeoutMs) {
+    return await ask(host, searchOf(game, timeoutMs));
   }
-  async function readEntry(kv, sha1) {
-    return sha1 === "" ? void 0 : (await readShard(kv, shardOfSha1(normal(sha1))))[normal(sha1)];
-  }
-  async function passBy(kv, sha1, url, now, say) {
-    const key = normal(sha1);
-    const index = shardOfSha1(key);
-    const shard = await readShard(kv, index);
-    const before = shard[key]?.passed ?? [];
-    const copy = { url, ...say(before.find((held2) => held2.url === url)) };
-    shard[key] = { ...shard[key], passed: [copy, ...before.filter((held2) => held2.url !== url)].slice(0, PASSED_BY_KEPT), touched: now };
-    await writeShard(kv, index, shard);
-    return copy;
-  }
-  async function noteAbsent(kv, sha1, url, now = Date.now(), why = "it was read and is not this game") {
-    if (sha1) await passBy(kv, sha1, url, now, () => ({ until: now + ABSENT_HOLD_MS, why }));
-  }
-  async function knownAbsent(kv, sha1, url, now = Date.now()) {
-    const copy = (await readEntry(kv, sha1))?.passed?.find((held2) => held2.url === url);
-    return copy !== void 0 && copy.tries === void 0 && now < copy.until;
-  }
-  async function noteUnfetched(kv, sha1, url, caught, now = Date.now()) {
-    if (!sha1) return false;
-    const words = (caught instanceof Error ? caught.message : String(caught)).replace(/^plugins: /, "").slice(0, 160);
-    if (isGone(caught)) {
-      await noteAbsent(kv, sha1, url, now, `it is no longer at its address (${words})`);
-      return true;
-    }
-    if (isOverLimit(caught)) {
-      await noteAbsent(kv, sha1, url, now, words);
-      return true;
-    }
-    await passBy(kv, sha1, url, now, (before) => ({ ...waitAfter(before, now), why: words }));
-    return false;
-  }
-  function waitAfter(before, now) {
-    const wait = nextWait(before?.tries === void 0 ? null : { tries: before.tries, until: before.until }, now);
-    return wait.tries > 1 && before?.unread !== void 0 ? { ...wait, unread: before.unread } : wait;
-  }
-  var UNREAD_TRIES = 3;
-  async function noteUnread(kv, sha1, url, why, now = Date.now()) {
-    if (!sha1) return;
-    await passBy(kv, sha1, url, now, (before) => {
-      const wait = waitAfter(before, now);
-      const said = { why: why.slice(0, 160) };
-      if (mayPass(why)) return { ...wait, ...said };
-      const unread = (wait.unread ?? 0) + 1;
-      return unread >= UNREAD_TRIES ? { until: now + ABSENT_HOLD_MS, ...said } : { ...wait, unread, ...said };
+  async function listed(host, candidate) {
+    const got = await (async () => await resolver(host)({ kind: "release_files", candidate }))().catch((caught) => {
+      console.log(`[files] ${candidate.title}: ${String(caught?.message ?? caught).slice(0, 200)}`);
+      return { started: true };
     });
+    const file = got.candidates?.[0]?.files?.[0];
+    return { file: file?.path === void 0 ? null : { path: file.path, ...file.size ? { size: file.size } : {} }, started: got.started === true };
   }
-  var GIVEN_UP_TRIES = 3;
-  var GIVEN_UP_MS = 24 * 60 * 60 * 1e3;
-  async function givenUp(kv, sha1, url, now = Date.now()) {
-    const copy = (await readEntry(kv, sha1))?.passed?.find((held2) => held2.url === url);
-    if (copy === void 0) return false;
-    return copy.tries === void 0 ? now < copy.until : copy.tries >= GIVEN_UP_TRIES && now < copy.until + GIVEN_UP_MS;
-  }
-  async function forgetUnfetched(kv, sha1, url) {
-    const key = normal(sha1);
-    const index = shardOfSha1(key);
-    const shard = await readShard(kv, index);
-    const entry2 = shard[key];
-    if (entry2?.passed?.some((held2) => held2.url === url) !== true) return;
-    shard[key] = { ...entry2, passed: entry2.passed.filter((held2) => held2.url !== url) };
-    await writeShard(kv, index, shard);
-  }
-  async function passedBy(kv, sha1, url, now = Date.now()) {
-    const copy = (await readEntry(kv, sha1))?.passed?.find((held2) => held2.url === url);
-    if (copy === void 0 || now >= copy.until) return null;
-    const why = copy.why ?? "it is not this game";
-    return copy.tries === void 0 ? why : `it failed ${copy.tries} times in a row, the last with ${why}; it is tried again in ${waitWords(copy.until - now)}`;
-  }
-  async function rememberRemote(kv, sha1, record) {
-    if (!sha1 || record.size <= 0) return false;
-    const key = normal(sha1);
-    const index = shardOfSha1(key);
-    const shard = await readShard(kv, index);
-    const entry2 = shard[key];
-    if (entry2?.failedAt !== void 0 && record.at - entry2.failedAt < FAILED_HOLD_MS && entry2.failedUrl === record.url) return false;
-    shard[key] = { ...kept2(entry2), record, touched: record.at };
-    await writeShard(kv, index, shard);
-    return true;
-  }
-  async function streamGate(kv, sha1, now, about = { platform: "", sample: "" }) {
-    const key = normal(sha1);
-    const index = shardOfSha1(key);
-    const shard = await readShard(kv, index);
-    const entry2 = shard[key];
-    if (entry2 === void 0) return { kind: "open", record: null };
-    if (entry2.failedAt !== void 0 && now - entry2.failedAt < FAILED_HOLD_MS) {
-      return { kind: "held", reason: heldReason(entry2.failedAt, now) };
+  var SET_ASKED_FOR_MS = 10 * 6e4;
+  function setFields(files) {
+    const texts = [];
+    for (const file of files) {
+      const text4 = [file.rom, file.size ?? "", file.crc32, file.sha1].join("|");
+      const last = texts[texts.length - 1];
+      if (last !== void 0 && byteLength(`${last}||${text4}`) <= 250) texts[texts.length - 1] = `${last}||${text4}`;
+      else texts.push(text4);
     }
-    if (entry2.offeredAt !== void 0 && now - entry2.offeredAt < OFFER_WINDOW_MS) {
-      const failedUrl = entry2.offeredUrl ?? entry2.record?.url;
-      const failed = { ...kept2(entry2), failedAt: now, touched: now, ...failedUrl === void 0 ? {} : { failedUrl } };
-      shard[key] = failed;
-      await writeShard(kv, index, shard);
-      await noteFailure(kv, { platform: about.platform, source: "archive.org stream", reason: "stream failed to open", sample: about.sample, until: now + FAILED_HOLD_MS }, now);
-      return { kind: "held", reason: heldReason(now, now) };
+    const calls2 = [];
+    for (let at = 0; at < texts.length; at += 4) calls2.push(texts.slice(at, at + 4));
+    return calls2;
+  }
+  async function setReadiness(host, platformSlug, title, name, files, deadlineAt) {
+    if (resolver(host) === void 0 || files.length === 0) return "none";
+    const key = `setasked:v1:${platformSlug}:${name}`;
+    const calls2 = setFields(files);
+    let known = { next: 0, at: Date.now() };
+    try {
+      known = JSON.parse(await host.kv.get(key) ?? "null") ?? known;
+    } catch {
     }
-    const record = validRecord(entry2.record);
-    return { kind: "open", record: record !== null && now - record.at < REMOTE_TTL_MS ? record : null };
+    if (known.next < calls2.length || known.candidate === void 0) {
+      const first = files[0];
+      const of = cut([files.length, first.kind ?? "", (first.sets ?? []).join(",")].join("|"));
+      for (; known.next < calls2.length; known.next += 1) {
+        if (Date.now() + 1500 > deadlineAt) break;
+        const fields = { platform: platformSlug, title: cut(title), set: cut(name), of, ...Object.fromEntries(calls2[known.next].map((text4, at) => [`f${at}`, text4])) };
+        const found = (await ask(host, { kind: "indexer_search", query: name, category: "1000", firstResults: true, timeoutMs: Math.max(1e3, deadlineAt - Date.now()), lookup: { type: "set", fields } })).find((each) => each.pluginRelease !== void 0);
+        if (found === void 0) return "none";
+        known.candidate = found;
+      }
+      known.at = Date.now();
+      await host.kv.put(key, JSON.stringify(known));
+      if (known.next < calls2.length) return "started";
+    }
+    const got = await listed(host, known.candidate);
+    if (got.started) return "started";
+    if (got.file !== null) return "ready";
+    await host.kv.delete(key);
+    return Date.now() - known.at > SET_ASKED_FOR_MS ? "started" : "none";
   }
-  function heldReason(failedAt, now) {
-    const hours = Math.max(1, Math.round((FAILED_HOLD_MS - (now - failedAt)) / 36e5));
-    return `a stream offered for this file a moment ago did not open (Ether asked again instead of reusing it), so for the next ${hours} hour${hours === 1 ? "" : "s"} it is downloaded and verified instead`;
+  async function fetchFromSources(host, game, until) {
+    if (resolver(host) === void 0) return { reason: "No source plugin can be asked." };
+    const candidate = (await candidatesOf(host, game, Math.max(1e3, Math.min(9e3, until - Date.now())))).find((each) => each.pluginRelease !== void 0);
+    if (candidate === void 0) return { reason: "No installed source plugin has it." };
+    for (; ; ) {
+      const got = await listed(host, candidate);
+      if (got.file !== null) {
+        const kept3 = await host.http.fetchToCache({ release: candidate.pluginRelease, file: got.file.path, libraryKey: LIBRARY_KEY, name: game.part.rom, timeoutMs: Math.max(1e3, until - Date.now()) });
+        if (game.what !== "whole" && game.part.sha1 && ![game.part.sha1, ...game.part.alt ?? []].includes(kept3.sha1.toLowerCase())) return { reason: "The copy a source plugin gave has another checksum." };
+        return { ref: kept3.blob, size: kept3.size, sha1: kept3.sha1.toLowerCase() };
+      }
+      if (!got.started) return { reason: "The source plugin could not get it." };
+      if (Date.now() + 2e3 > until) return { reason: "The source plugin is still getting it." };
+      spinWait(1500);
+    }
   }
-  async function noteOffered(kv, sha1, now, url, record) {
-    const key = normal(sha1);
-    const index = shardOfSha1(key);
-    const shard = await readShard(kv, index);
-    const proved = record ?? validRecord(shard[key]?.record) ?? void 0;
-    shard[key] = { ...kept2(shard[key]), ...proved === void 0 ? {} : { record: proved }, offeredAt: now, offeredUrl: url, touched: now };
-    await writeShard(kv, index, shard);
+  var HELD_FOR_MS = 6 * 60 * 6e4;
+  var heldMemo = /* @__PURE__ */ new Map();
+  async function anySourcePlugin(host) {
+    if (sourcePlugins === null) await ask(host, { kind: "indexer_search", query: "held", category: "1000", firstResults: true, timeoutMs: 3e3, lookup: { type: "held", fields: { what: "none", page: "0" } } }).catch(() => []);
+    return sourcePlugins !== null;
+  }
+  var shelves = new RememberedParse((raw) => {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  });
+  var shelfKey = (slug) => `source-index:v1:${slug}`;
+  async function readShelf(host, slug) {
+    const raw = await host.kv.get(shelfKey(slug));
+    return raw === null || raw === void 0 ? null : shelves.of(slug, raw);
+  }
+  async function writeShelf(host, slug, shelf) {
+    await host.kv.put(shelfKey(slug), JSON.stringify(shelf));
+  }
+  async function heldRelease(host, what, platformSlug) {
+    if (resolver(host) === void 0) return null;
+    const found = await ask(host, { kind: "indexer_search", query: `held ${what} ${platformSlug}`, category: "1000", firstResults: true, timeoutMs: 8e3, lookup: { type: "held", fields: { what, page: "0", platform: platformSlug } } });
+    const candidate = found.find((each) => each.pluginRelease !== void 0);
+    if (candidate === void 0) return null;
+    const got = await resolver(host)({ kind: "release_files", candidate });
+    if (got.started) return "reading";
+    return { candidate, files: (got.candidates?.[0]?.files ?? []).flatMap((file) => file.path === void 0 ? [] : [{ path: file.path }]) };
+  }
+  async function heldRows(host, what, platformSlug) {
+    const rows = [];
+    try {
+      for (let page = 0; resolver(host) !== void 0 && page < 60; page += 1) {
+        const found = await ask(host, { kind: "indexer_search", query: `held ${what} ${platformSlug} ${page}`, category: "1000", firstResults: true, timeoutMs: 8e3, lookup: { type: "held", fields: { what, page: String(page), ...platformSlug ? { platform: platformSlug } : {} } } });
+        const candidate = found.find((each) => each.pluginRelease !== void 0);
+        if (candidate === void 0) return null;
+        const got = await resolver(host)({ kind: "release_files", candidate });
+        if (got.started) return null;
+        const files = got.candidates?.[0]?.files ?? [];
+        for (const file of files) if (file.path !== void 0) rows.push({ path: file.path, ...file.size ? { size: file.size } : {} });
+        if (files.length < 2e3) break;
+      }
+    } catch (caught) {
+      console.log(`[held] ${what} ${platformSlug}: ${String(caught?.message ?? caught).slice(0, 200)}`);
+      return null;
+    }
+    console.log(`[held] ${what} ${platformSlug}: ${rows.length}`);
+    return rows;
+  }
+  async function heldBySources(host, what, platformSlug = "") {
+    const key = `${what}:${platformSlug}`;
+    const memo4 = heldMemo.get(key);
+    if (memo4 !== void 0 && Date.now() - memo4.at < (memo4.files.size > 0 ? HELD_FOR_MS : 6e4)) return memo4.files;
+    const files = new Map((await heldRows(host, what, platformSlug) ?? []).map(({ path, size }) => [path, size ?? 0]));
+    heldMemo.set(key, { at: Date.now(), files });
+    return files;
   }
 
   // src/sources/trusted.ts
@@ -12951,6 +13269,8 @@ ${zip}`;
     return platform2.extensions.includes(extension) || platform2.media === "optical" && COMPRESSED_IMAGES.has(extension);
   }
   async function trustedSets(host, platformSlug) {
+    const shelf = LISTING ? await readShelf(host, platformSlug) : null;
+    if (shelf !== null && Object.keys(shelf.files).length > 0) return new Set(shelf.trusted);
     try {
       return await new RRomsIndexer(host).idsFor(platformSlug);
     } catch {
@@ -12982,1666 +13302,85 @@ ${zip}`;
     return null;
   }
 
-  // src/sources/whole-archive.ts
-  function wholeSheet(platformSlug, roms2) {
-    if (roms2.length < 2 || !isDiscPlatform(platformSlug)) return null;
-    const sheets = roms2.filter((rom2) => SHEET.test(rom2));
-    if (sheets.length === 0 || new Set(sheets.map((sheet) => sheetStem(sheet).toLowerCase())).size !== 1) return null;
-    const discs = new Set(roms2.map((rom2) => discNumber(rom2)).filter((disc2) => disc2 !== void 0 && disc2 !== null));
-    return discs.size > 1 ? null : sheets.find((sheet) => !/\.ccd$/i.test(sheet)) ?? sheets[0];
+  // src/intake/budget.ts
+  var MS_PER_UNIT = 0.1;
+  var DEFAULT_GRANT_DEADLINE_MS = defaultGrantDeadline();
+  function defaultGrantDeadline() {
+    const ms = parseDuration(HOST_DEFAULT_CEILINGS.deadline);
+    if (ms === null) throw new Error(`HOST_DEFAULT_CEILINGS.deadline is not a duration: ${HOST_DEFAULT_CEILINGS.deadline}`);
+    return ms;
   }
-  var DISC_NUMBER = /\(Disc (\d+)\)/i;
-  function numberedDiscs(files) {
-    const byDisc = /* @__PURE__ */ new Map();
-    for (const file of files) {
-      const disc2 = Number(DISC_NUMBER.exec(file.rom)?.[1] ?? 0);
-      if (disc2 >= 1) byDisc.set(disc2, [...byDisc.get(disc2) ?? [], file]);
+  function isKindSyncPath(path) {
+    return path.startsWith("/ether/v1/kinds/") && (path.endsWith("/browse") || path.endsWith("/changes"));
+  }
+  function isGrantedPath(path) {
+    return isKindSyncPath(path) || ["/ether/job/", "/ether/v1/setup/", "/ether/action/", "/ether/tool/"].some((prefix) => path.startsWith(prefix)) || path === "/ether/event";
+  }
+  function routeDeadlineMs(path) {
+    const p = path;
+    if (p.startsWith("/ether/v1/setup/")) return 2e4;
+    if (isGrantedPath(p)) return DEFAULT_GRANT_DEADLINE_MS;
+    if (p.startsWith("/ether/configure") || p.startsWith("/ether/health")) return 5e3;
+    if (p.startsWith("/ether/test")) return 15e3;
+    if (p.startsWith("/ether/options") || p.startsWith("/ether/view")) return 2e3;
+    if (p.startsWith("/ether/open") || p.startsWith("/stream/")) return 3e3;
+    if (["/meta/", "/ether/metadata/", "/catalog/", "/ether/markers"].some((prefix) => p.startsWith(prefix))) return 1e4;
+    if (p.startsWith("/subtitles/") || p.startsWith("/ether/subtitles/")) return 5e3;
+    if (p.startsWith("/ether/v1/kinds/")) {
+      if (p.endsWith("/live/resolve") || p.endsWith("/match")) return 5e3;
+      return p.endsWith("/resolve") ? 12e3 : 1e4;
     }
-    return [...byDisc].sort((a, b) => a[0] - b[0]).map(([disc2, numbered]) => {
-      const sheet = numbered.filter((file) => SHEET.test(file.rom)).sort((a, b) => a.rom.length - b.rom.length || a.rom.localeCompare(b.rom))[0];
-      if (sheet === void 0 && numbered.length === 1 && /\.chd$/i.test(numbered[0].rom)) return { disc: disc2, title: numbered[0].rom.replace(/\.chd$/i, ""), files: numbered };
-      if (sheet === void 0) return { disc: disc2, title: null, files: numbered };
-      const title = sheetStem(sheet.rom);
-      return { disc: disc2, title, files: numbered.filter((file) => file.rom.startsWith(`${title}.`) || file.rom.startsWith(`${title} (Track `)) };
-    });
+    return 3e4;
   }
-  function discOfSet(files, disc2) {
-    const found = numberedDiscs(files).find((entry2) => entry2.disc === disc2);
-    return found === void 0 || found.title === null ? null : { title: found.title, files: found.files };
+  function isViewerPath(path) {
+    return ["/stream/", "/catalog/", "/meta/", "/subtitles/", "/ether/open", "/ether/metadata/", "/ether/subtitles/", "/ether/markers"].some(
+      (prefix) => path.startsWith(prefix)
+    ) || path.startsWith("/ether/v1/kinds/") && !isKindSyncPath(path);
   }
-  function wholeKey(platformSlug, setName) {
-    return `${trustedKey("")}set:${platformSlug}:${setName}`;
+  function remainingMs(headers, fallbackMs, now = () => Date.now()) {
+    const raw = headers?.["x-ether-deadline"];
+    if (typeof raw !== "string" || raw.trim() === "") return fallbackMs;
+    const deadline = Date.parse(raw);
+    if (Number.isNaN(deadline)) return fallbackMs;
+    return Math.max(0, deadline - now());
   }
-  async function wholeCandidate(host, game) {
-    const sheet = wholeSheet(game.platformSlug, game.roms);
-    return sheet === null ? null : await discArchive(host, { platformSlug: game.platformSlug, title: game.title, sheet });
+  function deadlineMsFor(path, headers, now = () => Date.now()) {
+    return remainingMs(headers, routeDeadlineMs(path), now);
   }
-  async function discArchive(host, disc2) {
-    const blobs = new BlobStore(host, LIBRARY_KEY);
-    const indexer = new CollectionIndexer(host.kv, { blobs });
-    const names2 = { title: disc2.title, rom: disc2.sheet, platformSlug: disc2.platformSlug };
-    let trusted = null;
-    let chosen = null;
-    for (const key of wantedKeys(disc2.title, disc2.sheet)) {
-      for (const archive of await indexer.candidates(disc2.platformSlug, key, blobs).catch(() => [])) {
-        if (!isZip(archive.name) || !(archive.size > 0)) continue;
-        if (trustedArchive(names2, archive.name) !== null) continue;
-        trusted ??= await trustedSets(host, disc2.platformSlug);
-        if (!trusted.has(archive.identifier)) continue;
-        if (await beyondAccount(host, archive.identifier)) continue;
-        if (chosen === null || archive.published > chosen.published) chosen = archive;
-      }
-      if (chosen !== null) break;
-    }
-    return chosen === null ? null : { identifier: chosen.identifier, name: chosen.name, size: chosen.size, url: archiveUrl(chosen) };
+  async function budgetFor(ctx, now = () => Date.now()) {
+    const deadlineMs = deadlineMsFor(ctx.path, ctx.headers, now);
+    const viewer = isViewerPath(ctx.path);
+    if (!viewer) return { ms: deadlineMs, deadlineAt: now() + deadlineMs, viewer, boundBy: "deadline" };
+    const governanceMs = await reportedGovernanceMs(ctx.host);
+    const ms = governanceMs === null ? deadlineMs : Math.min(deadlineMs, governanceMs);
+    return {
+      ms,
+      deadlineAt: now() + ms,
+      viewer,
+      boundBy: ms === deadlineMs ? "deadline" : "reported-units"
+    };
   }
-  async function heldWhole(host, platformSlug, setName) {
-    const key = wholeKey(platformSlug, setName);
-    let copy = null;
+  async function reportedGovernanceMs(host) {
     try {
-      const raw = await host.kv.get(key);
-      copy = raw === null ? null : JSON.parse(raw);
-    } catch {
-      copy = null;
-    }
-    if (copy === null || typeof copy.blob !== "string" || typeof copy.size !== "number") return null;
-    try {
-      if (toBytes(await host.cache.read(copy.blob, { offset: 0, length: 1 })).length > 0) return copy;
-    } catch {
-    }
-    await host.kv.delete(key);
-    return null;
-  }
-  async function zipDirectory(host, blob, size) {
-    const tailLength = Math.min(size, 66 * 1024);
-    const tail = toBytes(await host.cache.read(blob, { offset: size - tailLength, length: tailLength }));
-    const view = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
-    let end = -1;
-    for (let at2 = tail.length - 22; at2 >= 0; at2 -= 1) {
-      if (view.getUint32(at2, true) === 101010256) {
-        end = at2;
-        break;
-      }
-    }
-    if (end < 0) return null;
-    const count6 = view.getUint16(end + 10, true);
-    const length = view.getUint32(end + 12, true);
-    const offset = view.getUint32(end + 16, true);
-    if (count6 === 65535 || length === 4294967295 || offset === 4294967295 || offset + length > size) return null;
-    const tailStart = size - tailLength;
-    const bytes = offset >= tailStart ? tail.subarray(offset - tailStart, offset - tailStart + length) : toBytes(await host.cache.read(blob, { offset, length }));
-    if (bytes.length < length) return null;
-    const directory = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const out = [];
-    let at = 0;
-    for (let i = 0; i < count6; i += 1) {
-      if (at + 46 > length || directory.getUint32(at, true) !== 33639248) return null;
-      const nameLength = directory.getUint16(at + 28, true);
-      const skip = directory.getUint16(at + 30, true) + directory.getUint16(at + 32, true);
-      out.push({ name: utf8Decode(bytes.subarray(at + 46, at + 46 + nameLength)), size: directory.getUint32(at + 24, true) });
-      at += 46 + nameLength + skip;
-    }
-    return out;
-  }
-  function discPlanKeyOf(platformSlug, gameId) {
-    return `discs:v2:${platformSlug}:${gameId}`;
-  }
-  var REFUSED_PREFIX = "whole:v2:refused:";
-  function refusedKey(platformSlug, setName) {
-    return `${REFUSED_PREFIX}${platformSlug}:${setName}`;
-  }
-  var REFUSED_MS = 6 * 60 * 60 * 1e3;
-  async function refusedWhole(host, platformSlug, setName, now = Date.now()) {
-    try {
-      const record = refusedRecord(await host.kv.get(refusedKey(platformSlug, setName)));
-      return record !== null && now < record.until ? record.why : null;
+      const limits = await host.runtime.limits();
+      const deadline = typeof limits.deadline === "string" ? parseDuration(limits.deadline) : null;
+      if (deadline === null) return null;
+      const units = typeof limits.unitBudget === "number" && limits.unitBudget > 0 ? limits.unitBudget * MS_PER_UNIT : deadline;
+      return Math.min(deadline, units);
     } catch {
       return null;
     }
   }
-  async function wholeState(host, set) {
-    const held2 = await heldWhole(host, set.platformSlug, set.setName);
-    if (held2 !== null) return { kind: "held", copy: held2 };
-    const refused = await refusedWhole(host, set.platformSlug, set.setName);
-    if (refused !== null) return { kind: "refused", why: refused };
-    const candidate = await wholeCandidate(host, { platformSlug: set.platformSlug, title: set.title, roms: set.roms });
-    return candidate === null ? { kind: "none" } : { kind: "candidate", candidate };
+  function parseDuration(text4) {
+    const units = { ms: 1, s: 1e3, m: 6e4, h: 36e5 };
+    const parts = [...text4.trim().matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h)/g)];
+    if (parts.length === 0 || parts.map((part) => part[0]).join("") !== text4.trim()) return null;
+    return parts.reduce((total, part) => total + Number(part[1]) * units[part[2]], 0);
+  }
+  function viewerDownloadBytes(budgetMs) {
+    if (budgetMs <= 0) return 0;
+    return Math.floor(budgetMs / 1e3 * 512 * 1024);
   }
-  function refusedRecord(raw) {
-    const record = JSON.parse(raw ?? "null");
-    if (typeof record?.until !== "number") return null;
-    return { until: record.until, why: String(record.why ?? "refused"), ...typeof record.tries === "number" ? { tries: record.tries } : {} };
-  }
-  async function rememberRefused(host, platformSlug, setName, why, failed) {
-    const now = Date.now();
-    const key = refusedKey(platformSlug, setName);
-    const before = failed ? await Promise.resolve(host.kv.get(key)).then(refusedRecord).catch(() => null) : null;
-    const wait = failed ? nextWait(before?.tries === void 0 ? null : { tries: before.tries, until: before.until }, now, REFUSED_MS) : { until: now + REFUSED_MS };
-    await host.kv.put(key, JSON.stringify({ ...wait, why: why.slice(0, 300) }));
-    if (wait.until <= now) return false;
-    await noteFailure(host.kv, { platform: platformSlug, source: "trusted set archive", reason: "archive refused", sample: setName, until: wait.until }, now);
-    return true;
-  }
-  async function fetchWhole(host, platformSlug, setName, candidate, files, exactSize = false) {
-    const blobs = new BlobStore(host, LIBRARY_KEY);
-    const fetched = await blobs.fetch(candidate.url, baseOf(candidate.name));
-    if (exactSize && fetched.size !== candidate.size) {
-      await blobs.discard([fetched.blob], "a set archive of another size than listed").catch(() => []);
-      return `${candidate.identifier}/${candidate.name} is ${fetched.size} bytes, not the ${candidate.size} the index lists, so it is not served as this disc`;
-    }
-    const listed = await zipDirectory(host, fetched.blob, fetched.size).catch(() => null);
-    const members = (listed ?? []).filter((member) => member.size > 0);
-    if (listed !== null && !members.some((member) => SHEET.test(member.name))) {
-      await blobs.discard([fetched.blob], "a set archive with no disc sheet").catch(() => []);
-      return `${candidate.identifier}/${candidate.name} holds no disc sheet, so it is not served as this disc`;
-    }
-    const bySize = new Map(members.map((member) => [baseOf(member.name).toLowerCase(), member.size]));
-    const same = files.filter((file) => file.size !== null && bySize.get(file.rom.toLowerCase()) === file.size).length;
-    const origin = `${candidate.identifier}/${candidate.name}`;
-    const copy = { blob: fetched.blob, size: fetched.size, name: baseOf(candidate.name), mime: "application/zip", origin, at: (/* @__PURE__ */ new Date()).toISOString() };
-    await host.kv.put(wholeKey(platformSlug, setName), JSON.stringify(copy));
-    noteKept(copy.blob);
-    return {
-      copy,
-      note: listed === null ? `${origin}: ${fetched.size} bytes, served whole; its directory could not be read here, so its files were not compared` : `${origin}: ${members.length} file${members.length === 1 ? "" : "s"}, ${fetched.size} bytes, served whole; ${same} of the catalogue's ${files.length} file${files.length === 1 ? "" : "s"} are in it at the catalogued size`
-    };
-  }
-
-  // src/sources/ticket-scope.ts
-  var WHOLE_SOURCE = "archive";
-  var QUICKER_SOURCE = "quicker";
-  var CHD_SOURCE = "chd";
-  var EXTRA_PREFIX = "extra:";
-  function scopeSource(scope) {
-    switch (scope.kind) {
-      case "quicker":
-        return scope.size === null ? QUICKER_SOURCE : `${QUICKER_SOURCE}:${scope.size}`;
-      case "chd":
-        return scope.disc === null ? CHD_SOURCE : `${CHD_SOURCE}:${scope.disc}`;
-      case "whole":
-        return scope.disc === null ? WHOLE_SOURCE : `${WHOLE_SOURCE}:${scope.disc}`;
-      case "extra":
-        return `${EXTRA_PREFIX}${scope.at ?? ""}`;
-    }
-  }
-  function readScope(source) {
-    if (typeof source !== "string") return { kind: "game" };
-    if (source === QUICKER_SOURCE) return { kind: "quicker", size: null };
-    const size = /^quicker:(\d+)$/.exec(source);
-    if (size !== null) return { kind: "quicker", size: Number(size[1]) };
-    if (source === CHD_SOURCE) return { kind: "chd", disc: null };
-    const chdDisc2 = /^chd:(\d+)$/.exec(source);
-    if (chdDisc2 !== null) return { kind: "chd", disc: Number(chdDisc2[1]) };
-    if (source === WHOLE_SOURCE) return { kind: "whole", disc: null };
-    const disc2 = /^archive:(\d+)$/.exec(source);
-    if (disc2 !== null) return { kind: "whole", disc: Number(disc2[1]) };
-    if (source.startsWith(EXTRA_PREFIX)) {
-      const at = /^\d+$/.test(source.slice(EXTRA_PREFIX.length)) ? Number(source.slice(EXTRA_PREFIX.length)) : null;
-      return { kind: "extra", at };
-    }
-    return { kind: "game" };
-  }
-
-  // src/intake/provider-options.ts
-  async function providerOptions(host) {
-    if (host.settings === void 0) return { settings: {} };
-    let all;
-    try {
-      const raw = await host.settings.get();
-      all = typeof raw === "object" && raw !== null ? raw : {};
-    } catch {
-      return { settings: {} };
-    }
-    return { enabled: enabledSources(all), settings: {} };
-  }
-
-  // src/intake/request.ts
-  function safeJson(text4) {
-    try {
-      return JSON.parse(text4);
-    } catch {
-      return {};
-    }
-  }
-  function firstString(...values) {
-    for (const value of values) {
-      if (typeof value === "string" && value.trim() !== "") return value;
-    }
-    return "";
-  }
-  function itemIdOf(body) {
-    return String(body?.item?.id ?? "");
-  }
-  function gameIdOf(body) {
-    const match = /^game\.[^.]+\.(\d+)$/.exec(itemIdOf(body));
-    return match === null ? null : Number(match[1]);
-  }
-  function requestTitle(body) {
-    const parsed2 = body;
-    return firstString(parsed2?.item?.title, parsed2?.title, parsed2?.item?.sortTitle, parsed2?.sortTitle);
-  }
-  var JOB_LABEL_BYTES = 1024;
-  function jobLabel(text4) {
-    let label = text4.trim().replace(/\s+/g, " ");
-    if (utf8Encode(label).length <= JOB_LABEL_BYTES) return label;
-    const chars = Array.from(label);
-    while (chars.length > 0 && utf8Encode(`${chars.join("")}\u2026`).length > JOB_LABEL_BYTES) chars.pop();
-    label = `${chars.join("")}\u2026`;
-    return label;
-  }
-
-  // src/intake/disc-chd.ts
-  var CHD_PLATFORMS = /* @__PURE__ */ new Set(["psx", "saturn", "dc", "turbografx-cd", "neo-geo-cd", "3do", "psp"]);
-  var IMAGE_CHD_PLATFORMS = /* @__PURE__ */ new Set(["psp"]);
-  function chdStandIn(platformSlug, files) {
-    if (IMAGE_CHD_PLATFORMS.has(platformSlug)) return files.length === 1 && /\.iso$/i.test(files[0].rom) ? files[0] : null;
-    const sheet = wholeSheet(platformSlug, files.map((file) => file.rom));
-    return files.find((file) => file.rom === sheet) ?? null;
-  }
-  var CHD_TAG = "MComprHD";
-  async function discChd(host, game) {
-    const chosen = await chooseChd(host, game);
-    return chosen === null || "why" in chosen ? null : chosen;
-  }
-  async function chooseChd(host, game) {
-    if (!CHD_PLATFORMS.has(game.platformSlug)) return null;
-    const standIn = chdStandIn(game.platformSlug, game.files);
-    const sheet = standIn?.rom ?? null;
-    const sheetSha1 = standIn?.sha1.trim().toLowerCase() ?? "";
-    if (sheet === null || !/^[0-9a-f]{40}$/.test(sheetSha1)) return null;
-    const { enabled } = await providerOptions(host);
-    if (enabled !== void 0 && !enabled.includes("archive_org")) return null;
-    const stem2 = (IMAGE_CHD_PLATFORMS.has(game.platformSlug) ? sheet.replace(/\.iso$/i, "") : sheetStem(sheet)).toLowerCase();
-    const blobs = new BlobStore(host, LIBRARY_KEY);
-    const indexer = new CollectionIndexer(host.kv, { blobs });
-    let trusted = null;
-    let chosen = null;
-    for (const key of wantedKeys(game.title, sheet)) {
-      for (const image of await indexer.discImages(game.platformSlug, key, blobs).catch(() => [])) {
-        if (baseOf(image.name).replace(/\.chd$/i, "").toLowerCase() !== stem2 || !(image.size > 0)) continue;
-        trusted ??= await trustedSets(host, game.platformSlug);
-        if (!trusted.has(image.identifier)) continue;
-        if (await beyondAccount(host, image.identifier)) continue;
-        if (chosen === null || image.published > chosen.published) chosen = image;
-      }
-      if (chosen !== null) break;
-    }
-    if (chosen === null) return null;
-    const url = itemFileUrl(chosen.identifier, chosen.name);
-    const passed = await passedBy(host.kv, sheetSha1, url);
-    if (passed !== null) return { why: `${originOf(chosen)}: ${passed}` };
-    if (!await jobFetches(host, chosen.size)) return null;
-    return { identifier: chosen.identifier, name: chosen.name, url, size: chosen.size };
-  }
-  function listedChd(chd) {
-    return { name: baseOf(chd.name), size: chd.size, chd: true };
-  }
-  function chdKey(sheetSha1) {
-    return `${trustedKey("")}chd:${sheetSha1.trim().toLowerCase()}`;
-  }
-  async function heldChd(host, sheetSha1, chosen) {
-    let copy = null;
-    try {
-      const raw = await host.kv.get(chdKey(sheetSha1));
-      copy = raw === null ? null : JSON.parse(raw);
-    } catch {
-      copy = null;
-    }
-    if (copy === null || typeof copy.blob !== "string" || typeof copy.size !== "number") return null;
-    if (copy.origin !== originOf(chosen) || copy.size !== chosen.size) return null;
-    try {
-      if (toBytes(await host.cache.read(copy.blob, { offset: 0, length: 1 })).length > 0) return copy;
-    } catch {
-    }
-    await host.kv.delete(chdKey(sheetSha1));
-    return null;
-  }
-  async function chdSource(host, game, id = CHD_SOURCE) {
-    const chosen = await chooseChd(host, game);
-    if (chosen === null || "why" in chosen) {
-      const why = chosen === null ? "no trusted set's CHD is this disc now" : chosen.why;
-      return { sources: [], reasons: [`${game.title}: ${why}, so it is listed as its files again; sync the library to download it`] };
-    }
-    const held2 = await heldChd(host, sheetSha1Of(game), chosen);
-    if (held2 !== null) {
-      return {
-        sources: [
-          {
-            id,
-            origin: "listed",
-            pattern: "download",
-            mime: "application/octet-stream",
-            size: held2.size,
-            blobRef: held2.blob,
-            label: `from a trusted r-Roms set, ${held2.origin}, whole: the disc as one CHD, matched by name, not by the catalogue's checksums`
-          }
-        ],
-        reasons: [`${held2.origin} is served whole as listed: r-Roms names its set and its name is the disc's (ADR-0070)`]
-      };
-    }
-    return {
-      sources: [],
-      pending: true,
-      retryInMs: 5e3,
-      job: "/ether/job/prepare-item",
-      label: jobLabel(`Downloading ${baseOf(chosen.name)}, the listed copy of ${game.title}`),
-      platformSlug: game.platformSlug,
-      item: baseOf(chosen.name),
-      reasons: [`${originOf(chosen)} (${chosen.size} bytes) is being fetched to serve whole`]
-    };
-  }
-  async function prepareChd(host, game) {
-    const chosen = await chooseChd(host, game);
-    if (chosen === null) return { ready: false, note: `${game.title}: no trusted set's CHD is this disc now`, passed: true };
-    if ("why" in chosen) return { ready: false, note: chosen.why, passed: true };
-    const { note: note2, held: held2 } = await fetchChd(host, game.title, sheetSha1Of(game), chosen);
-    return { ready: held2, note: note2, passed: await passedBy(host.kv, sheetSha1Of(game), chosen.url) !== null };
-  }
-  async function fetchChd(host, title, sheetSha1, chosen) {
-    const origin = originOf(chosen);
-    if (await heldChd(host, sheetSha1, chosen) !== null) return { note: `${origin}: already held`, held: true, absent: false };
-    const blobs = new BlobStore(host, LIBRARY_KEY);
-    let fetched;
-    let header;
-    try {
-      fetched = await blobs.fetch(chosen.url, baseOf(chosen.name));
-      header = toBytes(await host.cache.read(fetched.blob, { offset: 0, length: 32 }));
-    } catch (caught) {
-      await noteRefusal(host.kv, chosen.url, caught);
-      const gone = await noteUnfetched(host.kv, sheetSha1, chosen.url, caught);
-      const note3 = `${origin}: ${caught instanceof Error ? caught.message : String(caught)}`;
-      console.log(`[chd] ${title}: ${note3}`);
-      return { note: note3, held: false, absent: gone || await givenUp(host.kv, sheetSha1, chosen.url) };
-    }
-    const why = fetched.size !== chosen.size ? `its ${fetched.size} bytes are not the ${chosen.size} the index lists` : utf8Decode(header.subarray(0, 8)) !== CHD_TAG ? "it does not begin with a CHD's tag" : null;
-    if (why !== null) {
-      await noteAbsent(host.kv, sheetSha1, chosen.url);
-      await blobs.discard([fetched.blob], "a trusted set's CHD that is not one").catch(() => []);
-      const note3 = `${origin}: ${why}; noted absent, so ${title} is listed as its files again`;
-      console.log(`[chd] ${title}: ${note3}`);
-      return { note: note3, held: false, absent: true };
-    }
-    const copy = { blob: fetched.blob, size: fetched.size, name: baseOf(chosen.name), mime: "application/octet-stream", origin, at: (/* @__PURE__ */ new Date()).toISOString() };
-    await host.kv.put(chdKey(sheetSha1), JSON.stringify(copy));
-    await forgetUnfetched(host.kv, sheetSha1, chosen.url);
-    noteKept(copy.blob);
-    const note2 = `${origin}: ${fetched.size} bytes, a CHD${codecsOf(header)}, served whole as listed`;
-    console.log(`[chd] ${title}: ${note2}`);
-    return { note: note2, held: true, absent: false };
-  }
-  function codecsOf(header) {
-    if (header.length < 32 || new DataView(header.buffer, header.byteOffset, header.byteLength).getUint32(12) !== 5) return "";
-    const tags = [];
-    for (let at = 16; at < 32; at += 4) {
-      const tag = utf8Decode(header.subarray(at, at + 4));
-      if (/^[a-z0-9]{4}$/.test(tag)) tags.push(tag);
-    }
-    return tags.length === 0 ? "" : ` (v5, ${tags.join(", ")})`;
-  }
-  function sheetSha1Of(game) {
-    return chdStandIn(game.platformSlug, game.files)?.sha1.trim().toLowerCase() ?? "";
-  }
-  function originOf(chd) {
-    return `${chd.identifier}/${chd.name}`;
-  }
-
-  // src/intake/chd-set.ts
-  var CHD_SET_PLATFORMS = new Set([...CHD_PLATFORMS].filter((slug) => !IMAGE_CHD_PLATFORMS.has(slug)));
-  var stemsOf = /* @__PURE__ */ new WeakMap();
-  function chdsByStem(images) {
-    const made = stemsOf.get(images);
-    if (made !== void 0) return made;
-    const byStem = /* @__PURE__ */ new Map();
-    for (const image of images) {
-      if (!/\.chd$/i.test(image.name)) continue;
-      const stem2 = baseOf(image.name).slice(0, -".chd".length).toLowerCase();
-      const same = byStem.get(stem2);
-      if (same === void 0) byStem.set(stem2, [image]);
-      else same.push(image);
-    }
-    stemsOf.set(images, byStem);
-    return byStem;
-  }
-  async function chdSetSource(host, platformSlug) {
-    if (!CHD_SET_PLATFORMS.has(platformSlug)) return null;
-    const { enabled } = await providerOptions(host);
-    if (enabled !== void 0 && !enabled.includes("archive_org")) return null;
-    const blobs = new BlobStore(host, LIBRARY_KEY);
-    const images = await new CollectionIndexer(host.kv, { blobs }).allDiscImages(platformSlug, blobs).catch(() => []);
-    const byStem = chdsByStem(images);
-    if (byStem.size === 0) return null;
-    return { platformSlug, byStem, trusted: await trustedSets(host, platformSlug), host };
-  }
-  async function chdSetPlan(source, game) {
-    const discs = numberedDiscs(game.parts);
-    if (discs.length < 2) return null;
-    let files = 0;
-    for (const [at, disc2] of discs.entries()) {
-      if (disc2.disc !== at + 1 || disc2.title === null) return null;
-      files += disc2.files.length;
-    }
-    if (files !== game.parts.length) return null;
-    const plan = [];
-    for (const disc2 of discs) {
-      const sheetName = wholeSheet(source.platformSlug, disc2.files.map((file) => file.rom));
-      const sheet = disc2.files.find((file) => file.rom === sheetName);
-      const sheetSha1 = sheet?.sha1.trim().toLowerCase() ?? "";
-      if (sheet === void 0 || !/^[0-9a-f]{40}$/.test(sheetSha1)) return null;
-      let chosen = null;
-      for (const image of source.byStem.get(sheetStem(sheet.rom).toLowerCase()) ?? []) {
-        if (!(image.size > 0) || image.crc32 === void 0 || !/^[0-9a-f]{8}$/.test(image.crc32) || !source.trusted.has(image.identifier)) continue;
-        if (chosen === null || image.published > chosen.published) chosen = image;
-      }
-      if (chosen === null || !await jobFetches(source.host, chosen.size)) return null;
-      if (await givenUp(source.host.kv, sheetSha1, itemFileUrl(chosen.identifier, chosen.name))) return null;
-      plan.push({ disc: disc2.disc, sheet: sheet.rom, sheetSha1, identifier: chosen.identifier, path: chosen.name, size: chosen.size, crc32: chosen.crc32 });
-    }
-    return plan;
-  }
-  function chdFileName(disc2) {
-    return baseOf(disc2.path);
-  }
-  function chdSetKey(platformSlug, gameId) {
-    return `chd-set:v1:game:${platformSlug}:${gameId}`;
-  }
-  async function recordChdSet(host, platformSlug, gameId, record) {
-    const key = chdSetKey(platformSlug, gameId);
-    const before = await host.kv.get(key);
-    const after = record === null ? null : JSON.stringify(record);
-    if (before === after) return;
-    if (after === null) await host.kv.delete(key);
-    else await host.kv.put(key, after);
-  }
-  async function publishedChdSet(host, platformSlug, gameId) {
-    if (!CHD_SET_PLATFORMS.has(platformSlug)) return null;
-    try {
-      const record = JSON.parse(await host.kv.get(chdSetKey(platformSlug, gameId)) ?? "null");
-      return record !== null && typeof record.size === "number" && record.size > 0 ? { size: record.size } : null;
-    } catch {
-      return null;
-    }
-  }
-  function chdSetAbsentKey(platformSlug) {
-    return `chd-set:v1:absent:${platformSlug}`;
-  }
-  async function noteChdSetAbsent(host, platformSlug) {
-    const count6 = Number(await host.kv.get(chdSetAbsentKey(platformSlug)) ?? "0");
-    await host.kv.put(chdSetAbsentKey(platformSlug), String((Number.isFinite(count6) ? count6 : 0) + 1));
-  }
-  async function chdSetsToken(host, platformSlug) {
-    if (!CHD_SET_PLATFORMS.has(platformSlug)) return null;
-    const { enabled } = await providerOptions(host);
-    if (enabled !== void 0 && !enabled.includes("archive_org")) return "off";
-    const builtAt = await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(platformSlug).catch(() => null);
-    const absent = await host.kv.get(chdSetAbsentKey(platformSlug)) ?? "0";
-    return `${builtAt ?? "none"}/${absent}/${(await ownerLimits(host)).download}`;
-  }
-  function chosenOf(request, at) {
-    const disc2 = request.discs[at];
-    return { identifier: disc2.identifier, name: disc2.path, size: request.chds[at].size, url: itemFileUrl(disc2.identifier, disc2.path) };
-  }
-  async function noFetch(host, request, at) {
-    const { enabled } = await providerOptions(host);
-    if (enabled !== void 0 && !enabled.includes("archive_org")) return "archive.org is off, and only it holds these CHDs";
-    const chosen = chosenOf(request, at);
-    const passed = await passedBy(host.kv, request.discs[at].sheetSha1, chosen.url);
-    if (passed !== null) return `${chosen.name}: ${passed}`;
-    if (!await jobFetches(host, chosen.size)) return `${chosen.name}: ${chosen.size} bytes is over the owner's download limit`;
-    return null;
-  }
-  async function chdSetAnswer(host, request) {
-    const unfetchable = async (at2) => {
-      const why = await noFetch(host, request, at2);
-      return why === null ? null : { sources: [], reasons: [`${request.zipName}: ${why}`] };
-    };
-    const held2 = async (at2) => await heldChd(host, request.discs[at2].sheetSha1, chosenOf(request, at2));
-    const pending = (reason) => ({
-      sources: [],
-      pending: true,
-      retryInMs: 5e3,
-      job: "/ether/job/prepare-item",
-      label: jobLabel(`Downloading the discs of ${request.title} as CHDs`),
-      platformSlug: request.platformSlug,
-      item: request.zipName,
-      reasons: [reason]
-    });
-    if ("zipRun" in request.part) {
-      if (request.part.zipRun === 0) {
-        for (let at2 = 0; at2 < request.discs.length; at2 += 1) {
-          if (await held2(at2) === null) return await unfetchable(at2) ?? pending(`${request.zipName}: its discs' CHDs are being downloaded before the ZIP of them is streamed`);
-        }
-      }
-      const bytes = zipBytes(request.zipName, request.chds.map((chd) => ({ rom: chd.rom, sha1: "", crc32: chd.crc32, size: chd.size })), request.part.zipRun, true);
-      if (bytes === null) return { sources: [], reasons: [`${request.zipName}: no run ${request.part.zipRun} in the ZIP of its CHDs`] };
-      const blobRef = await new BlobStore(host, LIBRARY_KEY).put(`zip-run:${request.zipName}:chd:${request.part.zipRun}`, bytes);
-      return { sources: [{ id: `zip:${request.part.zipRun}`, origin: "structure", pattern: "download", mime: "application/zip", size: bytes.length, blobRef, label: "ZIP structure" }], reasons: [] };
-    }
-    const at = request.part.disc;
-    if (request.discs[at] === void 0 || request.chds[at] === void 0) return { sources: [], reasons: [`${request.zipName}: no disc ${at + 1} among its CHDs`] };
-    const copy = await held2(at);
-    if (copy === null) return await unfetchable(at) ?? pending(`${chosenOf(request, at).name} is being downloaded`);
-    return {
-      sources: [
-        {
-          id: `chd-set:${request.discs[at].disc}`,
-          origin: "listed",
-          pattern: "download",
-          mime: "application/octet-stream",
-          size: copy.size,
-          blobRef: copy.blob,
-          label: `from a trusted r-Roms set, ${copy.origin}: disc ${request.discs[at].disc} as one CHD, matched by name, not by the catalogue's checksums`
-        }
-      ],
-      reasons: []
-    };
-  }
-  async function prepareChdSet(host, request, next) {
-    for (let at = Math.max(0, next); at < request.discs.length; at += 1) {
-      const chosen = chosenOf(request, at);
-      if (await heldChd(host, request.discs[at].sheetSha1, chosen) !== null) continue;
-      const why = await noFetch(host, request, at);
-      if (why !== null) return { done: true, progress: jobLine("unusable", `${request.title}: ${why}`) };
-      const fetched = await fetchChd(host, request.title, request.discs[at].sheetSha1, chosen);
-      if (fetched.absent) {
-        await noteChdSetAbsent(host, request.platformSlug);
-        return { done: true, progress: jobLine("unusable", fetched.note) };
-      }
-      if (!fetched.held) return { done: true, progress: jobLine("unusable", `disc ${at + 1} of ${request.discs.length} \xB7 ${fetched.note}`) };
-      if (at + 1 === request.discs.length) return { done: true, progress: jobLine("ready", fetched.note) };
-      return { continueInMs: 0, continuation: { next: at + 1 }, progress: `Disc ${at + 1} of ${request.discs.length} is ready. ${fetched.note}` };
-    }
-    return { done: true, progress: jobLine("ready", `${request.title}: every disc's CHD is held`) };
-  }
-
-  // src/intake/items.ts
-  var ID_SEPARATOR = ".";
-  function gameItemId(slug, game) {
-    return gameExternalId(slug, game.id);
-  }
-  function gameExternalId(slug, id) {
-    return `game${ID_SEPARATOR}${slug}${ID_SEPARATOR}${id}`;
-  }
-  var ITEM_FIELDS = ["achievements", "art", "contentRating", "developer", "format", "genre", "language", "modes", "perspectives", "platform", "platformSlug", "playable", "players", "publisher", "region", "series", "size", "summary", "themes", "zip"].join(",");
-  var ITEM_VALUES_REVISION = 7;
-  var ITEM_SHAPE = `${ITEM_FIELDS}|values${ITEM_VALUES_REVISION}`;
-  function itemMetadata(found) {
-    const lb = found?.launchbox;
-    const igdb = found?.igdb;
-    const released = releasedOf(lb?.releaseDate) ?? (igdb?.releaseDate !== void 0 && igdb.releaseDate > 0 ? igdb.releaseDate : void 0);
-    const yearOfReleased = released === void 0 ? void 0 : new Date(released * 1e3).getUTCFullYear();
-    const year = found?.openvgdb?.year ?? (lb?.releaseYear !== void 0 && lb.releaseYear > 0 ? lb.releaseYear : void 0) ?? yearOfReleased;
-    const genres = firstList(found?.openvgdb?.genres, lb?.genres, igdb?.genres);
-    const rating = lb?.rating !== void 0 && lb.rating > 0 ? Math.round(lb.rating * 20) / 10 : igdb?.rating !== void 0 && igdb.rating > 0 ? Math.round(igdb.rating) / 10 : void 0;
-    const modes = firstList(igdb?.gameModes, modesOf(lb));
-    const contentRating = contentRatingOf(lb?.esrb, igdb?.ageRatings);
-    const developer = nonEmpty(lb?.developer) ?? igdb?.developers?.[0];
-    const publisher = nonEmpty(lb?.publisher) ?? igdb?.publishers?.[0];
-    return {
-      ...year !== void 0 && year > 0 ? { year } : {},
-      ...released !== void 0 ? { released } : {},
-      ...rating !== void 0 ? { rating } : {},
-      ...genres !== void 0 ? { genres } : {},
-      ...developer !== void 0 ? { developer } : {},
-      ...publisher !== void 0 ? { publisher } : {},
-      ...lb?.players !== void 0 && lb.players > 0 ? { players: lb.players } : {},
-      ...found?.franchises !== void 0 && found.franchises.length > 0 ? { series: [...found.franchises] } : {},
-      ...modes !== void 0 ? { modes } : {},
-      ...igdb?.themes !== void 0 && igdb.themes.length > 0 ? { themes: [...igdb.themes] } : {},
-      ...igdb?.perspectives !== void 0 && igdb.perspectives.length > 0 ? { perspectives: [...igdb.perspectives] } : {},
-      ...contentRating !== void 0 ? { contentRating } : {},
-      ...found?.retroachievements !== void 0 && found.retroachievements.achievements > 0 ? { achievements: found.retroachievements.achievements } : {}
-    };
-  }
-  function nonEmpty(value) {
-    return value === void 0 || value.trim() === "" ? void 0 : value.trim();
-  }
-  function firstList(...lists) {
-    const found = lists.find((list) => list !== void 0 && list.length > 0);
-    return found === void 0 ? void 0 : [...found];
-  }
-  function releasedOf(date) {
-    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(date ?? "");
-    if (match === null) return void 0;
-    const millis = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-    return Number.isFinite(millis) ? Math.floor(millis / 1e3) : void 0;
-  }
-  function modesOf(lb) {
-    if (lb === void 0) return void 0;
-    const modes = [];
-    if (lb.players !== void 0 && lb.players >= 1) modes.push("Single player");
-    if (lb.players !== void 0 && lb.players > 1) modes.push("Multiplayer");
-    if (lb.cooperative === true) modes.push("Co-operative");
-    return modes.length > 0 ? modes : void 0;
-  }
-  function contentRatingOf(esrb, ageRatings) {
-    const film = (label) => {
-      const code = label.trim().toUpperCase().split(/\s+-\s+|\s+/)[0].replace(/^ESRB[:\s]*/, "");
-      switch (code) {
-        case "EC":
-        case "E":
-        case "K-A":
-          return "G";
-        case "E10":
-        case "E10+":
-          return "PG";
-        case "T":
-          return "PG-13";
-        case "M":
-          return "R";
-        case "AO":
-          return "AO";
-        default:
-          return void 0;
-      }
-    };
-    if (esrb !== void 0 && esrb.trim() !== "") {
-      const mapped = film(esrb);
-      if (mapped !== void 0) return mapped;
-    }
-    for (const rating of ageRatings ?? []) {
-      const mapped = film(rating);
-      if (mapped !== void 0) return mapped;
-    }
-    return void 0;
-  }
-  function gameHints(slug, game) {
-    const files = catalogueFiles(game, readsSoftwareList(slug) ? softwareListNames(game) : []);
-    const archive = setArchive(slug, game.title, game.setName);
-    const published = itemParts(archive.name, files, archive.playlist);
-    return { platformSlug: slug, ...published, ...published.zipName !== void 0 && !archive.playlist ? { zipFlat: true } : {} };
-  }
-  function catalogueFiles(game, sets = []) {
-    const files = [];
-    for (const part of game.parts) {
-      const file = { rom: part.rom, sha1: part.sha1, crc32: part.crc32, size: part.size ?? 0 };
-      if (part.altSha1 !== void 0 && part.altSha1.length > 0) file.alt = part.altSha1;
-      if (game.kind !== void 0) file.kind = game.kind;
-      if (sets.length > 0) file.sets = [...sets];
-      files.push(file);
-    }
-    return files;
-  }
-  function chdSetHints(slug, game, plan) {
-    const archive = setArchive(slug, game.title, game.setName);
-    if (!archive.playlist) return null;
-    const chds = plan.map((disc2) => ({ rom: chdFileName(disc2), sha1: "", crc32: disc2.crc32, size: disc2.size }));
-    const published = itemParts(archive.name, chds, true);
-    if (published.zipName === void 0) return null;
-    const hints = {
-      platformSlug: slug,
-      parts: published.parts,
-      zipName: published.zipName,
-      chdSet: plan.map(({ disc: disc2, sheet, sheetSha1, identifier, path }) => ({ disc: disc2, sheet, sheetSha1, identifier, path })),
-      catalogue: catalogueFiles(game)
-    };
-    return utf8Length(JSON.stringify(hints)) <= SET_PARTS_BUDGET_BYTES ? hints : null;
-  }
-  function chdSetSize(hints) {
-    return hints.parts.reduce((sum, part) => sum + Math.max(part.size ?? 0, 0), 0);
-  }
-  function gameItem(slug, game, index, meta = {}, coverUrl, summary, chdSet) {
-    const regions = /* @__PURE__ */ new Map();
-    let size = 0;
-    for (const part of game.parts) {
-      size += part.size ?? 0;
-      if (part.region && part.region.trim().toLowerCase() !== "unknown") {
-        const region2 = part.region.trim();
-        regions.set(region2, (regions.get(region2) ?? 0) + 1);
-      }
-    }
-    let region;
-    let most = 0;
-    for (const [name, count6] of regions) {
-      if (count6 > most) {
-        region = name;
-        most = count6;
-      }
-    }
-    const platform2 = resolvePlatform(slug)?.name ?? slug;
-    const first = game.parts[0]?.rom ?? "";
-    const dot = first.lastIndexOf(".");
-    const format = dot >= 0 ? first.slice(dot + 1).toLowerCase() : "";
-    return {
-      id: gameItemId(slug, game),
-      level: GAME_LEVEL,
-      index,
-      // A game is the playable leaf: Ether opens its bytes directly, and without this it treats
-      // the item as a container with no children and reports "no playable source".
-      playable: true,
-      title: game.title,
-      // **The description belongs on the item, because the console reads items.** It comes from the
-      // LaunchBox database, which is keyed by title rather than by checksum, so the publisher
-      // resolves it and hands it over like `metadata` and the covers. Without it a library showed
-      // titles and boxes and nothing else, while the ACME API had the text all along.
-      ...summary !== void 0 && summary !== "" ? { summary } : {},
-      // **Ether owns the art table, and a published item is the only way to reach the console's
-      // tiles.** `plugin_item_art` is filled from this field (`internal/pluginitems/store.go`
-      // writes `it.Art`), and a role must be one Ether knows: `poster` is built in, so no manifest
-      // change is needed. Without this the console browsed 6,982 games with no cover art at all,
-      // while the RomM API showed boxes for the same titles — art was resolved on that route only.
-      ...coverUrl !== void 0 && coverUrl !== "" ? { art: [{ role: "poster", url: coverUrl }] } : {},
-      // The hints are what the resolver needs to find bytes for this item without
-      // re-reading the packed index: the parts and their digests, in order.
-      hints: chdSet ?? gameHints(slug, game),
-      // **`year` goes on the envelope, not into `fields`.** Ether rejects a *declared* field named
-      // `year` because the envelope already owns that key ("collides with an item envelope key"),
-      // and the envelope is what the console's year facet reads. Same for `rating`, which
-      // OpenVGDB does not publish anyway.
-      ...meta.year !== void 0 && meta.year > 0 ? { year: meta.year } : {},
-      ...meta.released !== void 0 ? { released: meta.released } : {},
-      ...meta.rating !== void 0 ? { rating: meta.rating } : {},
-      fields: {
-        platform: platform2,
-        platformSlug: slug,
-        ...region ? { region } : {},
-        ...format !== "" ? { format } : {},
-        // Both are declared as `strings` in the manifest, so a list is the shape Ether validates.
-        ...meta.genres !== void 0 && meta.genres.length > 0 ? { genre: meta.genres } : {},
-        ...meta.languages !== void 0 && meta.languages.length > 0 ? { language: meta.languages } : {},
-        ...meta.developer !== void 0 ? { developer: meta.developer } : {},
-        ...meta.publisher !== void 0 ? { publisher: meta.publisher } : {},
-        ...meta.players !== void 0 ? { players: meta.players } : {},
-        ...meta.series !== void 0 ? { series: meta.series } : {},
-        ...meta.modes !== void 0 ? { modes: meta.modes } : {},
-        ...meta.themes !== void 0 ? { themes: meta.themes } : {},
-        ...meta.perspectives !== void 0 ? { perspectives: meta.perspectives } : {},
-        ...meta.contentRating !== void 0 ? { contentRating: meta.contentRating } : {},
-        // How many achievements RetroAchievements has for the game, so a Rule or a sort can find them.
-        ...meta.achievements !== void 0 ? { achievements: meta.achievements } : {},
-        size
-      }
-    };
-  }
-  var UPSERT_BATCH_ITEMS = 8;
-  var DELETE_BATCH_ITEMS = 25;
-  function itemHash(item, shape = ITEM_SHAPE) {
-    const { index: _position, ...content2 } = item;
-    const [h1, h2] = prefixLanes(shape);
-    const [w1, w2, length] = absorbWords(h1, h2, utf8Encode(JSON.stringify(content2)));
-    return finalise(w1, w2, length);
-  }
-  function absorbWords(h1, h2, bytes) {
-    const count6 = bytes.length >> 2;
-    const words = bytes.byteOffset % 4 === 0 ? new Int32Array(bytes.buffer, bytes.byteOffset, count6) : new Int32Array(bytes.slice(0, count6 << 2).buffer);
-    const last = count6 - 1;
-    let at = 0;
-    for (; at < last; at += 2) {
-      h1 = imul(h1 ^ words[at], LANE1);
-      h2 = imul(h2 ^ words[at + 1], LANE2);
-    }
-    if (at < count6) h1 = imul(h1 ^ words[at], LANE1);
-    for (let tail = count6 << 2; tail < bytes.length; tail += 1) h2 = imul(h2 ^ bytes[tail], LANE2);
-    return [h1, h2, bytes.length];
-  }
-  function finalise(h1, h2, length) {
-    h1 = imul(h1 ^ length, LANE1);
-    h1 = imul(h1 ^ h1 >>> 16, 2246822507);
-    h1 ^= imul(h2 ^ h2 >>> 13, 3266489909);
-    h2 = imul(h2 ^ h2 >>> 16, 2246822507);
-    h2 ^= imul(h1 ^ h1 >>> 13, 3266489909);
-    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
-  }
-  var imul = Math.imul;
-  var LANE1 = 2654435761 | 0;
-  var LANE2 = 1597334677 | 0;
-  var SEED1 = 3735928559 | 0;
-  var SEED2 = 1103547991 | 0;
-  var prefixShape = null;
-  var prefixState = [SEED1, SEED2];
-  function prefixLanes(shape) {
-    if (prefixShape !== shape) {
-      prefixState = absorb(SEED1, SEED2, `${shape}
-`);
-      prefixShape = shape;
-    }
-    return prefixState;
-  }
-  function absorb(h1, h2, text4) {
-    const length = text4.length;
-    const whole = length - (length & 3);
-    let at = 0;
-    for (; at < whole; at += 4) {
-      h1 = imul(h1 ^ text4.charCodeAt(at), LANE1);
-      h2 = imul(h2 ^ text4.charCodeAt(at + 1), LANE2);
-      h1 = imul(h1 ^ text4.charCodeAt(at + 2), LANE1);
-      h2 = imul(h2 ^ text4.charCodeAt(at + 3), LANE2);
-    }
-    for (; at < length; at += 1) {
-      if ((at & 1) === 0) h1 = imul(h1 ^ text4.charCodeAt(at), LANE1);
-      else h2 = imul(h2 ^ text4.charCodeAt(at), LANE2);
-    }
-    return [h1, h2];
-  }
-  var UPSERT_BATCH_BYTES = 512 * 1024;
-  function batchEnd(items, from, maxCount, maxBytes = UPSERT_BATCH_BYTES) {
-    let size = 0;
-    let at = from;
-    while (at < items.length) {
-      const weight = utf8Length(JSON.stringify(items[at]));
-      if (at > from && (size + weight > maxBytes || at - from >= maxCount)) break;
-      size += weight;
-      at += 1;
-    }
-    return at;
-  }
-
-  // src/sources/ids.ts
-  function platformId(slug) {
-    let crc = 4294967295;
-    for (let i = 0; i < slug.length; i += 1) {
-      const code = slug.charCodeAt(i);
-      if (code < 256) {
-        crc = CRC_TABLE2[(crc ^ code) & 255] ^ crc >>> 8;
-      } else {
-        crc ^= code;
-        for (let bit = 0; bit < 8; bit += 1) crc = crc & 1 ? crc >>> 1 ^ 3988292384 : crc >>> 1;
-      }
-    }
-    return (crc ^ 4294967295) >>> 0 & 2147483647;
-  }
-  var CRC_TABLE2 = (() => {
-    const table2 = new Int32Array(256);
-    for (let n = 0; n < 256; n += 1) {
-      let c = n;
-      for (let k = 0; k < 8; k += 1) c = c & 1 ? c >>> 1 ^ 3988292384 : c >>> 1;
-      table2[n] = c;
-    }
-    return table2;
-  })();
-  function identityKey(title) {
-    return (ASCII_ONLY2.test(title) ? title : title.normalize("NFKD").replace(/\p{M}/gu, "")).toLowerCase().replace(/[^0-9a-z]+/g, " ").trim();
-  }
-  var ASCII_ONLY2 = /^[\x00-\x7f]*$/;
-  function gameDigest(parts) {
-    return parts.map((part) => part.sha1 ? part.sha1.toLowerCase() : `${part.crc32.toLowerCase()}:${part.size ?? ""}`).sort().join(",");
-  }
-  function assignIds(platformSlug, games, reserved = /* @__PURE__ */ new Set()) {
-    const keys = games.map((game) => identityKey(game.title) || game.title.toLowerCase());
-    const bases = keys.map((key) => platformId(`${platformSlug}|${key}`));
-    const order = games.map((_, index) => index).sort((a, b) => compare2(keys[a], keys[b]) || compare2(games[a].digest, games[b].digest));
-    const taken = new Set(bases);
-    const claimed = /* @__PURE__ */ new Set();
-    const ids = new Array(games.length).fill(0);
-    const losers = [];
-    for (const index of order) {
-      const base2 = bases[index];
-      if (!claimed.has(base2) && !reserved.has(base2)) {
-        claimed.add(base2);
-        ids[index] = base2;
-      } else {
-        losers.push(index);
-      }
-    }
-    for (const index of losers) {
-      const seed = `${platformSlug}|${keys[index]}#${games[index].digest}`;
-      let id = platformId(seed);
-      for (let attempt = 2; taken.has(id) || reserved.has(id); attempt += 1) id = platformId(`${seed}#${attempt}`);
-      taken.add(id);
-      ids[index] = id;
-    }
-    return ids;
-  }
-  function compare2(a, b) {
-    return a < b ? -1 : a > b ? 1 : 0;
-  }
-
-  // src/romm/names.ts
-  function wantsFullTitles(headers) {
-    const agent = Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === "user-agent")?.[1] ?? "";
-    return /go-http-client|grout/i.test(agent);
-  }
-  var TRAILING_GROUPS = /(?:\s*(?:\([^)]*\)|\[[^\]]*\]))+\s*$/;
-  function withoutTags(name, extension = false) {
-    const stem2 = extension ? name.replace(/\.(([a-z]+\.)*\w+)$/i, "").trim() : name;
-    return stem2.replace(TRAILING_GROUPS, "").trim() || stem2;
-  }
-  var ARGOSY_KEYWORDS = ["beta", "proto", "debug", "demo", "sample", "pirate", "unl", "aftermarket"];
-  var MARKERS = /* @__PURE__ */ new Set([
-    "beta",
-    "proto",
-    "prototype",
-    "debug",
-    "debugged",
-    "demo",
-    "demonstration",
-    "sample",
-    "sampler",
-    "pirate",
-    "unl",
-    "unlicensed",
-    "aftermarket"
-  ]);
-  var COMPANY = /\b(?:Ltd|Limited|Inc|Corp|Co|GmbH|plc|Software|Soft|Games|Publishing|Entertainment)\.?$/i;
-  function misreadAsRelease(tag) {
-    const lower = tag.trim().toLowerCase();
-    if (!ARGOSY_KEYWORDS.some((keyword) => lower.startsWith(keyword))) return false;
-    const first = /^[a-z]+/.exec(lower)?.[0] ?? "";
-    return !MARKERS.has(first) || COMPANY.test(tag.trim());
-  }
-  function misreadAsHack(group, kind) {
-    if (kind === "hack") return false;
-    const lower = group.trim().toLowerCase();
-    return /^h[0-9a-z ]*$/.test(lower) && !/^h\d*(?:\s.*)?$/.test(lower);
-  }
-  function argosySafe(name, kind, hacks) {
-    return name.replace(/\(([^()]*)\)|\[([^[\]]*)\]/g, (whole, paren, bracket) => {
-      if (paren !== void 0) return paren.split(",").some(misreadAsRelease) ? `[${paren}]` : whole;
-      return hacks && bracket !== void 0 && misreadAsHack(bracket, kind) ? `(${bracket})` : whole;
-    });
-  }
-  function fileSafe2(name) {
-    const safe = name.replace(/\s*:\s+/g, " - ").replace(/[:/\\|]+/g, "-").replace(/[*?"<>%\x00-\x1f]/g, "").replace(/\s+/g, " ").replace(/[. ]+$/, "").trim();
-    return safe === "" ? "file" : safe;
-  }
-  function sameFileName(asked, listed) {
-    if (asked === listed) return true;
-    const key = nameKey2(asked);
-    return key !== "" && key === nameKey2(listed);
-  }
-  function nameKey2(name) {
-    return name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
-  }
-
-  // src/index-catalogue.ts
-  function toGame(slug, stored, stamp) {
-    const first = stored.parts[0];
-    const { region, revision } = first ? { region: first.region, revision: first.revision } : parseQualifiers(stored.title);
-    const parts = stored.parts.map((part) => ({
-      romName: part.rom,
-      size: part.size ?? 0,
-      crc32: part.crc32,
-      md5: "",
-      sha1: part.sha1
-    }));
-    const fsName = parts.length === 1 && first ? clientFileName(slug, stored.title, first.rom) : setFileName(stored.title);
-    return {
-      id: stored.id,
-      platformSlug: slug,
-      title: stored.title,
-      fsName,
-      ...stored.setName === void 0 || stored.setName === "" ? {} : { setName: stored.setName },
-      region,
-      revision,
-      parts,
-      ...stored.kind === void 0 ? {} : { kind: stored.kind },
-      ...stamp === null ? {} : stamp
-    };
-  }
-  var PNG_CART_PLATFORMS = /* @__PURE__ */ new Set(["pico-8", "pico"]);
-  function clientFileName(slug, title, rom2) {
-    if (PNG_CART_PLATFORMS.has(slug) && /\.p8$/i.test(rom2)) return fileSafe2(`${rom2}.png`);
-    const extensions = resolvePlatform(slug)?.extensions ?? [];
-    const dot = rom2.lastIndexOf(".");
-    const extension = dot > 0 ? rom2.slice(dot + 1).toLowerCase() : "";
-    const stem2 = dot > 0 ? rom2.slice(0, dot) : rom2;
-    const named2 = saysNoGame(stem2, title) ? `${title.trim()}${rom2.slice(stem2.length)}` : rom2;
-    if (extensions.length === 0 || extensions.includes(extension)) return fileSafe2(argosySafe(named2, void 0, false));
-    return fileSafe2(argosySafe(`${title.trim()}.${extensions[0]}`, void 0, false));
-  }
-  var DISK_PART = /^(?:[a-d]|\d|(?:(?:main|boot|dis[ck]|sys|system|omake|program|data)[\s_-]*\d{0,2}[\s_-]*)+)$/i;
-  function saysNoGame(stem2, title) {
-    return DISK_PART.test(stem2) && !title.toLowerCase().startsWith(stem2.toLowerCase());
-  }
-  function setFileName(title) {
-    return fileSafe2(argosySafe(title, void 0, false));
-  }
-  var recordMemo = /* @__PURE__ */ new Map();
-  var setMemo = /* @__PURE__ */ new WeakMap();
-  var withheldMemo = /* @__PURE__ */ new WeakMap();
-  var ruledMemo = /* @__PURE__ */ new WeakMap();
-  var positionsMemo = /* @__PURE__ */ new WeakMap();
-  function rememberedRecords(kv, key, revKey) {
-    return async (slug) => {
-      const rev = revKey === void 0 ? null : await kv.get(revKey(slug));
-      const held2 = recordMemo.get(slug);
-      if (rev !== null && held2 !== void 0 && held2.rev === rev) return held2.view;
-      const raw = await kv.get(key(slug));
-      if (raw === null) {
-        recordMemo.delete(slug);
-        return null;
-      }
-      if (held2 !== void 0 && held2.raw === raw) {
-        held2.rev = rev;
-        return held2.view;
-      }
-      let view = null;
-      try {
-        const parsed2 = JSON.parse(raw);
-        if (Array.isArray(parsed2.ids)) {
-          view = {
-            ids: parsed2.ids.filter((id) => typeof id === "string"),
-            at: typeof parsed2.at === "string" ? parsed2.at : "",
-            ...parsed2.leaving === void 0 ? {} : { leaving: true }
-          };
-        }
-      } catch {
-        view = null;
-      }
-      recordMemo.set(slug, { raw, view, rev });
-      return view;
-    };
-  }
-  var IndexCatalogue = class {
-    /**
-     * `archiveAccount` says whether an archive.org account is saved: without one, the games only
-     * En-ROMs supplies (`PlatformMeta.accountOnly`, ADR-0091) are not answered by any lookup, as the
-     * publish leaves them out, so nothing offers a game no source could download.
-     */
-    constructor(store, published, visibility, leftOutPlatforms2, archiveAccount) {
-      /** Every listed platform's metadata, read once per instance; it changes only on ingest. */
-      this.counts = null;
-      /** The metadata of the platforms asked for by name ({@link entryOf}); null for one not listed. */
-      this.entries = /* @__PURE__ */ new Map();
-      /** One published-id set per platform per request. A browse walks a platform or two. */
-      this.publishedSets = /* @__PURE__ */ new Map();
-      /** The published records as read, before the viewer's Rules take anything out. */
-      this.records = /* @__PURE__ */ new Map();
-      /** The platforms read as having no published record: not one whose record could not be read. */
-      this.neverPublished = /* @__PURE__ */ new Set();
-      /** Each platform's times (ADR-0074), worked out once per instance. */
-      this.stamps = /* @__PURE__ */ new Map();
-      /** How many of each platform's published ids the viewer's Rules hid, for `platforms()`. */
-      this.hiddenCounts = /* @__PURE__ */ new Map();
-      /** Whether each platform's index blob is marked lost, read once per instance. */
-      this.lostFlags = /* @__PURE__ */ new Map();
-      /** The answer of {@link archiveAccount}, read once per instance. */
-      this.accountSaved = null;
-      /** Each platform's games that only an account could download, while none is saved, by id. */
-      this.withheldIds = /* @__PURE__ */ new Map();
-      this.store = store;
-      this.published = published;
-      this.visibility = visibility ?? null;
-      this.leftOut_ = leftOutPlatforms2 ?? null;
-      this.archiveAccount = archiveAccount ?? null;
-    }
-    /**
-     * The platform's games that only an archive.org account could download, while none is saved: empty
-     * with an account, or when the platform has none. Read once per platform per instance.
-     */
-    async withheld(slug) {
-      const held2 = this.withheldIds.get(slug);
-      if (held2 !== void 0) return held2;
-      let withheld = { ids: /* @__PURE__ */ new Set(), revision: "" };
-      if (this.archiveAccount !== null) {
-        const meta = await this.store.platform(slug).catch(() => null);
-        const only = meta?.accountOnly ?? [];
-        if (only.length > 0) {
-          this.accountSaved ??= await this.archiveAccount().catch(() => false);
-          if (!this.accountSaved) withheld = { ids: new Set(only), revision: `${meta.builtAt}:${meta.blob.ref}` };
-        }
-      }
-      this.withheldIds.set(slug, withheld);
-      return withheld;
-    }
-    /** The published record, read once per instance; `null` for never published or unreadable. */
-    async record(slug) {
-      if (this.published === void 0) return null;
-      if (this.records.has(slug)) return this.records.get(slug) ?? null;
-      let view = null;
-      try {
-        view = await this.published(slug);
-        if (view === null) this.neverPublished.add(slug);
-      } catch {
-        view = null;
-      }
-      this.records.set(slug, view);
-      return view;
-    }
-    /**
-     * When this platform's games last changed for a client (ADR-0074): created at its last import,
-     * updated at that or its last finished publish, whichever is later. `null` when neither is known.
-     *
-     * **A platform's time, not a game's.** What a client is shown of a game changes by an import
-     * (titles, files) or a publish (which games 1G1R keeps, the clone list, the covers' host), and both
-     * happen a platform at a time. Both times are read for a browse anyway: the import's from the
-     * platform metadata, the publish's from the record the published set comes from.
-     */
-    async stamp(slug) {
-      if (this.stamps.has(slug)) return this.stamps.get(slug) ?? null;
-      const builtAt = this.counts !== null ? this.counts.get(slug)?.builtAt ?? "" : (await this.store.platform(slug).catch(() => null))?.builtAt ?? "";
-      const publishedAt = (await this.record(slug))?.at ?? "";
-      const built = Date.parse(builtAt);
-      const published = Date.parse(publishedAt);
-      let stamp = null;
-      if (!Number.isNaN(built) || !Number.isNaN(published)) {
-        const updatedAt = Number.isNaN(published) || !Number.isNaN(built) && built >= published ? builtAt : publishedAt;
-        stamp = { createdAt: Number.isNaN(built) ? updatedAt : builtAt, updatedAt };
-      }
-      this.stamps.set(slug, stamp);
-      return stamp;
-    }
-    /**
-     * Whether this platform's games changed after `after` (epoch ms). A platform with no time counts
-     * as changed: answering it again costs a client a page, and leaving it out could lose its games.
-     */
-    async changedAfter(slug, after) {
-      const stamp = await this.stamp(slug);
-      return stamp === null || Date.parse(stamp.updatedAt) > after;
-    }
-    /**
-     * What publish surfaced for this platform, or `null` for "unknown, show everything".
-     *
-     * Cached per instance because one browse reads the same platform several times (count,
-     * then page), and because a failure to read the record must not fail the browse: an
-     * unreadable published set is a platform whose selection we cannot state, which is the
-     * same answer as never having published.
-     */
-    async publishedSet(slug) {
-      if (this.publishedSets.has(slug)) return this.publishedSets.get(slug) ?? null;
-      const record = (await this.record(slug))?.ids ?? null;
-      let ids = record;
-      const { ids: withheld, revision } = await this.withheld(slug);
-      if (withheld.size > 0 && ids === null) {
-        const all = await this.store.ids(slug);
-        if (all.length > 0) ids = all.filter((id) => !withheld.has(id)).map((id) => gameExternalId(slug, id));
-      } else if (withheld.size > 0 && ids !== null) {
-        let held2 = withheldMemo.get(ids);
-        if (held2?.revision !== revision) {
-          const external = new Set([...withheld].map((id) => gameExternalId(slug, id)));
-          held2 = { revision, ids: ids.filter((id) => !external.has(id)) };
-          withheldMemo.set(ids, held2);
-        }
-        ids = held2.ids;
-      }
-      let set = null;
-      if (ids !== null) {
-        const hidden = this.visibility === null || record === null ? /* @__PURE__ */ new Set() : await this.visibility.hiddenAmong(slug, ids);
-        if (hidden.size === 0) {
-          set = setMemo.get(ids) ?? new Set(ids);
-          setMemo.set(ids, set);
-        } else {
-          const held2 = ruledMemo.get(ids);
-          if (held2 !== void 0 && held2.hidden.size === hidden.size && [...hidden].every((id) => held2.hidden.has(id))) set = held2.set;
-          else ruledMemo.set(ids, { hidden, set: set = new Set(ids.filter((id) => !hidden.has(id))) });
-        }
-        this.hiddenCounts.set(slug, hidden.size);
-      }
-      this.publishedSets.set(slug, set);
-      return set;
-    }
-    /**
-     * The game, or `null` when the viewer's Rules hide it or it is withheld for want of an account ({@link withheld}).
-     *
-     * By id a game is looked up in the index, which keeps every record so a 1G1R variant stays
-     * resolvable (by hash only a published one answers, {@link byHashHit}). A Rule is not 1G1R: a game the owner hid must answer 404 here, as
-     * RomM does for a ROM it does not have, or a client that cached its id keeps opening it.
-     */
-    async unlessHidden(game) {
-      if ((await this.withheld(game.platformSlug)).ids.has(game.id)) return null;
-      if (this.visibility === null) return game;
-      const externalId = gameExternalId(game.platformSlug, game.id);
-      const hidden = await this.visibility.isHidden(
-        game.platformSlug,
-        externalId,
-        async () => ((await this.record(game.platformSlug))?.ids ?? []).includes(externalId)
-      );
-      return hidden ? null : game;
-    }
-    /**
-     * How many games of this platform the library holds.
-     *
-     * The published set can name an id the index no longer has, so it is clamped to the
-     * index count; over-reporting is the direction that makes a client ask for a page that
-     * does not exist.
-     */
-    kept(published, indexCount) {
-      return published === null ? indexCount : Math.min(published.size, indexCount);
-    }
-    async platformName(slug) {
-      const entry2 = await this.entryOf(slug);
-      return entry2 === null ? null : entry2.label || displayName(slug);
-    }
-    /**
-     * The platforms the owner took out: not listed, their games not paged, while their index stays for a
-     * return (`leftOutPlatforms`). Ether's library drops them at the next maintenance run.
-     */
-    async leftOut() {
-      return this.leftOut_ === null ? null : await this.leftOut_().catch(() => null);
-    }
-    /** One platform's metadata, null for one not listed: one read, where {@link platformCounts} is one a platform. */
-    async entryOf(slug) {
-      if (this.counts !== null) return this.counts.get(slug) ?? null;
-      const held2 = this.entries.get(slug);
-      if (held2 !== void 0) return held2;
-      let entry2 = null;
-      if (!(await this.leftOut())?.has(slug) && slug in (await this.store.meta()).platforms) {
-        const meta = await this.store.platform(slug);
-        if (meta !== null) entry2 = { label: meta.label, games: meta.games, builtAt: meta.builtAt ?? "" };
-      }
-      this.entries.set(slug, entry2);
-      return entry2;
-    }
-    async platformCounts() {
-      if (this.counts) return this.counts;
-      const out = /* @__PURE__ */ new Map();
-      const leftOut = await this.leftOut();
-      for (const meta of await this.store.platforms()) {
-        if (leftOut?.has(meta.slug)) continue;
-        out.set(meta.slug, { label: meta.label, games: meta.games, builtAt: meta.builtAt ?? "" });
-      }
-      this.counts = out;
-      return out;
-    }
-    /** Called after an ingest so the next request sees the new platforms. */
-    invalidate() {
-      this.counts = null;
-      this.entries.clear();
-      this.stamps.clear();
-      this.lostFlags.clear();
-    }
-    /**
-     * Whether this platform's games cannot be listed now: its index blob is known to be gone
-     * (`idx:v1:<slug>:lost`), or it was put back after a removal cut off part-way and is not written again
-     * yet. The second read as a platform that published nothing, and `roms/identifiers` told a device to
-     * delete all of it; listed whole instead, it would show what a Rule hides.
-     *
-     * **Nor one never published.** Imported and not yet written to Ether, only its index can be listed: every
-     * hack, demo and cracked copy the settings and 1G1R leave out. Seen on a clean install of 1.0.0, where the
-     * Commodore 64 listed 91,742 games until its publish ended and about 13,000 after. A record that could not
-     * be *read* is not this: that platform is listed whole, as {@link publishedSet} says.
-     *
-     * Read from the flag, one KV read, not by probing the blob: a read that finds the blob gone sets
-     * the flag itself (`IndexStore.readSpan`), and {@link page} looks again after its walk for exactly
-     * that case. `fresh` re-reads a flag this instance already holds.
-     */
-    async isLost(slug, fresh = false) {
-      if (!fresh && this.lostFlags.has(slug)) return this.lostFlags.get(slug);
-      let lost = false;
-      try {
-        lost = await this.store.lost(slug);
-      } catch {
-        lost = false;
-      }
-      lost ||= (await this.record(slug))?.leaving === true || await this.unpublished(slug);
-      this.lostFlags.set(slug, lost);
-      return lost;
-    }
-    /** A platform of the catalogue Ether holds nothing of yet: it was imported and never published ({@link isLost}). */
-    async unpublished(slug) {
-      await this.record(slug);
-      return this.neverPublished.has(slug) && await this.entryOf(slug) !== null;
-    }
-    /** {@link Catalogue.unavailable}: every platform {@link isLost} answers true for, sorted. */
-    async unavailable() {
-      const out = [];
-      for (const slug of await this.slugs()) if (await this.isLost(slug)) out.push(slug);
-      return out;
-    }
-    async platforms() {
-      const counts = await this.platformCounts();
-      const out = [];
-      for (const [slug, entry2] of counts.entries()) {
-        if (await this.isLost(slug)) continue;
-        const records = this.kept(await this.publishedSet(slug), entry2.games);
-        if (records === 0 && (this.hiddenCounts.get(slug) ?? 0) > 0) continue;
-        out.push({ slug, name: await this.platformName(slug), records });
-      }
-      return out.sort((a, b) => a.slug.localeCompare(b.slug));
-    }
-    /**
-     * A page, with every platform whose index is lost left out of **both** `items` and `total`.
-     *
-     * Without a search this slices across platforms in order, reading only the shards the window
-     * needs. With one it walks the matches in batches and stops once the window is filled.
-     *
-     * **Why out, and not 503** (ADR-0028). Before this a lost platform still counted in `total` and
-     * contributed no items, so a page answered `total: 4000, items: []`, which no client reads
-     * correctly. A 503 for the whole listing would stop every client's sync while one of 73 platforms
-     * is rebuilt. Left out, the answer is consistent: Grout pages until a short page and stops;
-     * Argosy treats a short page as the end and deletes nothing on it, reconciling deletions only
-     * from `/api/roms/identifiers` — which answers 503 while any platform is lost (ADR-0073), so no
-     * client is told to delete a lost platform's games.
-     *
-     * A blob found gone *during* the walk (evicted since anything last read it) is marked lost by the
-     * read itself, so the walk is checked afterwards and run once more without it.
-     *
-     * **A page asked of a lost platform by name throws {@link CatalogueUnavailable}** (ADR-0073), which
-     * the router answers 503: the platform is no longer listed, and an empty page would read as "this
-     * platform has no games", which Argosy turns into deleting its rows. A failed fetch it reads as a
-     * failed sync of that platform and deletes nothing.
-     */
-    async page(options) {
-      const requested = options.platformSlugs !== void 0 ? [...new Set(options.platformSlugs)].sort((a, b) => a.localeCompare(b)) : options.platformSlug !== void 0 ? [options.platformSlug] : await this.slugs();
-      const named2 = options.platformSlugs !== void 0 || options.platformSlug !== void 0;
-      if (named2) {
-        const lost = [];
-        for (const slug of requested) if (await this.isLost(slug)) lost.push(slug);
-        if (lost.length > 0) throw new CatalogueUnavailable(lost);
-      }
-      const after = options.updatedAfter;
-      const wanted = [];
-      for (const slug of requested) if (after === void 0 || await this.changedAfter(slug, after)) wanted.push(slug);
-      const answer = await this.checkedPage(wanted, named2, options);
-      if (options.search === void 0 || answer.total > 0) return answer;
-      const words = searchWords(options.search);
-      if (words.length === 0 || words.length === 1 && words[0] === options.search.toLowerCase()) return answer;
-      return await this.checkedPage(wanted, named2, { ...options, words });
-    }
-    /** {@link pageOf} over the platforms still in Ether, read again if one was lost meanwhile. */
-    async checkedPage(wanted, named2, options) {
-      let answer = { items: [], total: 0 };
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        const slugs = [];
-        const lost = [];
-        for (const slug of wanted) (await this.isLost(slug) ? lost : slugs).push(slug);
-        if (named2 && lost.length > 0) throw new CatalogueUnavailable(lost);
-        const read2 = /* @__PURE__ */ new Set();
-        answer = await this.pageOf(slugs, options, read2);
-        let changed = false;
-        for (const slug of read2) if (await this.isLost(slug, true)) changed = true;
-        if (!changed) break;
-      }
-      return answer;
-    }
-    async pageOf(slugs, options, read2) {
-      const needle = options.search?.toLowerCase();
-      const items = [];
-      let total = 0;
-      let skip = options.offset;
-      for (const slug of slugs) {
-        const indexCount = (await this.entryOf(slug))?.games ?? 0;
-        const matched = needle === void 0 ? null : await this.store.matches(slug, needle, options.words);
-        if (matched !== null && matched.length === 0) {
-          read2.add(slug);
-          continue;
-        }
-        const published = await this.publishedSet(slug);
-        if (needle === void 0) {
-          const kept3 = this.kept(published, indexCount);
-          total += kept3;
-          if (skip >= kept3) {
-            skip -= kept3;
-            continue;
-          }
-          if (items.length >= options.limit) continue;
-          read2.add(slug);
-          const stamp2 = await this.stamp(slug);
-          if (published === null) {
-            const take = options.limit - items.length;
-            const stored = await this.store.games(slug, skip, take);
-            for (const game of stored) items.push(toGame(slug, game, stamp2));
-            skip = 0;
-            continue;
-          }
-          await this.collect(slug, published, skip, options.limit, items, stamp2);
-          skip = 0;
-          continue;
-        }
-        read2.add(slug);
-        if (matched !== null) {
-          const kept3 = published === null ? matched : matched.filter((id) => published.has(gameExternalId(slug, id)));
-          total += kept3.length;
-          if (skip < kept3.length && items.length < options.limit) {
-            const window = kept3.slice(skip, skip + (options.limit - items.length));
-            const stamp2 = await this.stamp(slug);
-            for (const game of await this.store.gamesByIds(slug, window)) {
-              if (game !== null) items.push(toGame(slug, game, stamp2));
-            }
-          }
-          skip = Math.max(0, skip - kept3.length);
-          continue;
-        }
-        let seen = 0;
-        let offset = 0;
-        const stamp = await this.stamp(slug);
-        while (offset < indexCount) {
-          const batch = await this.store.games(slug, offset, 500);
-          if (batch.length === 0) break;
-          for (const game of batch) {
-            if (published !== null && !published.has(gameExternalId(slug, game.id))) continue;
-            const title = game.title.toLowerCase();
-            if (options.words === void 0 ? !title.includes(needle) : !options.words.every((word) => title.includes(word))) continue;
-            seen += 1;
-            if (seen > skip && items.length < options.limit) items.push(toGame(slug, game, stamp));
-          }
-          offset += batch.length;
-        }
-        total += seen;
-        skip = Math.max(0, skip - seen);
-      }
-      return { items, total };
-    }
-    /**
-     * Fill `items` with the kept games of one platform, starting at position `skip`.
-     *
-     * Reads from the start because a published set is a membership test, not a position:
-     * there is no way to ask the index for "the 40th game that is also in this set". Only
-     * reached for a platform this page actually lands in, and it stops as soon as the page is
-     * full, so a deep offset costs one pass over that platform and never over the others.
-     */
-    async collect(slug, published, skip, limit, items, stamp) {
-      const positions = await this.publishedPositions(slug, published);
-      const window = positions.slice(skip, skip + (limit - items.length));
-      for (const game of await this.store.gamesAtPositions(slug, Array.from(window))) {
-        if (game !== null) items.push(toGame(slug, game, stamp));
-      }
-    }
-    /**
-     * Where a platform's published games sit in its index, in index order: worked out once from the
-     * ids (numbers, no game decoded) and kept for as long as the same published set and index are.
-     */
-    async publishedPositions(slug, published) {
-      const meta = await this.store.platform(slug);
-      const ref2 = meta?.blob?.ref ?? "";
-      const held2 = positionsMemo.get(published);
-      if (held2 !== void 0 && held2.slug === slug && held2.ref === ref2) return held2.positions;
-      const ids = await this.store.ids(slug);
-      const out = new Int32Array(ids.length);
-      let kept3 = 0;
-      for (let at = 0; at < ids.length; at += 1) if (published.has(gameExternalId(slug, ids[at]))) out[kept3++] = at;
-      const positions = out.slice(0, kept3);
-      positionsMemo.set(published, { slug, ref: ref2, positions });
-      return positions;
-    }
-    /** {@link publishedSet} for a list made elsewhere, such as a series: the ids it may name, or null for any. */
-    async listedIds(slug) {
-      if (await this.isLost(slug)) return /* @__PURE__ */ new Set();
-      return await this.publishedSet(slug);
-    }
-    /**
-     * Every external id a client should hold for this platform.
-     *
-     * The published set when there is one. A platform never published throws, as a lost one does
-     * ({@link isLost}): omitting it from `/api/roms/identifiers` is how a client is told to **delete all of
-     * it**, and a device may hold its games (`snes`, live, had 3,677 items and no record after a deadline
-     * killed its publish). A record that could not be read answers the whole index, as `page` does.
-     */
-    async externalIds(slug) {
-      if ((await this.record(slug))?.leaving === true || await this.unpublished(slug)) throw new CatalogueUnavailable([slug]);
-      const published = await this.publishedSet(slug);
-      if (published !== null) return [...published];
-      const ids = await this.store.ids(slug);
-      if (ids.length === 0 && (((await this.entryOf(slug))?.games ?? 0) > 0 || await this.isLost(slug))) {
-        throw new CatalogueUnavailable([slug]);
-      }
-      return ids.map((id) => gameExternalId(slug, id));
-    }
-    /**
-     * The game with this id, `null` when no platform holds it or a Rule hides it.
-     *
-     * Throws {@link CatalogueUnavailable} when the id is known (`idx:v1:taken` places it) but its
-     * platform's index blob is gone: a 404 would read as "this ROM no longer exists".
-     */
-    async item(id) {
-      const location = await this.store.locate(id);
-      if (!location) return null;
-      const stored = await this.store.game(location.slug, location.gameId);
-      if (stored === null && await this.isLost(location.slug, true)) throw new CatalogueUnavailable([location.slug]);
-      return stored ? this.unlessHidden(toGame(location.slug, stored, await this.stamp(location.slug))) : null;
-    }
-    async bySha1(sha1) {
-      return await this.byHashHit(await this.store.bySha1(sha1));
-    }
-    async byCrc32(crc323, size) {
-      return await this.byHashHit(await this.store.byCrc32(crc323, size));
-    }
-    /**
-     * The game a checksum names, or `null` when a Rule hides it or publish left it out.
-     *
-     * **Unlike a lookup by id, a lookup by hash answers only a published game.** A hash names one dump,
-     * and a client asking it holds that file and will download what it is told: a 1G1R variant publish
-     * left out has no Ether item, so its content route has nothing to stream. Nor has any game of a
-     * platform never published.
-     */
-    async byHashHit(hit) {
-      if (!hit) return null;
-      const stored = await this.store.game(hit.slug, hit.gameId);
-      if (!stored) return null;
-      const game = toGame(hit.slug, stored, await this.stamp(hit.slug));
-      return await this.isPublished(game) ? this.unlessHidden(game) : null;
-    }
-    /**
-     * Whether publish made this game an Ether item, so its download has something behind it: `false`
-     * for a 1G1R variant its platform's published record leaves out and for a platform never published,
-     * `true` when the record could not be read.
-     */
-    async isPublished(game) {
-      const published = (await this.record(game.platformSlug))?.ids;
-      if (published === void 0) return !this.neverPublished.has(game.platformSlug);
-      return published.includes(gameExternalId(game.platformSlug, game.id));
-    }
-    /** {@link Catalogue.slugOf}: only the metadata of the platform with that id is read. */
-    async slugOf(id) {
-      const slug = Object.keys((await this.store.meta()).platforms).find((held2) => platformId(held2) === id);
-      return slug !== void 0 && await this.entryOf(slug) !== null ? slug : null;
-    }
-    /** Every platform the index holds, whatever the viewer may see, in the order a listing walks them. */
-    async slugs() {
-      return [...(await this.platformCounts()).keys()].sort((a, b) => a.localeCompare(b));
-    }
-  };
-
-  // src/intake/clone-list.ts
-  var CLONELIST_RETRY_MS = 60 * 60 * 1e3;
-  var FILE_TIMEOUT_MS = 1e4;
-  async function blobExists(host, ref2) {
-    try {
-      return (await host.cache.read(ref2, { offset: 0, length: 1 })).byteLength !== 0;
-    } catch {
-      return false;
-    }
-  }
-  async function refreshCloneList(host, slug, now) {
-    if (CLONE_LISTS[slug] === void 0) return "none";
-    const commit = await cloneListRef(host.kv);
-    const version = cloneListVersion(slug, commit);
-    const ref2 = await host.kv.get(cloneListKey(slug));
-    if (ref2 !== null && ref2 !== "") {
-      if (!await blobExists(host, ref2)) await host.kv.delete(cloneListKey(slug));
-      else if (await host.kv.get(cloneListFetchedKey(slug)) === version) return "fresh";
-    }
-    if (now() < Number(await host.kv.get(cloneListDueKey(slug)) ?? "0")) return "waiting";
-    try {
-      const urls = cloneListFiles(slug).map((file) => cloneListUrl(file, commit));
-      const answers = await host.http.fetchMany(urls.map((url) => ({ url, headers: { accept: "application/json" }, timeoutMs: FILE_TIMEOUT_MS })));
-      const list = readCloneLists(slug, (file) => {
-        const url = cloneListUrl(file, commit);
-        const answer = answers[urls.indexOf(url)];
-        if ("error" in answer) throw new Error(`${url}: ${answer.error.message}`);
-        if (answer.status === 404) return null;
-        if (answer.status !== 200) throw new Error(`${url} answered ${answer.status}`);
-        return JSON.parse(answer.body);
-      });
-      await saveCloneList(host.kv, new BlobStore(host, LIBRARY_KEY), slug, list);
-      await host.kv.put(cloneListFetchedKey(slug), version);
-      for (const key of await host.kv.list(FORMER_CLONE_LISTS)) await host.kv.delete(key);
-      return "fetched";
-    } catch (caught) {
-      console.log(`[clone-list] ${slug}: not fetched: ${caught instanceof Error ? caught.message : String(caught)}`);
-      await host.kv.put(cloneListDueKey(slug), String(now() + CLONELIST_RETRY_MS));
-      return "failed";
-    }
-  }
-
-  // src/intake/published-hashes.ts
-  function publishedHashesKey(slug) {
-    return `pubhash:v1:${slug}`;
-  }
-  function publishOpenKey(slug) {
-    return `pubopen:v1:${slug}`;
-  }
-  var PublishedHashes = class {
-    constructor(host) {
-      /** Ids changed since the hashes were last stored. */
-      this.unsaved = /* @__PURE__ */ new Set();
-      this.host = host;
-    }
-    blobs() {
-      return new BlobStore(this.host, LIBRARY_KEY);
-    }
-    /** Whether a pointer is recorded, without reading the blob behind it. */
-    async has(slug) {
-      const ref2 = await this.host.kv.get(publishedHashesKey(slug));
-      return ref2 !== null && ref2 !== "";
-    }
-    /** Whether a publish began changing this platform's items and none has finished since. */
-    async open(slug) {
-      return await this.host.kv.get(publishOpenKey(slug)) !== null;
-    }
-    /** Note items about to be changed, before the call that changes them. */
-    async changing(slug, ids) {
-      for (const id of ids) this.unsaved.add(id);
-      await this.host.kv.put(publishOpenKey(slug), JSON.stringify([...this.unsaved]));
-    }
-    /** The platform's record of published ids is written: what Ether holds is known. */
-    async finish(slug) {
-      await this.host.kv.delete(publishOpenKey(slug));
-    }
-    /**
-     * The hashes, or `null` when there is no usable record (which means "publish everything"). An item a
-     * destroyed call may have changed has the hash "", which no item has: held by Ether, and written again.
-     */
-    async read(slug) {
-      const saved = await this.readSaved(slug);
-      let unsaved = [];
-      try {
-        unsaved = JSON.parse(await this.host.kv.get(publishOpenKey(slug)) ?? "[]");
-      } catch {
-      }
-      if (!Array.isArray(unsaved) || unsaved.length === 0) return saved;
-      const out = saved ?? /* @__PURE__ */ new Map();
-      for (const id of unsaved) if (typeof id === "string") out.set(id, "");
-      for (const id of unsaved) if (typeof id === "string") this.unsaved.add(id);
-      return out;
-    }
-    async readSaved(slug) {
-      const blobs = this.blobs();
-      const ref2 = await this.host.kv.get(publishedHashesKey(slug));
-      if (ref2 === null || ref2 === "") return null;
-      try {
-        const parsed2 = JSON.parse(utf8Decode(await blobs.read(ref2)));
-        if (parsed2.v !== 3 || parsed2.slug !== slug || parsed2.hashes === null || typeof parsed2.hashes !== "object") {
-          return null;
-        }
-        const out = /* @__PURE__ */ new Map();
-        for (const [id, hash] of Object.entries(parsed2.hashes)) {
-          if (typeof hash === "string") out.set(id, hash);
-        }
-        return out;
-      } catch {
-        return null;
-      }
-    }
-    /**
-     * Store the hashes and point KV at them. Does nothing on a host with no blob cache, which then
-     * publishes in full every time, as it did before this record existed. `ahead`: noted ids still to be
-     * changed, which stay noted.
-     */
-    async write(slug, hashes, ahead = []) {
-      const blobs = this.blobs();
-      const document = { v: 3, slug, hashes: Object.fromEntries(hashes) };
-      const ref2 = await blobs.putText(`published-hashes-${slug}.json`, JSON.stringify(document));
-      await this.host.kv.put(publishedHashesKey(slug), ref2);
-      if (this.unsaved.size === 0) return;
-      this.unsaved.clear();
-      await this.changing(slug, ahead);
-    }
-    /** Forget the record, for a platform whose items were all deleted. */
-    async clear(slug) {
-      await this.host.kv.delete(publishedHashesKey(slug));
-      await this.finish(slug);
-    }
-  };
 
   // src/sources/minerva-page.ts
   var RATE_LIMIT_RETRIES = 2;
@@ -14717,23 +13456,23 @@ ${zip}`;
   };
   async function readTorrentFiles(read2, size, ceiling) {
     const step = Math.max(1, Math.min(TORRENT_READ_CHUNK, ceiling));
-    let held2 = new Uint8Array(0);
+    let held3 = new Uint8Array(0);
     const progress = { at: 0, files: null };
     while (true) {
-      if (held2.length < size) {
-        const length = Math.min(step, size - held2.length);
-        const chunk = await read2({ offset: held2.length, length });
-        if (chunk.length === 0) throw new Error(`the torrent ended at ${held2.length} of its ${size} bytes`);
-        const grown = new Uint8Array(held2.length + chunk.length);
-        grown.set(held2, 0);
-        grown.set(chunk, held2.length);
-        held2 = grown;
+      if (held3.length < size) {
+        const length = Math.min(step, size - held3.length);
+        const chunk = await read2({ offset: held3.length, length });
+        if (chunk.length === 0) throw new Error(`the torrent ended at ${held3.length} of its ${size} bytes`);
+        const grown = new Uint8Array(held3.length + chunk.length);
+        grown.set(held3, 0);
+        grown.set(chunk, held3.length);
+        held3 = grown;
       }
       try {
-        return parseFiles(held2, progress);
+        return parseFiles(held3, progress);
       } catch (caught) {
         if (!(caught instanceof Truncated)) throw caught;
-        if (held2.length >= size) throw new Error("the torrent ends inside its file list");
+        if (held3.length >= size) throw new Error("the torrent ends inside its file list");
       }
     }
   }
@@ -15408,7 +14147,7 @@ ${zip}`;
   function torrentAssetUrl(origin, torrent) {
     return `${origin}/assets/${torrent.split("/").map(encodeURIComponent).join("/")}`;
   }
-  function originOf2(baseUrl) {
+  function originOf(baseUrl) {
     return /^[a-z][a-z0-9+.-]*:\/\/[^/?#]+/i.exec(baseUrl)?.[0] ?? baseUrl.replace(/\/+$/, "");
   }
   var ARCHIVE_MIRROR = "Internet Archive/";
@@ -15453,8 +14192,8 @@ ${zip}`;
     return why === null || / does not play$/.test(why) ? null : why.replace(`"${same}${tags}.${extension}"`, `"${name}"`);
   }
   function titleAndTags(text4) {
-    const cut = text4.indexOf(" (");
-    return cut < 0 ? [text4.trim(), ""] : [text4.slice(0, cut).trim(), text4.slice(cut)];
+    const cut2 = text4.indexOf(" (");
+    return cut2 < 0 ? [text4.trim(), ""] : [text4.slice(0, cut2).trim(), text4.slice(cut2)];
   }
   function articleFirst(title) {
     return title.replace(/^(.+?), (The|A|An)(?= - | \(|$)/, "$2 $1");
@@ -15486,7 +14225,7 @@ ${zip}`;
     if (copy.id === void 0 || copy.sha1 !== void 0) return copy;
     let digests;
     try {
-      digests = await readFileDigests(host, originOf2(DEFAULT_BASE), copy.id, timeoutMs);
+      digests = await readFileDigests(host, originOf(DEFAULT_BASE), copy.id, timeoutMs);
     } catch {
       return copy;
     }
@@ -15495,8 +14234,8 @@ ${zip}`;
   }
   var wholeLookups = /* @__PURE__ */ new WeakMap();
   function lookupsOf(index) {
-    let held2 = wholeLookups.get(index);
-    if (held2 !== void 0) return held2;
+    let held3 = wholeLookups.get(index);
+    if (held3 !== void 0) return held3;
     const byKey = /* @__PURE__ */ new Map();
     const byName = /* @__PURE__ */ new Map();
     for (const file of index.files) {
@@ -15509,9 +14248,9 @@ ${zip}`;
       else list.push(file);
       if (!byName.has(file.name)) byName.set(file.name, file);
     }
-    held2 = { byKey, byName };
-    wholeLookups.set(index, held2);
-    return held2;
+    held3 = { byKey, byName };
+    wholeLookups.set(index, held3);
+    return held3;
   }
   function copyOf(index, file) {
     const set = index.sets.find((candidate) => candidate.path === file.set);
@@ -15677,8 +14416,8 @@ ${zip}`;
      * cached must be able to finish rather than stopping after the same few sets each time.
      */
     async listing(path, fetch = true) {
-      const held2 = this.listings.get(path);
-      if (held2 !== void 0) return { parsed: held2, fetched: false };
+      const held3 = this.listings.get(path);
+      if (held3 !== void 0) return { parsed: held3, fetched: false };
       const stored = await this.storedListing(path);
       if (stored !== null && stored.magnet !== null) {
         this.listings.set(path, stored);
@@ -15707,7 +14446,7 @@ ${zip}`;
         );
       }
       if (parsed2.magnet === null && parsed2.romId !== null) {
-        const named2 = await readFilePage(this.host, originOf2(this.descriptor.baseUrl), parsed2.romId);
+        const named2 = await readFilePage(this.host, originOf(this.descriptor.baseUrl), parsed2.romId);
         const infoHash = infoHashOf(named2.magnet);
         if (infoHash !== "") parsed2 = { ...parsed2, magnet: named2.magnet, infoHashes: [infoHash] };
       }
@@ -15797,11 +14536,11 @@ ${zip}`;
     }
     /** The window's prefetched answer for this request, or a fetch of its own; a failure throws as `fetch` would. */
     async fetchOrPrefetched(request) {
-      const held2 = this.prefetched.get(request.url);
-      if (held2 === void 0) return await this.host.http.fetch(request);
+      const held3 = this.prefetched.get(request.url);
+      if (held3 === void 0) return await this.host.http.fetch(request);
       this.prefetched.delete(request.url);
-      if ("error" in held2) return await this.host.http.fetch(request);
-      return held2;
+      if ("error" in held3) return await this.host.http.fetch(request);
+      return held3;
     }
     /**
      * Fetch, all at once, the DATs the next `FETCH_WINDOW` sets from `start` need, for no more than
@@ -15976,9 +14715,9 @@ ${zip}`;
           );
           break;
         }
-        let listed;
+        let listed2;
         try {
-          listed = await this.listing(path, options.fetch !== false);
+          listed2 = await this.listing(path, options.fetch !== false);
         } catch (caught) {
           if (caught instanceof ListingNotFetched) {
             missing.push(path);
@@ -15992,9 +14731,9 @@ ${zip}`;
           continue;
         }
         attempted.push(path);
-        if (listed.fetched) fetches += 1;
-        if (listed.stale !== void 0) reasons.push(`${KEY2}: ${path}: its list could not be read again, so the last one is used: ${listed.stale}`);
-        if (listed.parsed.magnet === null) {
+        if (listed2.fetched) fetches += 1;
+        if (listed2.stale !== void 0) reasons.push(`${KEY2}: ${path}: its list could not be read again, so the last one is used: ${listed2.stale}`);
+        if (listed2.parsed.magnet === null) {
           const reason = "the listing links no magnet, so its files cannot be streamed";
           unreadable.push({ set: path, reason });
           reasons.push(`${KEY2}: ${path}: ${reason}`);
@@ -16019,7 +14758,7 @@ ${zip}`;
           const reserve = options.mustAdvance === true && fetches === 0 ? 0 : TORRENT_FETCH_MS;
           const mayFetch = options.fetch !== false && (options.deadlineAt === void 0 || Date.now() + reserve < options.deadlineAt);
           try {
-            const read2 = await this.setTorrent(path, listed.parsed, mayFetch);
+            const read2 = await this.setTorrent(path, listed2.parsed, mayFetch);
             exact = read2.sizes;
             if (read2.fetched) fetches += 1;
           } catch (caught) {
@@ -16033,11 +14772,11 @@ ${zip}`;
         }
         sets.push({
           path,
-          magnet: listed.parsed.magnet,
-          infoHashes: listed.parsed.infoHashes,
-          files: listed.parsed.files.length
+          magnet: listed2.parsed.magnet,
+          infoHashes: listed2.parsed.infoHashes,
+          files: listed2.parsed.files.length
         });
-        for (const entry2 of listed.parsed.files) {
+        for (const entry2 of listed2.parsed.files) {
           const key = nameKey(entry2.name);
           if (key === "") continue;
           const roms2 = romsFor(path, games?.[gameOf(entry2.name)], datSourceFor(path)?.exts ?? null);
@@ -16099,7 +14838,7 @@ ${zip}`;
       }
       if (!fetch) throw new ListingNotFetched(path);
       if (parsed2.romId === null) throw new Error("the listing links no file page, which is where the set's torrent is named");
-      const origin = originOf2(this.descriptor.baseUrl);
+      const origin = originOf(this.descriptor.baseUrl);
       const pageUrl2 = `${origin}/rom?id=${parsed2.romId}`;
       const named2 = await readFilePage(this.host, origin, parsed2.romId);
       if (infoHashOf(named2.magnet) !== infoHash.toUpperCase()) {
@@ -16318,7 +15057,7 @@ ${zip}`;
       for (const file of candidates) {
         const left = deadlineAt === void 0 ? PAGE_READ_MS : deadlineAt - Date.now() - 500;
         if (left < 1e3) break;
-        const digests = await readFileDigests(this.host, originOf2(this.descriptor.baseUrl), file.id, Math.min(PAGE_READ_MS, left)).catch(() => null);
+        const digests = await readFileDigests(this.host, originOf(this.descriptor.baseUrl), file.id, Math.min(PAGE_READ_MS, left)).catch(() => null);
         if (digests !== null && digests.name === file.name && accepted.includes(digests.sha1)) verified.push(file);
       }
       return verified;
@@ -16469,9 +15208,3867 @@ ${zip}`;
     };
   }
 
+  // src/sources/health-log.ts
+  var HEALTH_FAILURES_KEY = "health:v1:failures";
+  var MAX_GROUPS = 60;
+  var MAX_AGE_MS = 14 * 24 * 60 * 60 * 1e3;
+  var MAX_LOG_BYTES = 16 * 1024;
+  var MAX_SAMPLE = 80;
+  function parse(raw) {
+    if (raw === null || raw === "") return [];
+    try {
+      const parsed2 = JSON.parse(raw);
+      if (!Array.isArray(parsed2?.e)) return [];
+      return parsed2.e.filter(
+        (entry2) => Array.isArray(entry2) && entry2.length === 8 && typeof entry2[0] === "string" && typeof entry2[1] === "string" && typeof entry2[2] === "string" && [3, 4, 5, 6].every((at) => typeof entry2[at] === "number") && typeof entry2[7] === "string"
+      );
+    } catch {
+      return [];
+    }
+  }
+  async function readFailures(kv, now = Date.now()) {
+    const stored = parse(await kv.get(HEALTH_FAILURES_KEY));
+    return stored.filter((entry2) => now - entry2[5] < MAX_AGE_MS).sort((a, b) => b[5] - a[5]).map(([platform2, source, reason, count6, first, last, until, sample]) => ({
+      platform: platform2,
+      source,
+      reason,
+      count: count6,
+      first,
+      last,
+      until: until > 0 ? until : null,
+      sample
+    }));
+  }
+  function boundedLog(entries, now) {
+    const kept3 = entries.filter((entry2) => now - entry2[5] < MAX_AGE_MS).sort((a, b) => b[5] - a[5]).slice(0, MAX_GROUPS);
+    let text4 = JSON.stringify({ e: kept3 });
+    while (kept3.length > 0 && text4.length > MAX_LOG_BYTES) {
+      kept3.pop();
+      text4 = JSON.stringify({ e: kept3 });
+    }
+    return text4;
+  }
+  function clip(text4, max) {
+    const flat = text4.replace(/\s+/g, " ").trim();
+    return flat.length <= max ? flat : `${flat.slice(0, max - 1)}\u2026`;
+  }
+  async function noteFailures(kv, notes, now = Date.now()) {
+    if (notes.length === 0) return;
+    try {
+      const entries = parse(await kv.get(HEALTH_FAILURES_KEY));
+      for (const note2 of notes) {
+        const platform2 = clip(note2.platform, 40);
+        const source = clip(note2.source, 40);
+        const reason = clip(note2.reason, 60);
+        const sample = note2.sample === void 0 ? "" : clip(note2.sample, MAX_SAMPLE);
+        const until = note2.until !== void 0 && Number.isFinite(note2.until) ? note2.until : 0;
+        const count6 = Math.max(1, Math.floor(note2.count ?? 1));
+        const held3 = entries.find((entry2) => entry2[0] === platform2 && entry2[1] === source && entry2[2] === reason);
+        if (held3 === void 0) {
+          entries.push([platform2, source, reason, count6, now, now, until, sample]);
+        } else {
+          held3[3] += count6;
+          held3[5] = now;
+          if (note2.until !== void 0) held3[6] = until;
+          if (sample !== "") held3[7] = sample;
+        }
+      }
+      await kv.put(HEALTH_FAILURES_KEY, boundedLog(entries, now));
+    } catch {
+    }
+  }
+  async function noteFailure(kv, note2, now = Date.now()) {
+    await noteFailures(kv, [note2], now);
+  }
+  async function clearFailure(kv, platform2, source, now = Date.now()) {
+    try {
+      const entries = parse(await kv.get(HEALTH_FAILURES_KEY));
+      const kept3 = entries.filter((entry2) => entry2[0] !== platform2 || entry2[1] !== source);
+      if (kept3.length < entries.length) await kv.put(HEALTH_FAILURES_KEY, boundedLog(kept3, now));
+    } catch {
+    }
+  }
+  function sourceOfHost(host) {
+    const name = host.toLowerCase();
+    if (name === "archive.org" || name.endsWith(".archive.org") || name.endsWith(".us.archive.org")) return "archive.org";
+    if (name.includes("minerva")) return "Minerva";
+    if (name.endsWith("playstation.net") || name.includes("nopaystation")) return "NoPayStation";
+    if (name.endsWith("github.com") || name.endsWith("githubusercontent.com")) return "GitHub";
+    return name;
+  }
+  function httpFailuresIn(text4) {
+    const out = /* @__PURE__ */ new Map();
+    const add = (source, status) => {
+      if (status >= 400 && status <= 599) out.set(`${source}|HTTP ${status}`, { source, reason: `HTTP ${status}` });
+    };
+    for (const note2 of text4.split(" \xB7 ")) {
+      for (const match of note2.matchAll(/https?:\/\/([a-z0-9.-]+)[^\s]* answered (\d{3})\b/gi)) add(sourceOfHost(match[1]), Number(match[2]));
+      for (const match of note2.matchAll(/fetchToCache HTTP (\d{3})\b/g)) add(/minerva/i.test(note2) ? "Minerva" : "archive.org", Number(match[1]));
+    }
+    return [...out.values()];
+  }
+
+  // src/sources/debrid-offers.ts
+  var DEBRID_OFFERS_KEY = "debrid-offers:v1";
+  var OFFER_RETRY_MS = 10 * 60 * 1e3;
+  var OFFER_FAILED_MS = 6 * 60 * 60 * 1e3;
+  var OFFERS_KEPT = 40;
+  var RUNTIME_OPENED_KEY = "runtime:v1:opened";
+  async function noteRuntimeOpened(host, now = Date.now()) {
+    await host.kv.put(RUNTIME_OPENED_KEY, String(now));
+  }
+  async function runtimeOpenedAt(host) {
+    try {
+      const at = Number(await host.kv.get(RUNTIME_OPENED_KEY) ?? NaN);
+      return Number.isFinite(at) ? at : 0;
+    } catch {
+      return 0;
+    }
+  }
+  async function readOffers(host) {
+    try {
+      const parsed2 = JSON.parse(await host.kv.get(DEBRID_OFFERS_KEY) ?? "{}");
+      const out = {};
+      for (const [key, value] of Object.entries(parsed2 ?? {})) {
+        const offer = value;
+        if (typeof offer?.at === "number") out[key] = { at: offer.at, ...typeof offer.failed === "number" ? { failed: offer.failed } : {} };
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  }
+  async function writeOffers(host, offers) {
+    const latest = (offer) => Math.max(offer.at, offer.failed ?? 0);
+    const kept3 = Object.entries(offers).sort((a, b) => latest(b[1]) - latest(a[1])).slice(0, OFFERS_KEPT);
+    await host.kv.put(DEBRID_OFFERS_KEY, JSON.stringify(Object.fromEntries(kept3)));
+  }
+  async function debridPassedBy(host, key, now = Date.now(), about = { platform: "", sample: "" }) {
+    const offers = await readOffers(host);
+    const offer = offers[key];
+    if (offer === void 0) return null;
+    if (offer.failed !== void 0 && now - offer.failed < OFFER_FAILED_MS) {
+      return `the debrid's copy failed to open at ${new Date(offer.failed).toISOString()}, so it is passed by until ${new Date(offer.failed + OFFER_FAILED_MS).toISOString()}`;
+    }
+    if (now - offer.at < OFFER_RETRY_MS && offer.at >= await runtimeOpenedAt(host)) {
+      offers[key] = { ...offer, failed: now };
+      await writeOffers(host, offers).catch(() => void 0);
+      await noteFailure(host.kv, { platform: about.platform, source: "the debrid", reason: "offer failed to open", sample: about.sample, until: now + OFFER_FAILED_MS }, now);
+      return "asked again soon after the debrid's copy was offered, so its open failed and it is passed by";
+    }
+    return null;
+  }
+  async function noteDebridOffered(host, key, now = Date.now()) {
+    const offers = await readOffers(host);
+    offers[key] = { at: now };
+    await writeOffers(host, offers).catch(() => void 0);
+  }
+
+  // src/sources/release-files.ts
+  var RELEASE_FILES_TTL_MS = 6 * 60 * 60 * 1e3;
+  var PREFIX = "release-files:v6:";
+  function releaseFilesKey(infoHash) {
+    return `${PREFIX}${infoHash.trim().toUpperCase()}`;
+  }
+  var memo2 = /* @__PURE__ */ new Map();
+  var FEW_FILES = 50;
+  var nameOf = (path) => baseOf(path).toLowerCase();
+  function nameCode(path) {
+    return crc32(utf8Encode(nameOf(path)));
+  }
+  function parse2(raw) {
+    if (!raw) return null;
+    try {
+      const value = JSON.parse(raw);
+      if (typeof value.at !== "number" || typeof value.cached !== "boolean" || typeof value.names !== "string") return null;
+      return { at: value.at, cached: value.cached, names: value.names, ...Array.isArray(value.few) ? { few: value.few } : {}, ...value.zipped === true ? { zipped: true } : {}, ...typeof value.by === "string" ? { by: value.by } : {} };
+    } catch {
+      return null;
+    }
+  }
+  function fromAnswer(answer, infoHash, now) {
+    const candidates = answer?.candidates;
+    if (!Array.isArray(candidates)) return null;
+    const wanted = infoHash.trim().toUpperCase();
+    const candidate = candidates.find(
+      (entry2) => typeof entry2?.infoHash === "string" && entry2.infoHash.toUpperCase() === wanted
+    ) ?? (candidates.length === 1 ? candidates[0] : void 0);
+    if (candidate === void 0 || candidate.files !== void 0 && !Array.isArray(candidate.files)) return null;
+    const codes = /* @__PURE__ */ new Set();
+    for (const file of candidate.files ?? []) {
+      const path = typeof file?.path === "string" ? file.path : typeof file?.name === "string" ? file.name : "";
+      if (path !== "") codes.add(nameCode(path));
+    }
+    const paths = (candidate.files ?? []).map((file) => String(file?.path ?? file?.name ?? ""));
+    if (paths.length > 0 && paths.length <= 3) console.log(`[debrid] ${wanted.slice(0, 12)} lists only ${JSON.stringify(paths).slice(0, 300)}`);
+    const zipped2 = paths.length > 0 && paths.length <= 2 && paths.every((path) => /\.zip$/i.test(path));
+    const by = Array.isArray(candidate.cachedBy) ? candidate.cachedBy[0]?.name : void 0;
+    return { at: now, cached: candidate.cached === true, names: [...codes].sort().join(""), ...paths.length <= FEW_FILES ? { few: paths.map(nameOf) } : {}, ...zipped2 ? { zipped: zipped2 } : {}, ...typeof by === "string" && by !== "" ? { by } : {} };
+  }
+  function holds(stored, file) {
+    const code = nameCode(file);
+    let listed2 = false;
+    for (let at = 0; at + 8 <= stored.names.length; at += 8) {
+      if (stored.names.slice(at, at + 8) === code) {
+        listed2 = true;
+        break;
+      }
+    }
+    return { checked: true, cached: stored.cached, listed: listed2, zipped: !listed2 && stored.zipped === true };
+  }
+  async function releaseHolds(host, release, now = Date.now()) {
+    const stored = await releaseRecord(host, release, now);
+    return stored === null ? { checked: false, cached: false, listed: false, zipped: false } : holds(stored, release.file);
+  }
+  async function releaseListsNames(host, release, names2, now = Date.now()) {
+    const stored = await releaseRecord(host, release, now);
+    if (stored === null) return null;
+    if (stored.zipped === true) return new Set(names2);
+    if (!stored.cached) return /* @__PURE__ */ new Set();
+    if (stored.few !== void 0) {
+      const few = new Set(stored.few);
+      return new Set(few.size === 0 ? [] : names2.filter((name) => few.has(nameOf(name))));
+    }
+    const codes = new Set(stored.names.match(/.{8}/g) ?? []);
+    return new Set(names2.filter((name) => codes.has(nameCode(name))));
+  }
+  async function debridOf(host, infoHash) {
+    if (infoHash === void 0) return null;
+    const key = releaseFilesKey(infoHash);
+    const held3 = memo2.get(key);
+    if (held3 !== void 0) return held3.by ?? null;
+    try {
+      return parse2(await host.kv.get(key))?.by ?? null;
+    } catch {
+      return null;
+    }
+  }
+  async function releaseRecord(host, release, now) {
+    const key = releaseFilesKey(release.infoHash);
+    const fresh = (stored2) => stored2 != null && now - stored2.at < RELEASE_FILES_TTL_MS;
+    const held3 = memo2.get(key);
+    if (fresh(held3)) return held3;
+    let stored = null;
+    try {
+      stored = parse2(await host.kv.get(key));
+    } catch {
+      stored = null;
+    }
+    if (fresh(stored)) {
+      memo2.set(key, stored);
+      return stored;
+    }
+    const service = host.sources;
+    if (service === void 0 || typeof service.resolve !== "function") return null;
+    let answer;
+    try {
+      answer = await service.resolve({
+        kind: "release_files",
+        infoHash: release.infoHash,
+        ...release.magnet === void 0 ? {} : { magnet: release.magnet },
+        // Lets Ether look past a cache check that cannot see a zip-only torrent (`SourceQuery.FileCount`).
+        ...release.fileCount !== void 0 && release.fileCount > 0 ? { fileCount: release.fileCount } : {}
+      });
+    } catch (caught) {
+      console.log(`[debrid] release_files for ${release.infoHash.slice(0, 12)} failed: ${String(caught?.message ?? caught).slice(0, 200)}`);
+      return null;
+    }
+    const read2 = fromAnswer(answer, release.infoHash, now);
+    if (read2 === null) {
+      console.log(`[debrid] release_files for ${release.infoHash.slice(0, 12)} answered nothing usable: ${JSON.stringify(answer).slice(0, 200)}`);
+      return null;
+    }
+    memo2.set(key, read2);
+    try {
+      await host.kv.put(key, JSON.stringify(read2));
+    } catch {
+    }
+    return read2;
+  }
+
+  // src/sources/remote-streams.ts
+  var PASSED_BY_KEPT = 6;
+  var SHARDS2 = 64;
+  var SHARD_ENTRIES = 48;
+  var REMOTE_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
+  var OFFER_WINDOW_MS = 4 * 60 * 1e3;
+  var FAILED_HOLD_MS = 6 * 60 * 60 * 1e3;
+  var PREFIX2 = "remote:v3:";
+  function shardKey(index) {
+    return `${PREFIX2}${index}`;
+  }
+  function shardOfSha1(sha1) {
+    const head = Number.parseInt(sha1.slice(0, 4), 16);
+    return Number.isFinite(head) ? head % SHARDS2 : 0;
+  }
+  function normal(sha1) {
+    return sha1.trim().toLowerCase();
+  }
+  async function readShard(kv, index) {
+    try {
+      const raw = await kv.get(shardKey(index));
+      if (!raw) return {};
+      const parsed2 = JSON.parse(raw);
+      return typeof parsed2 === "object" && parsed2 !== null && !Array.isArray(parsed2) ? parsed2 : {};
+    } catch {
+      return {};
+    }
+  }
+  async function writeShard(kv, index, shard) {
+    const kept3 = Object.entries(shard).sort((a, b) => (b[1].touched ?? 0) - (a[1].touched ?? 0)).slice(0, SHARD_ENTRIES);
+    try {
+      await kv.put(shardKey(index), JSON.stringify(Object.fromEntries(kept3)));
+    } catch {
+    }
+  }
+  function validRecord(raw) {
+    const record = raw;
+    if (typeof record?.url !== "string" || typeof record.size !== "number" || typeof record.at !== "number") return null;
+    return {
+      url: record.url,
+      size: record.size,
+      identifier: typeof record.identifier === "string" ? record.identifier : "",
+      name: typeof record.name === "string" ? record.name : "",
+      how: record.how === "crc32" || record.how === "hashed" ? record.how : "sha1",
+      at: record.at,
+      ...record.streamOnly === true ? { streamOnly: true } : {},
+      ...typeof record.sha1 === "string" && /^[0-9a-f]{40}$/.test(record.sha1) ? { sha1: record.sha1 } : {}
+    };
+  }
+  async function failedStreamUrl(kv, sha1, now = Date.now()) {
+    if (!sha1) return null;
+    const entry2 = (await readShard(kv, shardOfSha1(normal(sha1))))[normal(sha1)];
+    if (entry2?.failedAt === void 0 || now - entry2.failedAt >= FAILED_HOLD_MS) return null;
+    return entry2.failedUrl ?? null;
+  }
+  var ABSENT_HOLD_MS = 7 * 24 * 60 * 60 * 1e3;
+  function kept2(entry2) {
+    return entry2?.passed === void 0 ? {} : { passed: entry2.passed };
+  }
+  async function readEntry(kv, sha1) {
+    return sha1 === "" ? void 0 : (await readShard(kv, shardOfSha1(normal(sha1))))[normal(sha1)];
+  }
+  async function passBy(kv, sha1, url, now, say) {
+    const key = normal(sha1);
+    const index = shardOfSha1(key);
+    const shard = await readShard(kv, index);
+    const before = shard[key]?.passed ?? [];
+    const copy = { url, ...say(before.find((held3) => held3.url === url)) };
+    shard[key] = { ...shard[key], passed: [copy, ...before.filter((held3) => held3.url !== url)].slice(0, PASSED_BY_KEPT), touched: now };
+    await writeShard(kv, index, shard);
+    return copy;
+  }
+  async function noteAbsent(kv, sha1, url, now = Date.now(), why = "it was read and is not this game") {
+    if (sha1) await passBy(kv, sha1, url, now, () => ({ until: now + ABSENT_HOLD_MS, why }));
+  }
+  async function knownAbsent(kv, sha1, url, now = Date.now()) {
+    const copy = (await readEntry(kv, sha1))?.passed?.find((held3) => held3.url === url);
+    return copy !== void 0 && copy.tries === void 0 && now < copy.until;
+  }
+  async function noteUnfetched(kv, sha1, url, caught, now = Date.now()) {
+    if (!sha1) return false;
+    const words = (caught instanceof Error ? caught.message : String(caught)).replace(/^plugins: /, "").slice(0, 160);
+    if (isGone(caught)) {
+      await noteAbsent(kv, sha1, url, now, `it is no longer at its address (${words})`);
+      return true;
+    }
+    if (isOverLimit(caught)) {
+      await noteAbsent(kv, sha1, url, now, words);
+      return true;
+    }
+    await passBy(kv, sha1, url, now, (before) => ({ ...waitAfter(before, now), why: words }));
+    return false;
+  }
+  function waitAfter(before, now) {
+    const wait = nextWait(before?.tries === void 0 ? null : { tries: before.tries, until: before.until }, now);
+    return wait.tries > 1 && before?.unread !== void 0 ? { ...wait, unread: before.unread } : wait;
+  }
+  var UNREAD_TRIES = 3;
+  async function noteUnread(kv, sha1, url, why, now = Date.now()) {
+    if (!sha1) return;
+    await passBy(kv, sha1, url, now, (before) => {
+      const wait = waitAfter(before, now);
+      const said = { why: why.slice(0, 160) };
+      if (mayPass(why)) return { ...wait, ...said };
+      const unread = (wait.unread ?? 0) + 1;
+      return unread >= UNREAD_TRIES ? { until: now + ABSENT_HOLD_MS, ...said } : { ...wait, unread, ...said };
+    });
+  }
+  var GIVEN_UP_TRIES = 3;
+  var GIVEN_UP_MS = 24 * 60 * 60 * 1e3;
+  async function givenUp(kv, sha1, url, now = Date.now()) {
+    const copy = (await readEntry(kv, sha1))?.passed?.find((held3) => held3.url === url);
+    if (copy === void 0) return false;
+    return copy.tries === void 0 ? now < copy.until : copy.tries >= GIVEN_UP_TRIES && now < copy.until + GIVEN_UP_MS;
+  }
+  async function forgetUnfetched(kv, sha1, url) {
+    const key = normal(sha1);
+    const index = shardOfSha1(key);
+    const shard = await readShard(kv, index);
+    const entry2 = shard[key];
+    if (entry2?.passed?.some((held3) => held3.url === url) !== true) return;
+    shard[key] = { ...entry2, passed: entry2.passed.filter((held3) => held3.url !== url) };
+    await writeShard(kv, index, shard);
+  }
+  async function passedBy(kv, sha1, url, now = Date.now()) {
+    const copy = (await readEntry(kv, sha1))?.passed?.find((held3) => held3.url === url);
+    if (copy === void 0 || now >= copy.until) return null;
+    const why = copy.why ?? "it is not this game";
+    return copy.tries === void 0 ? why : `it failed ${copy.tries} times in a row, the last with ${why}; it is tried again in ${waitWords(copy.until - now)}`;
+  }
+  async function rememberRemote(kv, sha1, record) {
+    if (!sha1 || record.size <= 0) return false;
+    const key = normal(sha1);
+    const index = shardOfSha1(key);
+    const shard = await readShard(kv, index);
+    const entry2 = shard[key];
+    if (entry2?.failedAt !== void 0 && record.at - entry2.failedAt < FAILED_HOLD_MS && entry2.failedUrl === record.url) return false;
+    shard[key] = { ...kept2(entry2), record, touched: record.at };
+    await writeShard(kv, index, shard);
+    return true;
+  }
+  async function streamGate(kv, sha1, now, about = { platform: "", sample: "" }) {
+    const key = normal(sha1);
+    const index = shardOfSha1(key);
+    const shard = await readShard(kv, index);
+    const entry2 = shard[key];
+    if (entry2 === void 0) return { kind: "open", record: null };
+    if (entry2.failedAt !== void 0 && now - entry2.failedAt < FAILED_HOLD_MS) {
+      return { kind: "held", reason: heldReason(entry2.failedAt, now) };
+    }
+    if (entry2.offeredAt !== void 0 && now - entry2.offeredAt < OFFER_WINDOW_MS) {
+      const failedUrl = entry2.offeredUrl ?? entry2.record?.url;
+      const failed = { ...kept2(entry2), failedAt: now, touched: now, ...failedUrl === void 0 ? {} : { failedUrl } };
+      shard[key] = failed;
+      await writeShard(kv, index, shard);
+      await noteFailure(kv, { platform: about.platform, source: "archive.org stream", reason: "stream failed to open", sample: about.sample, until: now + FAILED_HOLD_MS }, now);
+      return { kind: "held", reason: heldReason(now, now) };
+    }
+    const record = validRecord(entry2.record);
+    return { kind: "open", record: record !== null && now - record.at < REMOTE_TTL_MS ? record : null };
+  }
+  function heldReason(failedAt, now) {
+    const hours = Math.max(1, Math.round((FAILED_HOLD_MS - (now - failedAt)) / 36e5));
+    return `a stream offered for this file a moment ago did not open (Ether asked again instead of reusing it), so for the next ${hours} hour${hours === 1 ? "" : "s"} it is downloaded and verified instead`;
+  }
+  async function noteOffered(kv, sha1, now, url, record) {
+    const key = normal(sha1);
+    const index = shardOfSha1(key);
+    const shard = await readShard(kv, index);
+    const proved = record ?? validRecord(shard[key]?.record) ?? void 0;
+    shard[key] = { ...kept2(shard[key]), ...proved === void 0 ? {} : { record: proved }, offeredAt: now, offeredUrl: url, touched: now };
+    await writeShard(kv, index, shard);
+  }
+
+  // src/sources/ticket-scope.ts
+  var WHOLE_SOURCE = "archive";
+  var QUICKER_SOURCE = "quicker";
+  var CHD_SOURCE = "chd";
+  var EXTRA_PREFIX = "extra:";
+  function scopeSource(scope) {
+    switch (scope.kind) {
+      case "quicker":
+        return scope.size === null ? QUICKER_SOURCE : `${QUICKER_SOURCE}:${scope.size}`;
+      case "chd":
+        return scope.disc === null ? CHD_SOURCE : `${CHD_SOURCE}:${scope.disc}`;
+      case "whole":
+        return scope.disc === null ? WHOLE_SOURCE : `${WHOLE_SOURCE}:${scope.disc}`;
+      case "extra":
+        return `${EXTRA_PREFIX}${scope.at ?? ""}`;
+    }
+  }
+  function readScope(source) {
+    if (typeof source !== "string") return { kind: "game" };
+    if (source === QUICKER_SOURCE) return { kind: "quicker", size: null };
+    const size = /^quicker:(\d+)$/.exec(source);
+    if (size !== null) return { kind: "quicker", size: Number(size[1]) };
+    if (source === CHD_SOURCE) return { kind: "chd", disc: null };
+    const chdDisc2 = /^chd:(\d+)$/.exec(source);
+    if (chdDisc2 !== null) return { kind: "chd", disc: Number(chdDisc2[1]) };
+    if (source === WHOLE_SOURCE) return { kind: "whole", disc: null };
+    const disc2 = /^archive:(\d+)$/.exec(source);
+    if (disc2 !== null) return { kind: "whole", disc: Number(disc2[1]) };
+    if (source.startsWith(EXTRA_PREFIX)) {
+      const at = /^\d+$/.test(source.slice(EXTRA_PREFIX.length)) ? Number(source.slice(EXTRA_PREFIX.length)) : null;
+      return { kind: "extra", at };
+    }
+    return { kind: "game" };
+  }
+
+  // src/sources/disc-files.ts
+  var SHEET = /\.(?:cue|ccd|gdi)$/i;
+  var DISC_FILE = /\(Track \d+\)|\.(?:cue|ccd|gdi|iso|chd|cdi|img|mds)$/i;
+  var FLUX_TRACK = /\d{2}\.[01]\.raw$/i;
+  function sheetStem(sheet) {
+    return sheet.replace(SHEET, "");
+  }
+
+  // src/sources/whole-archive.ts
+  function wholeSheet(platformSlug, roms2) {
+    if (roms2.length < 2 || !isDiscPlatform(platformSlug)) return null;
+    const sheets = roms2.filter((rom2) => SHEET.test(rom2));
+    if (sheets.length === 0 || new Set(sheets.map((sheet) => sheetStem(sheet).toLowerCase())).size !== 1) return null;
+    const discs = new Set(roms2.map((rom2) => discNumber(rom2)).filter((disc2) => disc2 !== void 0 && disc2 !== null));
+    return discs.size > 1 ? null : sheets.find((sheet) => !/\.ccd$/i.test(sheet)) ?? sheets[0];
+  }
+  var DISC_NUMBER = /\(Disc (\d+)\)/i;
+  function numberedDiscs(files) {
+    const byDisc = /* @__PURE__ */ new Map();
+    for (const file of files) {
+      const disc2 = Number(DISC_NUMBER.exec(file.rom)?.[1] ?? 0);
+      if (disc2 >= 1) byDisc.set(disc2, [...byDisc.get(disc2) ?? [], file]);
+    }
+    return [...byDisc].sort((a, b) => a[0] - b[0]).map(([disc2, numbered]) => {
+      const sheet = numbered.filter((file) => SHEET.test(file.rom)).sort((a, b) => a.rom.length - b.rom.length || a.rom.localeCompare(b.rom))[0];
+      if (sheet === void 0 && numbered.length === 1 && /\.chd$/i.test(numbered[0].rom)) return { disc: disc2, title: numbered[0].rom.replace(/\.chd$/i, ""), files: numbered };
+      if (sheet === void 0) return { disc: disc2, title: null, files: numbered };
+      const title = sheetStem(sheet.rom);
+      return { disc: disc2, title, files: numbered.filter((file) => file.rom.startsWith(`${title}.`) || file.rom.startsWith(`${title} (Track `)) };
+    });
+  }
+  function discOfSet(files, disc2) {
+    const found = numberedDiscs(files).find((entry2) => entry2.disc === disc2);
+    return found === void 0 || found.title === null ? null : { title: found.title, files: found.files };
+  }
+  function wholeKey(platformSlug, setName) {
+    return `${trustedKey("")}set:${platformSlug}:${setName}`;
+  }
+  async function wholeCandidate(host, game) {
+    const sheet = wholeSheet(game.platformSlug, game.roms);
+    return sheet === null ? null : await discArchive(host, { platformSlug: game.platformSlug, title: game.title, sheet });
+  }
+  async function discArchive(host, disc2) {
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    const indexer = new CollectionIndexer(host.kv, { blobs });
+    const names2 = { title: disc2.title, rom: disc2.sheet, platformSlug: disc2.platformSlug };
+    let trusted = null;
+    let chosen = null;
+    for (const key of wantedKeys(disc2.title, disc2.sheet)) {
+      for (const archive of await indexer.candidates(disc2.platformSlug, key, blobs).catch(() => [])) {
+        if (!isZip(archive.name) || !(archive.size > 0)) continue;
+        if (trustedArchive(names2, archive.name) !== null) continue;
+        trusted ??= await trustedSets(host, disc2.platformSlug);
+        if (!trusted.has(archive.identifier)) continue;
+        if (await beyondAccount(host, archive.identifier)) continue;
+        if (chosen === null || archive.published > chosen.published) chosen = archive;
+      }
+      if (chosen !== null) break;
+    }
+    return chosen === null ? null : { identifier: chosen.identifier, name: chosen.name, size: chosen.size, url: archiveUrl(chosen) };
+  }
+  async function heldWhole(host, platformSlug, setName) {
+    const key = wholeKey(platformSlug, setName);
+    let copy = null;
+    try {
+      const raw = await host.kv.get(key);
+      copy = raw === null ? null : JSON.parse(raw);
+    } catch {
+      copy = null;
+    }
+    if (copy === null || typeof copy.blob !== "string" || typeof copy.size !== "number") return null;
+    try {
+      if (toBytes(await host.cache.read(copy.blob, { offset: 0, length: 1 })).length > 0) return copy;
+    } catch {
+    }
+    await host.kv.delete(key);
+    return null;
+  }
+  async function zipDirectory(host, blob, size) {
+    const tailLength = Math.min(size, 66 * 1024);
+    const tail = toBytes(await host.cache.read(blob, { offset: size - tailLength, length: tailLength }));
+    const view = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
+    let end = -1;
+    for (let at2 = tail.length - 22; at2 >= 0; at2 -= 1) {
+      if (view.getUint32(at2, true) === 101010256) {
+        end = at2;
+        break;
+      }
+    }
+    if (end < 0) return null;
+    const count6 = view.getUint16(end + 10, true);
+    const length = view.getUint32(end + 12, true);
+    const offset = view.getUint32(end + 16, true);
+    if (count6 === 65535 || length === 4294967295 || offset === 4294967295 || offset + length > size) return null;
+    const tailStart = size - tailLength;
+    const bytes = offset >= tailStart ? tail.subarray(offset - tailStart, offset - tailStart + length) : toBytes(await host.cache.read(blob, { offset, length }));
+    if (bytes.length < length) return null;
+    const directory = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const out = [];
+    let at = 0;
+    for (let i = 0; i < count6; i += 1) {
+      if (at + 46 > length || directory.getUint32(at, true) !== 33639248) return null;
+      const nameLength = directory.getUint16(at + 28, true);
+      const skip = directory.getUint16(at + 30, true) + directory.getUint16(at + 32, true);
+      out.push({ name: utf8Decode(bytes.subarray(at + 46, at + 46 + nameLength)), size: directory.getUint32(at + 24, true) });
+      at += 46 + nameLength + skip;
+    }
+    return out;
+  }
+  function discPlanKeyOf(platformSlug, gameId) {
+    return `discs:v2:${platformSlug}:${gameId}`;
+  }
+  var REFUSED_PREFIX = "whole:v2:refused:";
+  function refusedKey(platformSlug, setName) {
+    return `${REFUSED_PREFIX}${platformSlug}:${setName}`;
+  }
+  var REFUSED_MS = 6 * 60 * 60 * 1e3;
+  async function refusedWhole(host, platformSlug, setName, now = Date.now()) {
+    try {
+      const record = refusedRecord(await host.kv.get(refusedKey(platformSlug, setName)));
+      return record !== null && now < record.until ? record.why : null;
+    } catch {
+      return null;
+    }
+  }
+  async function wholeState(host, set) {
+    const held3 = await heldWhole(host, set.platformSlug, set.setName);
+    if (held3 !== null) return { kind: "held", copy: held3 };
+    const refused = await refusedWhole(host, set.platformSlug, set.setName);
+    if (refused !== null) return { kind: "refused", why: refused };
+    const candidate = await wholeCandidate(host, { platformSlug: set.platformSlug, title: set.title, roms: set.roms });
+    return candidate === null ? { kind: "none" } : { kind: "candidate", candidate };
+  }
+  function refusedRecord(raw) {
+    const record = JSON.parse(raw ?? "null");
+    if (typeof record?.until !== "number") return null;
+    return { until: record.until, why: String(record.why ?? "refused"), ...typeof record.tries === "number" ? { tries: record.tries } : {} };
+  }
+  async function rememberRefused(host, platformSlug, setName, why, failed) {
+    const now = Date.now();
+    const key = refusedKey(platformSlug, setName);
+    const before = failed ? await Promise.resolve(host.kv.get(key)).then(refusedRecord).catch(() => null) : null;
+    const wait = failed ? nextWait(before?.tries === void 0 ? null : { tries: before.tries, until: before.until }, now, REFUSED_MS) : { until: now + REFUSED_MS };
+    await host.kv.put(key, JSON.stringify({ ...wait, why: why.slice(0, 300) }));
+    if (wait.until <= now) return false;
+    await noteFailure(host.kv, { platform: platformSlug, source: "trusted set archive", reason: "archive refused", sample: setName, until: wait.until }, now);
+    return true;
+  }
+  async function fetchWhole(host, platformSlug, setName, candidate, files, exactSize = false) {
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    const fetched = await blobs.fetch(candidate.url, baseOf(candidate.name));
+    if (exactSize && fetched.size !== candidate.size) {
+      await blobs.discard([fetched.blob], "a set archive of another size than listed").catch(() => []);
+      return `${candidate.identifier}/${candidate.name} is ${fetched.size} bytes, not the ${candidate.size} the index lists, so it is not served as this disc`;
+    }
+    const listed2 = await zipDirectory(host, fetched.blob, fetched.size).catch(() => null);
+    const members = (listed2 ?? []).filter((member) => member.size > 0);
+    if (listed2 !== null && !members.some((member) => SHEET.test(member.name))) {
+      await blobs.discard([fetched.blob], "a set archive with no disc sheet").catch(() => []);
+      return `${candidate.identifier}/${candidate.name} holds no disc sheet, so it is not served as this disc`;
+    }
+    const bySize = new Map(members.map((member) => [baseOf(member.name).toLowerCase(), member.size]));
+    const same = files.filter((file) => file.size !== null && bySize.get(file.rom.toLowerCase()) === file.size).length;
+    const origin = `${candidate.identifier}/${candidate.name}`;
+    const copy = { blob: fetched.blob, size: fetched.size, name: baseOf(candidate.name), mime: "application/zip", origin, at: (/* @__PURE__ */ new Date()).toISOString() };
+    await host.kv.put(wholeKey(platformSlug, setName), JSON.stringify(copy));
+    noteKept(copy.blob);
+    return {
+      copy,
+      note: listed2 === null ? `${origin}: ${fetched.size} bytes, served whole; its directory could not be read here, so its files were not compared` : `${origin}: ${members.length} file${members.length === 1 ? "" : "s"}, ${fetched.size} bytes, served whole; ${same} of the catalogue's ${files.length} file${files.length === 1 ? "" : "s"} are in it at the catalogued size`
+    };
+  }
+
+  // src/intake/provider-options.ts
+  async function decidingFetches(host, platformSlug, size) {
+    const limit = LISTING ? (await readShelf(host, platformSlug))?.download : void 0;
+    return limit === void 0 ? await jobFetches(host, size) : fetchedByJob(size, limit);
+  }
+  async function decidingSources(host) {
+    return LISTING ? ["archive_org", "minerva", "rroms"] : (await providerOptions(host)).enabled;
+  }
+  async function providerOptions(host) {
+    if (host.settings === void 0) return { settings: {} };
+    let all;
+    try {
+      const raw = await host.settings.get();
+      all = typeof raw === "object" && raw !== null ? raw : {};
+    } catch {
+      return { settings: {} };
+    }
+    return { enabled: enabledSources(all), settings: {} };
+  }
+
+  // src/intake/request.ts
+  function safeJson(text4) {
+    try {
+      return JSON.parse(text4);
+    } catch {
+      return {};
+    }
+  }
+  function firstString(...values) {
+    for (const value of values) {
+      if (typeof value === "string" && value.trim() !== "") return value;
+    }
+    return "";
+  }
+  function itemIdOf(body) {
+    return String(body?.item?.id ?? "");
+  }
+  function gameIdOf(body) {
+    const match = /^game\.[^.]+\.(\d+)$/.exec(itemIdOf(body));
+    return match === null ? null : Number(match[1]);
+  }
+  function requestTitle(body) {
+    const parsed2 = body;
+    return firstString(parsed2?.item?.title, parsed2?.title, parsed2?.item?.sortTitle, parsed2?.sortTitle);
+  }
+  var JOB_LABEL_BYTES = 1024;
+  function jobLabel(text4) {
+    let label = text4.trim().replace(/\s+/g, " ");
+    if (utf8Encode(label).length <= JOB_LABEL_BYTES) return label;
+    const chars = Array.from(label);
+    while (chars.length > 0 && utf8Encode(`${chars.join("")}\u2026`).length > JOB_LABEL_BYTES) chars.pop();
+    label = `${chars.join("")}\u2026`;
+    return label;
+  }
+
+  // src/intake/disc-chd.ts
+  var CHD_PLATFORMS = /* @__PURE__ */ new Set(["psx", "saturn", "dc", "turbografx-cd", "neo-geo-cd", "3do", "psp"]);
+  var IMAGE_CHD_PLATFORMS = /* @__PURE__ */ new Set(["psp"]);
+  function chdStandIn(platformSlug, files) {
+    if (IMAGE_CHD_PLATFORMS.has(platformSlug)) return files.length === 1 && /\.iso$/i.test(files[0].rom) ? files[0] : null;
+    const sheet = wholeSheet(platformSlug, files.map((file) => file.rom));
+    return files.find((file) => file.rom === sheet) ?? null;
+  }
+  var CHD_TAG = "MComprHD";
+  async function discChd(host, game) {
+    const chosen = await chooseChd(host, game);
+    return chosen === null || "why" in chosen ? null : chosen;
+  }
+  async function chooseChd(host, game) {
+    if (!CHD_PLATFORMS.has(game.platformSlug)) return null;
+    const standIn = chdStandIn(game.platformSlug, game.files);
+    const sheet = standIn?.rom ?? null;
+    const sheetSha1 = standIn?.sha1.trim().toLowerCase() ?? "";
+    if (sheet === null || !/^[0-9a-f]{40}$/.test(sheetSha1)) return null;
+    const enabled = await decidingSources(host);
+    if (enabled !== void 0 && !enabled.includes("archive_org")) return null;
+    const stem2 = (IMAGE_CHD_PLATFORMS.has(game.platformSlug) ? sheet.replace(/\.iso$/i, "") : sheetStem(sheet)).toLowerCase();
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    const indexer = new CollectionIndexer(host.kv, { blobs });
+    let trusted = null;
+    let chosen = null;
+    for (const key of wantedKeys(game.title, sheet)) {
+      for (const image of await indexer.discImages(game.platformSlug, key, blobs).catch(() => [])) {
+        if (baseOf(image.name).replace(/\.chd$/i, "").toLowerCase() !== stem2 || !(image.size > 0)) continue;
+        trusted ??= await trustedSets(host, game.platformSlug);
+        if (!trusted.has(image.identifier)) continue;
+        if (await beyondAccount(host, image.identifier)) continue;
+        if (chosen === null || image.published > chosen.published) chosen = image;
+      }
+      if (chosen !== null) break;
+    }
+    if (chosen === null) return null;
+    const url = itemFileUrl(chosen.identifier, chosen.name);
+    const passed = await passedBy(host.kv, sheetSha1, url);
+    if (passed !== null) return { why: `${originOf2(chosen)}: ${passed}` };
+    if (!await decidingFetches(host, game.platformSlug, chosen.size)) return null;
+    return { identifier: chosen.identifier, name: chosen.name, url, size: chosen.size };
+  }
+  function listedChd(chd) {
+    return { name: baseOf(chd.name), size: chd.size, chd: true };
+  }
+  function chdKey(sheetSha1) {
+    return `${trustedKey("")}chd:${sheetSha1.trim().toLowerCase()}`;
+  }
+  async function heldChd(host, sheetSha1, chosen) {
+    let copy = null;
+    try {
+      const raw = await host.kv.get(chdKey(sheetSha1));
+      copy = raw === null ? null : JSON.parse(raw);
+    } catch {
+      copy = null;
+    }
+    if (copy === null || typeof copy.blob !== "string" || typeof copy.size !== "number") return null;
+    if (copy.origin !== originOf2(chosen) || copy.size !== chosen.size) return null;
+    try {
+      if (toBytes(await host.cache.read(copy.blob, { offset: 0, length: 1 })).length > 0) return copy;
+    } catch {
+    }
+    await host.kv.delete(chdKey(sheetSha1));
+    return null;
+  }
+  async function chdSource(host, game, id = CHD_SOURCE) {
+    const chosen = await chooseChd(host, game);
+    if (chosen === null || "why" in chosen) {
+      const why = chosen === null ? "no trusted set's CHD is this disc now" : chosen.why;
+      return { sources: [], reasons: [`${game.title}: ${why}, so it is listed as its files again; sync the library to download it`] };
+    }
+    const held3 = await heldChd(host, sheetSha1Of(game), chosen);
+    if (held3 !== null) {
+      return {
+        sources: [
+          {
+            id,
+            origin: "listed",
+            pattern: "download",
+            mime: "application/octet-stream",
+            size: held3.size,
+            blobRef: held3.blob,
+            label: `from a trusted r-Roms set, ${held3.origin}, whole: the disc as one CHD, matched by name, not by the catalogue's checksums`
+          }
+        ],
+        reasons: [`${held3.origin} is served whole as listed: r-Roms names its set and its name is the disc's (ADR-0070)`]
+      };
+    }
+    return {
+      sources: [],
+      pending: true,
+      retryInMs: 5e3,
+      job: "/ether/job/prepare-item",
+      label: jobLabel(`Downloading ${baseOf(chosen.name)}, the listed copy of ${game.title}`),
+      platformSlug: game.platformSlug,
+      item: baseOf(chosen.name),
+      reasons: [`${originOf2(chosen)} (${chosen.size} bytes) is being fetched to serve whole`]
+    };
+  }
+  async function prepareChd(host, game) {
+    const chosen = await chooseChd(host, game);
+    if (chosen === null) return { ready: false, note: `${game.title}: no trusted set's CHD is this disc now`, passed: true };
+    if ("why" in chosen) return { ready: false, note: chosen.why, passed: true };
+    const { note: note2, held: held3 } = await fetchChd(host, game.title, sheetSha1Of(game), chosen);
+    return { ready: held3, note: note2, passed: await passedBy(host.kv, sheetSha1Of(game), chosen.url) !== null };
+  }
+  async function fetchChd(host, title, sheetSha1, chosen) {
+    const origin = originOf2(chosen);
+    if (await heldChd(host, sheetSha1, chosen) !== null) return { note: `${origin}: already held`, held: true, absent: false };
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    let fetched;
+    let header;
+    try {
+      fetched = await blobs.fetch(chosen.url, baseOf(chosen.name));
+      header = toBytes(await host.cache.read(fetched.blob, { offset: 0, length: 32 }));
+    } catch (caught) {
+      await noteRefusal(host.kv, chosen.url, caught);
+      const gone = await noteUnfetched(host.kv, sheetSha1, chosen.url, caught);
+      const note3 = `${origin}: ${caught instanceof Error ? caught.message : String(caught)}`;
+      console.log(`[chd] ${title}: ${note3}`);
+      return { note: note3, held: false, absent: gone || await givenUp(host.kv, sheetSha1, chosen.url) };
+    }
+    const why = fetched.size !== chosen.size ? `its ${fetched.size} bytes are not the ${chosen.size} the index lists` : utf8Decode(header.subarray(0, 8)) !== CHD_TAG ? "it does not begin with a CHD's tag" : null;
+    if (why !== null) {
+      await noteAbsent(host.kv, sheetSha1, chosen.url);
+      await blobs.discard([fetched.blob], "a trusted set's CHD that is not one").catch(() => []);
+      const note3 = `${origin}: ${why}; noted absent, so ${title} is listed as its files again`;
+      console.log(`[chd] ${title}: ${note3}`);
+      return { note: note3, held: false, absent: true };
+    }
+    const copy = { blob: fetched.blob, size: fetched.size, name: baseOf(chosen.name), mime: "application/octet-stream", origin, at: (/* @__PURE__ */ new Date()).toISOString() };
+    await host.kv.put(chdKey(sheetSha1), JSON.stringify(copy));
+    await forgetUnfetched(host.kv, sheetSha1, chosen.url);
+    noteKept(copy.blob);
+    const note2 = `${origin}: ${fetched.size} bytes, a CHD${codecsOf(header)}, served whole as listed`;
+    console.log(`[chd] ${title}: ${note2}`);
+    return { note: note2, held: true, absent: false };
+  }
+  function codecsOf(header) {
+    if (header.length < 32 || new DataView(header.buffer, header.byteOffset, header.byteLength).getUint32(12) !== 5) return "";
+    const tags = [];
+    for (let at = 16; at < 32; at += 4) {
+      const tag = utf8Decode(header.subarray(at, at + 4));
+      if (/^[a-z0-9]{4}$/.test(tag)) tags.push(tag);
+    }
+    return tags.length === 0 ? "" : ` (v5, ${tags.join(", ")})`;
+  }
+  function sheetSha1Of(game) {
+    return chdStandIn(game.platformSlug, game.files)?.sha1.trim().toLowerCase() ?? "";
+  }
+  function originOf2(chd) {
+    return `${chd.identifier}/${chd.name}`;
+  }
+
+  // src/intake/xiso-checks.ts
+  var XISO_CHECKED_KEY = "xiso:v2:checked";
+  var XISO_REFUSED_KEY = "xiso:v2:refused";
+  var XISO_DUE_KEY = "xiso:v2:due";
+  var XISO_RETRY_MS = 6 * 60 * 60 * 1e3;
+  async function verdicts(kv) {
+    try {
+      const parsed2 = JSON.parse(await kv.get(XISO_CHECKED_KEY) ?? "{}");
+      return parsed2 !== null && typeof parsed2 === "object" && !Array.isArray(parsed2) ? parsed2 : {};
+    } catch {
+      return {};
+    }
+  }
+  async function refusedXisos(kv) {
+    try {
+      const parsed2 = JSON.parse(await kv.get(XISO_REFUSED_KEY) ?? "[]");
+      return new Set(Array.isArray(parsed2) ? parsed2.filter((sha1) => typeof sha1 === "string") : []);
+    } catch {
+      return /* @__PURE__ */ new Set();
+    }
+  }
+  async function xisoVerdict(read2, image) {
+    const disc2 = await readXiso(read2, image.size);
+    if (!disc2.ok) return disc2;
+    const base2 = image.name.slice(image.name.lastIndexOf("/") + 1);
+    const why = wrongRegion(disc2.facts, { title: xisoStem(base2), rom: base2 });
+    return why === null ? { ok: true } : { ok: false, why };
+  }
+  async function checkIndexedXisos(host, deadlineAt, now = Date.now) {
+    if (now() < Number(await host.kv.get(XISO_DUE_KEY) ?? "0")) return null;
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    const indexer = new CollectionIndexer(host.kv, { blobs });
+    const known = await verdicts(host.kv);
+    const unread = [];
+    for (const [slug, named2] of Object.entries(XISO_SETS)) {
+      const sets = [];
+      for (const set of named2) if (!await beyondAccount(host, set)) sets.push(set);
+      if (sets.length === 0) continue;
+      for (const image of await indexer.allDiscImages(slug, blobs)) {
+        if (!sets.includes(image.identifier) || typeof image.sha1 !== "string" || image.sha1 === "") continue;
+        if (known[image.sha1.toLowerCase()] === void 0) unread.push({ ...image, slug });
+      }
+    }
+    if (unread.length === 0) return null;
+    const run = { checked: 0, refused: [], left: unread.length };
+    let slowest = 0;
+    let tried = 0;
+    const notes = [];
+    for (const image of unread) {
+      if (tried > 0 && now() + slowest > deadlineAt) break;
+      tried += 1;
+      const began = now();
+      const url = itemFileUrl(image.identifier, image.name);
+      const verdict = await xisoVerdict((offset, length) => readRange2(host, url, offset, length), image).catch(() => null);
+      slowest = Math.max(slowest, now() - began);
+      if (verdict === null) continue;
+      known[image.sha1.toLowerCase()] = verdict.ok ? 1 : 0;
+      run.checked += 1;
+      run.left -= 1;
+      if (!verdict.ok) {
+        run.refused.push(`${image.identifier}/${image.name}: ${verdict.why}`);
+        notes.push({ platform: image.slug, source: "archive.org sets", reason: "header check refused", sample: image.name.slice(image.name.lastIndexOf("/") + 1) });
+      }
+    }
+    if (run.checked === 0) await host.kv.put(XISO_DUE_KEY, String(now() + XISO_RETRY_MS));
+    else {
+      await host.kv.put(XISO_CHECKED_KEY, JSON.stringify(known));
+      const refused = Object.keys(known).filter((sha1) => known[sha1] === 0);
+      await host.kv.put(XISO_REFUSED_KEY, JSON.stringify(refused));
+    }
+    await noteFailures(host.kv, notes);
+    return run;
+  }
+
+  // src/intake/listed-copy.ts
+  var QUICKER_TRUSTED_RATIO = 0.8;
+  var NEVER_WHOLE_ARCHIVE = /* @__PURE__ */ new Set(["xbox"]);
+  function decisionFor(host, game, mayRead) {
+    let made;
+    return () => made ??= decide(host, game, mayRead ?? (() => true));
+  }
+  async function decideCopy(host, game) {
+    const listed2 = await decide(host, game, () => true);
+    return listed2 === "out-of-time" ? { kind: "unproven" } : listed2;
+  }
+  async function decide(host, game, mayRead) {
+    const { platformSlug, title, part } = game;
+    if (platformSlug === "" || !/^[0-9a-f]{40}$/i.test(part.sha1.trim())) return { kind: "unproven" };
+    const enabled = await decidingSources(host);
+    if (enabled !== void 0 && !enabled.includes("archive_org")) return { kind: "unproven" };
+    if (!mayRead()) return "out-of-time";
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    const proven = await new CollectionIndexer(host.kv, { blobs }).lookupDigest(platformSlug, part.sha1, blobs).catch(() => null);
+    const otherwise = proven === null ? { kind: "unproven" } : { kind: "proven" };
+    if (LOOSE_FIRST.has(platformSlug)) {
+      if (!mayRead()) return "out-of-time";
+      const loose = await minervaWhole(host, platformSlug, (index, sets) => wholeArchiveFor(index, { title, rom: part.rom, platformSlug }, sets, { looseOnly: true }));
+      if (loose !== null) return { kind: "debrid", copy: loose };
+    }
+    if (zipGames(platformSlug)) return otherwise;
+    if (NEVER_WHOLE_ARCHIVE.has(platformSlug)) {
+      if (!XISO_SETS[platformSlug]?.length) return otherwise;
+      if (!mayRead()) return "out-of-time";
+      const xiso = await xisoCopy(host, game, proven);
+      if (xiso !== null && "why" in xiso) return { ...otherwise, passed: xiso.why };
+      return xiso === null ? otherwise : { kind: "quicker", archive: xiso };
+    }
+    if (proven === null) {
+      if (!isDiscPlatform(platformSlug)) return otherwise;
+    } else if (!await decidingFetches(host, platformSlug, proven.size)) {
+      return otherwise;
+    }
+    const orMinerva = async (archived) => {
+      if (proven !== null) return otherwise;
+      if (!mayRead()) return "out-of-time";
+      const copy = await minervaWhole(host, platformSlug, (index, sets) => wholeArchiveFor(index, { title, rom: part.rom, platformSlug }, sets));
+      if (copy === null) return otherwise;
+      if (isZip(copy.name)) return { kind: "debrid", copy };
+      if (!looseWhole(platformSlug, copy.name) || archived && !LOOSE_FIRST.has(platformSlug)) return otherwise;
+      return { kind: "debrid", copy };
+    };
+    const trusted = await trustedSets(host, platformSlug);
+    if (!mayRead()) return "out-of-time";
+    if (proven !== null && trusted.size === 0) return otherwise;
+    const named2 = await indexedArchive(host, platformSlug, title, part.rom, mayRead, false, part.kind ?? null).catch(() => null);
+    if (named2 === "out-of-time") return "out-of-time";
+    if (named2 === null) return await orMinerva(false);
+    const candidate = trusted.has(named2.identifier) ? named2 : await trustedArchiveOf(host, game, trusted) ?? named2;
+    if (!isZip(candidate.name)) return await orMinerva(true);
+    if (proven !== null) {
+      if (candidate.identifier === proven.identifier && candidate.name === proven.name) return otherwise;
+      if (!(candidate.size > 0 && candidate.size <= proven.size * QUICKER_TRUSTED_RATIO)) return otherwise;
+    } else if (!(candidate.size > 0 && await decidingFetches(host, platformSlug, candidate.size))) {
+      return otherwise;
+    }
+    if (trustedArchive({ title, rom: part.rom, platformSlug }, candidate.name) !== null) return await orMinerva(false);
+    if (!trusted.has(candidate.identifier)) return await orMinerva(true);
+    const passed = await passedBy(host.kv, part.sha1, candidate.url);
+    if (passed !== null) return { ...otherwise, passed: `${archiveOrigin(candidate)}: ${passed}` };
+    if (await beyondAccount(host, candidate.identifier)) return otherwise;
+    const provenFile = proven === null ? null : { identifier: proven.identifier, name: proven.name, size: proven.size };
+    const name = baseOf(candidate.name);
+    if (!mayRead()) return "out-of-time";
+    const debrid = await minervaWhole(host, platformSlug, (index, sets) => sameArchiveIn(index, name, candidate.size, sets));
+    return { kind: "quicker", archive: { kind: "zip", ...candidate, proven: provenFile, debrid } };
+  }
+  async function trustedArchiveOf(host, game, trusted) {
+    if (trusted.size === 0) return null;
+    const names2 = { title: game.title, rom: game.part.rom, platformSlug: game.platformSlug };
+    let chosen = null;
+    for (const archive of await underGameKeys(host, game, (indexer, key, blobs) => indexer.candidates(game.platformSlug, key, blobs))) {
+      if (!trusted.has(archive.identifier) || !isZip(archive.name) || !(archive.size > 0)) continue;
+      if (trustedArchive(names2, archive.name) !== null) continue;
+      if (chosen === null || archive.size < chosen.size) chosen = archive;
+    }
+    return chosen === null ? null : { identifier: chosen.identifier, name: chosen.name, url: archiveUrl(chosen), size: chosen.size };
+  }
+  async function xisoCopy(host, game, proven) {
+    const { platformSlug, title, part } = game;
+    const sets = new Set(XISO_SETS[platformSlug] ?? []);
+    const stem2 = part.rom.replace(/\.[^.]+$/, "").toLowerCase();
+    const fits2 = [];
+    for (const image of await underGameKeys(host, game, (indexer, key, blobs) => indexer.discImages(platformSlug, key, blobs))) {
+      if (!sets.has(image.identifier) || !(image.size > 0) || typeof image.sha1 !== "string") continue;
+      if (trustedMatch({ title, rom: part.rom, platformSlug }, `${xisoStem(baseOf(image.name))}.iso`) === null) fits2.push({ ...image, sha1: image.sha1 });
+    }
+    const exact = (image) => xisoStem(baseOf(image.name)).toLowerCase() === stem2 ? 1 : 0;
+    fits2.sort((a, b) => exact(b) - exact(a) || b.published.localeCompare(a.published));
+    const refused = fits2.length > 0 ? await refusedXisos(host.kv) : /* @__PURE__ */ new Set();
+    for (const image of fits2) {
+      const url = itemFileUrl(image.identifier, image.name);
+      if (refused.has(image.sha1.toLowerCase()) || await knownAbsent(host.kv, part.sha1, url) || await beyondAccount(host, image.identifier)) continue;
+      if (proven !== null ? !(image.size <= proven.size * QUICKER_TRUSTED_RATIO) : !await decidingFetches(host, platformSlug, image.size)) continue;
+      const waiting = await passedBy(host.kv, part.sha1, url);
+      if (waiting !== null) return { why: `${archiveOrigin(image)}: ${waiting}` };
+      return { kind: "xiso", identifier: image.identifier, name: image.name, url, size: image.size, imageSha1: image.sha1, proven, debrid: null };
+    }
+    return null;
+  }
+  async function underGameKeys(host, game, read2) {
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    const indexer = new CollectionIndexer(host.kv, { blobs });
+    const seen = /* @__PURE__ */ new Set();
+    const out = [];
+    for (const key of wantedKeys(game.title, game.part.rom)) {
+      for (const entry2 of await read2(indexer, key, blobs).catch(() => [])) {
+        const origin = archiveOrigin(entry2);
+        if (seen.has(origin)) continue;
+        seen.add(origin);
+        out.push(entry2);
+      }
+    }
+    return out;
+  }
+  var minervaPaths = /* @__PURE__ */ new WeakMap();
+  async function minervaWhole(host, platformSlug, pick2) {
+    const enabled = await decidingSources(host);
+    if (enabled === void 0 || !enabled.includes(KEY2) || !enabled.includes(KEY)) return null;
+    const index = await storedIndex(host, platformSlug).catch(() => null);
+    if (index === null) return null;
+    const shelf = LISTING ? await readShelf(host, platformSlug) : null;
+    const named2 = shelf !== null && Object.keys(shelf.files).length > 0 ? shelf.minerva.map((id) => ({ id })) : await new RRomsIndexer(host).setsFor(platformSlug, "minerva").catch(() => []);
+    let sets = minervaPaths.get(named2);
+    if (sets === void 0) {
+      sets = new Set(named2.map((set) => cleanSetPath(set.id)).filter((path) => path !== null));
+      minervaPaths.set(named2, sets);
+    }
+    return sets.size === 0 ? null : pick2(index, sets);
+  }
+  function servesCopy(listed2, copy, rom2) {
+    if (listed2.kind === "quicker") return copiedFrom(copy, listed2.archive);
+    if (listed2.kind === "proven") return false;
+    return extensionOf(copy.name) === extensionOf(rom2);
+  }
+  function servesWhole(listed2, archive) {
+    return listed2.kind === "quicker" && archiveOrigin(listed2.archive) === archiveOrigin(archive);
+  }
+  function provenWords(archive) {
+    return archive.proven === null ? "as the only copy: the index holds no checksum-proven file (#5)" : `before ${archive.proven.identifier}/${archive.proven.name} (${archive.proven.size} bytes, checksum-proven): same host, smaller download`;
+  }
+  function archiveOrigin(archive) {
+    return `${archive.identifier}/${archive.name}`;
+  }
+  function copiedFrom(copy, archive) {
+    const origin = archiveOrigin(archive);
+    return copy.origin === origin || copy.origin.startsWith(`${origin} (`);
+  }
+  function archiveMime(name) {
+    const extension = extensionOf(name);
+    return extension === "7z" ? "application/x-7z-compressed" : extension === "rar" ? "application/vnd.rar" : extension === "zip" ? "application/zip" : "application/octet-stream";
+  }
+  function asFolderFor(argosy, archive) {
+    if (archive === void 0 || argosy || !isZip(archive.name)) return archive;
+    return { ...archive, folder: true };
+  }
+  function listedAs(listed2) {
+    if (listed2.kind === "quicker") return { name: baseOf(listed2.archive.name), size: listed2.archive.size };
+    if (listed2.kind === "debrid") return { name: listed2.copy.name, size: listed2.copy.size };
+    return null;
+  }
+  async function listedArchives2(host, games, options = {}) {
+    const out = /* @__PURE__ */ new Map();
+    const view = readOnce(host);
+    for (const game of games) {
+      if (game.parts.length > 1) {
+        const files = game.parts.map((part2) => ({ rom: part2.romName, sha1: part2.sha1 }));
+        const chd = await discChd(view, { platformSlug: game.platformSlug, title: game.title, files }).catch(() => null);
+        if (chd !== null) {
+          out.set(game.id, listedChd(chd));
+          continue;
+        }
+        const set = await publishedChdSet(view, game.platformSlug, game.id).catch(() => null);
+        if (set !== null) out.set(game.id, { name: `${game.fsName ?? game.title}.zip`, size: set.size, folder: true, chdSet: true });
+        continue;
+      }
+      if (game.parts.length !== 1) continue;
+      const part = game.parts[0];
+      if (options.argosy === true && IMAGE_CHD_PLATFORMS.has(game.platformSlug)) {
+        const chd = await discChd(view, { platformSlug: game.platformSlug, title: game.title, files: [{ rom: part.romName, sha1: part.sha1 }] }).catch(() => null);
+        if (chd !== null) {
+          out.set(game.id, listedChd(chd));
+          continue;
+        }
+      }
+      const listed2 = await decideCopy(view, { platformSlug: game.platformSlug, title: game.title, part: { rom: part.romName, sha1: part.sha1 } }).catch(() => null);
+      const archive = listed2 === null ? null : listedAs(listed2);
+      if (archive !== null) out.set(game.id, archive);
+    }
+    return out;
+  }
+  async function wholeSizes(host, games, served) {
+    const out = /* @__PURE__ */ new Map();
+    const view = readOnce(host);
+    let refused;
+    for (const game of games) {
+      const roms2 = game.parts.map((part) => part.romName);
+      if (served.has(game.id) || wholeSheet(game.platformSlug, roms2) === null) continue;
+      const candidate = await wholeCandidate(view, { platformSlug: game.platformSlug, title: game.title, roms: roms2 }).catch(() => null);
+      if (candidate === null) continue;
+      const setName = setArchive(game.platformSlug, game.title, game.setName).name;
+      refused ??= Promise.resolve(host.kv.list(REFUSED_PREFIX)).then((keys) => new Set(keys), () => /* @__PURE__ */ new Set());
+      if ((await refused).has(refusedKey(game.platformSlug, setName)) && await refusedWhole(view, game.platformSlug, setName) !== null) continue;
+      out.set(game.id, candidate.size);
+    }
+    return out;
+  }
+  function readOnce(host) {
+    const opens = /* @__PURE__ */ new Map();
+    const cache4 = Object.assign(Object.create(host.cache), {
+      open: (blobRef) => {
+        let opened2 = opens.get(blobRef);
+        if (opened2 === void 0) {
+          opened2 = Promise.resolve(host.cache.open(blobRef));
+          opens.set(blobRef, opened2);
+        }
+        return opened2;
+      }
+    });
+    return Object.assign(readRecordsOnce(host), { cache: cache4 });
+  }
+  function readRecordsOnce(host) {
+    const gets = /* @__PURE__ */ new Map();
+    let settings;
+    const kv = Object.assign(Object.create(host.kv), {
+      get: (key) => {
+        let got = gets.get(key);
+        if (got === void 0) {
+          got = Promise.resolve(host.kv.get(key));
+          gets.set(key, got);
+        }
+        return got;
+      },
+      put: async (key, value) => {
+        gets.delete(key);
+        await host.kv.put(key, value);
+        gets.delete(key);
+      },
+      delete: async (key) => {
+        gets.delete(key);
+        await host.kv.delete(key);
+        gets.delete(key);
+      }
+    });
+    const view = Object.assign(Object.create(host), { kv });
+    if (host.settings !== void 0) {
+      const read2 = host.settings;
+      view.settings = { get: () => settings ??= Promise.resolve(read2.get()) };
+    }
+    return view;
+  }
+  function quickerKey(sha1) {
+    return `${trustedKey("")}quick:${sha1.trim().toLowerCase()}`;
+  }
+  async function heldQuicker(host, sha1, chosen) {
+    return await ownRecord(host, sha1, chosen) ?? await wholeTrustedCopy(host, sha1, chosen);
+  }
+  async function wholeTrustedCopy(host, sha1, chosen) {
+    const copy = await checkTrusted(host, sha1);
+    if (copy === null || !copiedFrom(copy, chosen)) return null;
+    return copy.name === baseOf(chosen.name) && copy.size === chosen.size ? copy : null;
+  }
+  async function ownRecord(host, sha1, chosen) {
+    let copy = null;
+    try {
+      const raw = await host.kv.get(quickerKey(sha1));
+      copy = raw === null ? null : JSON.parse(raw);
+    } catch {
+      copy = null;
+    }
+    if (copy === null || typeof copy.blob !== "string" || typeof copy.size !== "number") return null;
+    if (copy.origin !== archiveOrigin(chosen) || copy.size !== chosen.size) return null;
+    try {
+      if (toBytes(await host.cache.read(copy.blob, { offset: 0, length: 1 })).length > 0) return copy;
+    } catch {
+    }
+    await host.kv.delete(quickerKey(sha1));
+    return null;
+  }
+  async function listedCopySource(host, game, size = null, deadlineAt = Date.now() + 5e3) {
+    const id = scopeSource({ kind: "quicker", size });
+    const listed2 = await decideCopy(host, game);
+    const refuse = (why) => ({ sources: [], reasons: [`${game.part.rom}: ${why}; sync the library to download it`] });
+    if (listed2.kind !== "quicker" && listed2.kind !== "debrid") {
+      return refuse(`${listed2.passed ?? "no trusted archive is the quicker copy of this game now"}, so it is listed as its own file again`);
+    }
+    const now = listedAs(listed2);
+    if (size !== null && now.size !== size) return refuse(`it is listed as ${now.name} (${now.size} bytes) now, not the ${size} bytes this download was told`);
+    if (LISTING) {
+      const gone = async (why) => listed2.kind === "quicker" ? await noteUnfetched(host.kv, game.part.sha1, listed2.archive.url, why) : void 0;
+      return await listedFromSources(host, { ...game, what: "quicker", size: now.size }, id, now.name, deadlineAt, gone);
+    }
+    if (listed2.kind === "debrid") return await debridOnly(host, game, listed2.copy, id);
+    const chosen = listed2.archive;
+    const held3 = await heldQuicker(host, game.part.sha1, chosen);
+    if (held3 !== null) {
+      return {
+        sources: [
+          {
+            id,
+            origin: "listed",
+            pattern: "download",
+            mime: held3.mime,
+            size: held3.size,
+            blobRef: held3.blob,
+            label: chosen.kind !== "xiso" ? `from a trusted r-Roms set, ${held3.origin}, whole: the quicker load, matched by name, not by the catalogue's checksum` : `from the owner's XISO set, ${held3.origin}: the quicker load, matched by name and its header, not by the catalogue's checksum`
+          }
+        ],
+        reasons: [`${held3.origin} is served whole as listed, ${provenWords(chosen)} (ADR-0070)`]
+      };
+    }
+    const offer = await debridOffer(host, game, chosen.debrid, id);
+    return pendingFetch(game, chosen, offer);
+  }
+  async function debridAnswer(host, game, decided) {
+    const listed2 = await decided().catch(() => null);
+    if (listed2 === null || listed2 === "out-of-time") return null;
+    if (listed2.kind === "debrid") {
+      const answer = await debridOnly(host, game, listed2.copy, wholeId(listed2.copy));
+      return answer.sources.length > 0 ? answer : null;
+    }
+    if (listed2.kind !== "quicker" || listed2.archive.debrid === null) return null;
+    if (await heldQuicker(host, game.part.sha1, listed2.archive) !== null) return null;
+    const offer = await debridOffer(host, game, listed2.archive.debrid, wholeId(listed2.archive.debrid));
+    return offer.source === null ? null : pendingFetch(game, listed2.archive, offer);
+  }
+  function wholeId(copy) {
+    return `minerva:${copy.infoHash}:${copy.name}:whole`;
+  }
+  function pendingFetch(game, chosen, offer) {
+    const fetch = `${archiveOrigin(chosen)} (${chosen.size} bytes)`;
+    return {
+      // **Beside `pending`, only a torrent** (ether#853): Ether tries it, and starts the job only when
+      // the debrid turns out not to hold it (cached-only); any other failure ends this request, and the
+      // next is read as that failure (`debridPassedBy`) and answered by archive.org's copy.
+      sources: offer.source === null ? [] : [offer.source],
+      pending: true,
+      retryInMs: 5e3,
+      job: "/ether/job/prepare-item",
+      label: jobLabel(`Downloading ${baseOf(chosen.name)}, the listed copy of ${game.title}`),
+      platformSlug: game.platformSlug,
+      item: game.part.rom,
+      reasons: [...offer.reasons, offer.source === null ? `${fetch} is being fetched to serve whole` : `${fetch} is fetched to serve whole if the debrid's copy does not open`]
+    };
+  }
+  var logged = /* @__PURE__ */ new Set();
+  function logOnce(line) {
+    if (logged.has(line)) return;
+    if (logged.size >= 500) logged.clear();
+    logged.add(line);
+    console.log(line);
+  }
+  async function debridLacks(host, copy) {
+    const check = await releaseHolds(host, { infoHash: copy.infoHash, magnet: copy.magnet, file: copy.name, fileCount: copy.fileCount });
+    if (check.checked && check.cached && check.listed) return null;
+    return !check.checked ? "the operator's debrid could not be asked whether it holds it" : !check.cached ? "the operator's debrid does not hold its torrent" : "the operator's debrid holds its torrent without this file";
+  }
+  async function debridOffer(host, game, copy, id) {
+    if (copy === null) return { source: null, reasons: [] };
+    const key = `quicker:${game.part.sha1.toLowerCase()}`;
+    const passed = await debridPassedBy(host, key, Date.now(), { platform: game.platformSlug, sample: game.title });
+    const lacks = passed === null ? await debridLacks(host, copy) : null;
+    const why = passed ?? lacks;
+    if (why !== null) {
+      logOnce(`[quickest] ${game.title}: Minerva's ${copy.name} not offered (${why})`);
+      return { source: null, reasons: [`Minerva's ${copy.name}: ${why}`] };
+    }
+    await noteDebridOffered(host, key);
+    logOnce(`[quickest] ${game.title}: Minerva's ${copy.name} (${copy.size} bytes) offered from the debrid before archive.org's`);
+    return {
+      source: debridWholeSource(copy, id, `${copy.name} from Minerva's ${copy.set.replace(/\/$/, "")}, whole, through the operator's debrid: the listed archive, by name and size`),
+      reasons: [`Minerva's ${copy.name} is the listed archive at its listed ${copy.size} bytes, and the operator's debrid holds it (ADR-0071)`]
+    };
+  }
+  async function debridOnly(host, game, listedCopy, id) {
+    const lacks = await debridLacks(host, listedCopy);
+    if (lacks !== null) {
+      logOnce(`[quickest] ${game.title}: Minerva's ${listedCopy.name} is the only copy and is not served (${lacks})`);
+      return { sources: [], reasons: [`${listedCopy.name}: only Minerva holds this game, and ${lacks}, so it cannot be served (ADR-0071)`] };
+    }
+    const copy = await withFileDigest(host, listedCopy, DIGEST_READ_MS);
+    if (copy === null) {
+      logOnce(`[quickest] ${game.title}: Minerva's page for ${listedCopy.name} names another file or size, so it is not served`);
+      return { sources: [], reasons: [`${listedCopy.name}: Minerva's own page names another file or size than its listing, so it is not served`] };
+    }
+    const checked = copy.sha1 === void 0 ? "its size checked" : copy.sha1 === game.part.sha1.toLowerCase() ? "the catalogue's SHA-1 checked" : "Minerva's SHA-1 of it and its size checked";
+    return {
+      sources: [debridWholeSource(copy, id, `${copy.name} from Minerva's ${copy.set.replace(/\/$/, "")}, whole, through the operator's debrid: the only copy`)],
+      reasons: [`${copy.name} is served whole from Minerva through the operator's debrid, as listed, ${checked}: no copy is on archive.org (ADR-0071)`]
+    };
+  }
+  var DIGEST_READ_MS = 3e3;
+  async function prepareListedCopy(host, game) {
+    const listed2 = await decideCopy(host, game);
+    if (listed2.kind === "debrid") return { ready: true, note: `${listed2.copy.name}: served by the debrid alone, so nothing is fetched` };
+    if (listed2.kind !== "quicker") return { ready: false, note: `${game.part.rom}: ${listed2.passed ?? "no trusted archive is the quicker copy now"}` };
+    const chosen = listed2.archive;
+    const origin = archiveOrigin(chosen);
+    if (await heldQuicker(host, game.part.sha1, chosen) !== null) return { ready: true, note: `${origin}: already held` };
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    const unfetched = async (caught) => {
+      await noteRefusal(host.kv, chosen.url, caught);
+      await noteUnfetched(host.kv, game.part.sha1, chosen.url, caught);
+      const note3 = `${origin}: ${caught instanceof Error ? caught.message : String(caught)}`;
+      console.log(`[quickest] ${game.title}: ${note3}`);
+      return { ready: false, note: note3 };
+    };
+    if (chosen.kind === "xiso") {
+      const header = await checkXiso((offset, length) => readRange2(host, chosen.url, offset, length), { title: game.title, rom: game.part.rom, size: game.part.size ?? null }, chosen.size).catch(
+        (caught) => ({ ok: "unread", why: caught instanceof Error ? caught.message : String(caught) })
+      );
+      if (header.ok === "unread") return await unfetched(`its header could not be read by range (${header.why})`);
+      if (!header.ok) {
+        await noteAbsent(host.kv, game.part.sha1, chosen.url);
+        const note3 = `${origin}: ${header.why}; noted absent, so ${game.part.rom} is listed as its own image again`;
+        console.log(`[quickest] ${game.title}: ${note3}`);
+        return { ready: false, note: note3 };
+      }
+      console.log(`[quickest] ${game.title}: ${origin}'s header is an XISO of "${header.facts.titleName}" (${header.facts.titleId}), fetching ${chosen.size} bytes`);
+    }
+    let fetched;
+    let why;
+    try {
+      fetched = await blobs.fetch(chosen.url, baseOf(chosen.name));
+      why = chosen.kind === "xiso" ? await notThisImage(host, fetched, chosen) : await notThisGame(host, fetched, chosen, game);
+    } catch (caught) {
+      return await unfetched(caught);
+    }
+    if (why !== null) {
+      await noteAbsent(host.kv, game.part.sha1, chosen.url);
+      await blobs.discard([fetched.blob], "a quicker archive that is not this game").catch(() => []);
+      const instead = chosen.proven === null ? `listed as ${game.part.rom} again, with no proven file to serve` : `listed and served as ${chosen.proven.identifier}/${chosen.proven.name}`;
+      const note3 = `${origin}: ${why}; noted absent, so ${game.part.rom} is ${instead}`;
+      console.log(`[quickest] ${game.title}: ${note3}`);
+      return { ready: false, note: note3 };
+    }
+    const copy = { blob: fetched.blob, size: fetched.size, name: baseOf(chosen.name), mime: archiveMime(chosen.name), origin, at: (/* @__PURE__ */ new Date()).toISOString() };
+    await host.kv.put(quickerKey(game.part.sha1), JSON.stringify(copy));
+    await forgetUnfetched(host.kv, game.part.sha1, chosen.url);
+    noteKept(copy.blob);
+    const note2 = `${origin}: ${fetched.size} bytes, served whole as listed`;
+    console.log(`[quickest] ${game.title}: ${note2}`);
+    return { ready: true, note: note2 };
+  }
+  async function notThisImage(host, fetched, chosen) {
+    if (fetched.size !== chosen.size) return `its ${fetched.size} bytes are not the ${chosen.size} the index lists`;
+    if (typeof fetched.sha1 === "string" && fetched.sha1 !== "" && fetched.sha1.toLowerCase() !== chosen.imageSha1.toLowerCase()) {
+      return `its SHA-1 ${fetched.sha1} is not the ${chosen.imageSha1} its set publishes`;
+    }
+    const descriptor = toBytes(await host.cache.read(fetched.blob, { offset: XISO_DESCRIPTOR, length: 32 }));
+    return startsAsXiso(descriptor) ? null : "it has no Xbox volume descriptor";
+  }
+  async function notThisGame(host, fetched, chosen, game) {
+    if (fetched.size !== chosen.size) return `its ${fetched.size} bytes are not the ${chosen.size} the index lists`;
+    const members = await membersOf(host, fetched, chosen.name);
+    if (members === null) return null;
+    const catalogue = { title: game.title, rom: game.part.rom, platformSlug: game.platformSlug };
+    const fits2 = members.filter((member) => member.size > 0 && trustedMatch(catalogue, baseOf(member.name)) === null);
+    if (fits2.length === 1) return null;
+    return fits2.length === 0 ? "no member is confidently this game" : `${fits2.length} members match by name, so none is this game`;
+  }
+  async function membersOf(host, fetched, name) {
+    if (isZip(name)) {
+      const listed2 = await zipDirectory(host, fetched.blob, fetched.size).catch(() => null);
+      if (listed2 !== null) return listed2;
+    }
+    try {
+      return (await host.archive.list(fetched.blob)).map((member) => ({ name: member.name, size: member.size }));
+    } catch {
+      return null;
+    }
+  }
+
+  // src/sources/executable.ts
+  var EXTENSIONS = "exe|scr|bat|cmd|com|msi|lnk|vbs|js|jar|apk|ps1|pif|hta";
+  var VOLUME = String.raw`(?:par2?|vol(?:ume)?[ ._-]*\d+(?:[+-]\d+)?|part[ ._-]*\d+|\d{3,4})`;
+  var PASSWORD = String.raw`[ ._\t-]+(?:password(?:[ ._-]*protected|ed)?|pass|pwd)(?:\s*[:=]\s*\S+)?` + String.raw`|\s*(?:\{\{[^{}]+\}\}|\((?:password(?:ed)?|pass|pwd)\b[^()]*\)|\[(?:password(?:ed)?|pass|pwd)\b[^\[\]]*\])`;
+  var TAIL = new RegExp(String.raw`\.(${EXTENSIONS})(?:[ ._\t-]+${VOLUME}|\s*\((?:${VOLUME}|\d+/\d+)\)|${PASSWORD})*$`, "i");
+  var MEDIA = /\.(?:mkv|mp4|m4v|avi|mov|wmv|ts|m2ts|mts|webm|mpg|mpeg|vob|divx|flv|ogm|asf|3gp|iso|rar|zip|7z|flac|mp3|m4a|m4b|aac|ogg|opus|wav|epub|mobi|azw3|cbz|cbr|pdf)$/i;
+  var BRACKET = /\s*\[[^\]]{1,24}\]\s*$/;
+  var YENC = /\s*(?:-\s*)?yenc\b.*$/i;
+  function trimmed(name) {
+    let out = name.trim().replace(YENC, "").trim().replace(/^["']+|["']+$/g, "");
+    for (; ; ) {
+      if (!BRACKET.test(out)) break;
+      const next = out.replace(BRACKET, "").trim();
+      if (next === "" || next === out) break;
+      out = next.replace(/^["']+|["']+$/g, "");
+    }
+    return out.trim().replace(/[ ._\t-]+$/, "");
+  }
+  function executableFile(name) {
+    return name.includes(".") && TAIL.test(trimmed(name));
+  }
+  function executableTitle(name) {
+    if (!name.includes(".")) return false;
+    const text4 = trimmed(name);
+    const match = TAIL.exec(text4);
+    if (match === null) return false;
+    return !["com", "js", "jar"].includes(match[1].toLowerCase()) || MEDIA.test(text4.slice(0, match.index));
+  }
+  function urlPath(url) {
+    const path = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*([^?#]*)/i.exec(url)?.[1] ?? "";
+    try {
+      return decodeURIComponent(path);
+    } catch {
+      return path;
+    }
+  }
+  function releaseNames(source) {
+    const release = source.release;
+    if (source.pattern !== "release" || release === void 0 || (release.fileIndex ?? 0) < 0) {
+      return { title: source.label, files: [source.container?.member ?? (source.url !== void 0 ? urlPath(source.url) : void 0)] };
+    }
+    const file = release.file?.trim() ?? "";
+    const hint = release.fileHint?.trim() ?? "";
+    const video = source.mime.split(";")[0].trim().toLowerCase().startsWith("video/");
+    const member = video ? void 0 : source.container === void 0 || file === "" && hint !== "" ? hint : source.container.member;
+    return {
+      title: release.candidate?.title || source.label,
+      files: [file || hint, file || release.candidate?.file, member]
+    };
+  }
+  function refusedAsExecutable(source) {
+    const { title, files } = releaseNames(source);
+    return title !== void 0 && executableTitle(title) || files.some((name) => name !== void 0 && executableFile(name));
+  }
+
+  // src/intake/early-pack.ts
+  var EARLY_PACK_MAX_BYTES = 8 * 1024 * 1024;
+  function badPackKey(sha1) {
+    return `packbad:v1:${sha1.trim().toLowerCase()}`;
+  }
+  function packOrigin(entry2) {
+    return `${entry2.identifier}/${entry2.name}`;
+  }
+  async function badPackMembers(kv, proof) {
+    if (proof.trim() === "") return /* @__PURE__ */ new Set();
+    try {
+      const raw = await kv.get(badPackKey(proof));
+      const parsed2 = raw === null ? [] : JSON.parse(raw);
+      return new Set(Array.isArray(parsed2) ? parsed2.filter((each) => typeof each === "string") : []);
+    } catch {
+      return /* @__PURE__ */ new Set();
+    }
+  }
+  async function rememberBadPackMember(kv, proof, origin) {
+    if (proof.trim() === "") return;
+    const bad = await badPackMembers(kv, proof);
+    if (bad.has(origin)) return;
+    bad.add(origin);
+    await kv.put(badPackKey(proof), JSON.stringify([...bad]));
+  }
+  function identityOf(part) {
+    const sha1 = part.sha1.trim().toLowerCase();
+    const crc323 = part.crc32.trim().toLowerCase().replace(/^0x/, "");
+    if (!/^[0-9a-f]{40}$/.test(sha1) || !/^[0-9a-f]{1,8}$/.test(crc323)) return null;
+    if (part.size === null || !Number.isInteger(part.size) || part.size <= 0) return null;
+    return { sha1, crc32: crc323.padStart(8, "0"), size: part.size };
+  }
+  function choosePackMember(catalogue, part, entries, facts) {
+    const identity = identityOf(part);
+    if (identity === null) return { refused: `${part.rom}: the catalogue gives no SHA-1, CRC-32 and size to hold a pack member to` };
+    if (identity.size > EARLY_PACK_MAX_BYTES) return { refused: `${part.rom}: ${identity.size} bytes, more than Ether checks inside a play's open` };
+    if (executableFile(part.rom)) return { refused: `${part.rom}: an executable name, which Ether refuses` };
+    const why = [];
+    for (const entry2 of entries) {
+      const origin = packOrigin(entry2);
+      const crc323 = entry2.crc32.trim().toLowerCase().padStart(8, "0");
+      if (crc323 !== identity.crc32 || entry2.size !== identity.size) {
+        why.push(`${origin}: its directory gives another CRC-32 or size`);
+        continue;
+      }
+      const pack = packZipMember(entry2.name);
+      if (pack === null) {
+        why.push(`${origin}: not a member of a ZIP pack`);
+        continue;
+      }
+      if (facts.bad.has(origin)) {
+        why.push(`${origin}: read before and found not to be ${part.rom}`);
+        continue;
+      }
+      const base2 = memberBase(entry2.name);
+      if (executableFile(base2)) {
+        why.push(`${origin}: an executable name, which Ether refuses`);
+        continue;
+      }
+      const mismatch = confidentMatch({ title: catalogue.title, rom: part.rom, platformSlug: catalogue.platformSlug }, base2);
+      if (mismatch !== null) {
+        why.push(`${origin}: ${mismatch}`);
+        continue;
+      }
+      return { entry: entry2, zip: pack.zip, member: pack.member };
+    }
+    return { refused: why.length === 0 ? `${part.rom}: no pack member has its CRC-32 and size` : why.slice(0, 3).join("; ") };
+  }
+  function earlyPackSource(part, choice, mime) {
+    const identity = identityOf(part);
+    return {
+      id: `pack:${identity.sha1}`,
+      origin: "stream",
+      pattern: "container",
+      mime,
+      container: { format: "zip", volumes: [{ url: itemFileUrl(choice.entry.identifier, choice.zip), size: 0 }], member: choice.member },
+      ...matchedDigests({ sha1: identity.sha1, crc32: identity.crc32 }, identity.sha1),
+      size: identity.size,
+      label: `from a pack, ${choice.entry.identifier}/${choice.zip}: its directory's CRC-32 and size are the catalogue's, and Ether checks the catalogue's SHA-1, CRC-32 and size before serving it`
+    };
+  }
+
+  // src/sources/source-label.ts
+  var HOSTS = [
+    ["archive.org", "Internet Archive"],
+    ["playstation.net", "PlayStation Network"],
+    ["tic80.com", "TIC-80"]
+  ];
+  var INTERNET_ARCHIVE = HOSTS[0][1];
+  function placeOf(url) {
+    const host = /^https?:\/\/(?:[^/@]*@)?([^/:?#]+)/i.exec(url)?.[1]?.toLowerCase();
+    if (host === void 0) return void 0;
+    return HOSTS.find(([suffix]) => host === suffix || host.endsWith(`.${suffix}`))?.[1] ?? host;
+  }
+  function sourceLabel(source, debrid) {
+    if (source.origin === "structure") return source.label;
+    const extra = source.origin === "extra" ? /^update/i.test(source.label ?? "") ? "Update" : "DLC" : void 0;
+    const disc2 = /^(?:archive|chd|chd-set):(\d+)$/.exec(source.id)?.[1];
+    return [extra, whereFrom(source, debrid), disc2 === void 0 ? void 0 : `disc ${disc2}`, extra === void 0 ? howChecked(source) : void 0].filter((part) => part !== void 0).join(" \xB7 ");
+  }
+  function whereFrom(source, debrid) {
+    if (source.release !== void 0) {
+      const indexer = source.release.candidate?.indexer;
+      if (source.origin === "usenet") return indexer === void 0 ? "Usenet" : `${indexer} (Usenet)`;
+      return `${source.origin === "torrent" ? indexer ?? "Torrent" : "Minerva"} via ${debrid ?? "debrid"}`;
+    }
+    const url = source.url ?? source.container?.volumes[0]?.url;
+    if (url !== void 0) return placeOf(url) ?? "Unknown source";
+    return source.from ?? (source.origin === "verified" ? "Saved copy" : INTERNET_ARCHIVE);
+  }
+  function howChecked(source) {
+    if (source.origin === "listed" || source.origin === "whole" || source.origin === "trusted") return "matched by name";
+    if (source.origin === "verified" && source.url === void 0) return "checksum verified";
+    if ((source.sha1s?.length ?? 0) > 0 || (source.crc32s?.length ?? 0) > 0) return "checksum matched";
+    return source.origin === "verified" ? "checksum verified" : "matched by name";
+  }
+  async function wireSource(host, source) {
+    const { origin: _origin, from: _from, ...wire } = source;
+    const label = sourceLabel(source, await debridOf(host, source.release?.infoHash));
+    if (label === void 0) return wire;
+    if (wire.release === void 0 || wire.release.candidate !== void 0) return { ...wire, label };
+    return { ...wire, label, release: { ...wire.release, candidate: { title: label } } };
+  }
+
+  // src/intake/resolve.ts
+  var INDEX_RESERVE_MS = 250;
+  var VIEWER_INDEX_READ_MS = 2e3;
+  var VIEWER_ARCHIVE_STEP_MS = 1e3;
+  var VIEWER_FETCH_MS = 2500;
+  var CANDIDATE_LIMIT = 12;
+  function verifiedKey(sha1) {
+    return `verified:v2:${sha1.toLowerCase()}`;
+  }
+  function proofKey(part) {
+    if (part.sha1) return part.sha1;
+    return part.crc32 && part.size !== null && part.size > 0 ? `crc32:${part.crc32.toLowerCase()}:${part.size}` : "";
+  }
+  function fromUrl(url) {
+    const from = placeOf(url);
+    return from === void 0 ? {} : { from };
+  }
+  async function rememberVerified(kv, sha1, blob) {
+    await kv.put(verifiedKey(sha1), JSON.stringify(blob));
+    noteKept(blob.blob);
+  }
+  async function recallVerified(kv, sha1) {
+    const raw = await kv.get(verifiedKey(sha1));
+    if (!raw) return null;
+    try {
+      const parsed2 = JSON.parse(raw);
+      if (typeof parsed2.blob !== "string" || typeof parsed2.size !== "number") return null;
+      return {
+        blob: parsed2.blob,
+        size: parsed2.size,
+        at: typeof parsed2.at === "string" ? parsed2.at : "",
+        ...typeof parsed2.from === "string" ? { from: parsed2.from } : {}
+      };
+    } catch {
+      return null;
+    }
+  }
+  async function checkVerified(host, sha1) {
+    const blob = await recallVerified(host.kv, sha1);
+    if (blob === null) return { blob: null, evicted: false };
+    if (blob.size <= 0) return { blob, evicted: false };
+    try {
+      const first = toBytes(await host.cache.read(blob.blob, { offset: 0, length: 1 }));
+      if (first.length > 0) return { blob, evicted: false };
+    } catch {
+    }
+    await host.kv.delete(verifiedKey(sha1));
+    await noteEvicted(host, blob.at);
+    return { blob: null, evicted: true };
+  }
+  function altMatch(part, sha1) {
+    const got = (sha1 ?? "").trim().toLowerCase();
+    return got !== "" && got !== part.sha1.trim().toLowerCase() && (part.alt ?? []).includes(got);
+  }
+  function withListed(host, request, part, mayRead) {
+    if (request.listed !== void 0) return request;
+    return { ...request, listed: decisionFor(host, { platformSlug: request.platformSlug ?? "", title: request.title, part }, mayRead) };
+  }
+  function preflight(request) {
+    if (request.parts.length === 0) return { refused: { sources: [], reasons: ["the catalogue lists no files for this item"] } };
+    if (request.parts.length > 1) {
+      return {
+        refused: {
+          sources: [],
+          reasons: [
+            `a ${request.parts.length}-part set was asked for as a whole: each part is resolved on its own (Ether v0.3.15 asks by partIndex), and serving one part alone would hand over an incomplete game`
+          ]
+        }
+      };
+    }
+    const part = request.parts[0];
+    if (!part.sha1 && !part.crc32) {
+      return { refused: { sources: [], reasons: ["the catalogue record has no digest, so nothing could verify a download"] } };
+    }
+    return { part, expected: { sha1: part.sha1, crc32: part.crc32, size: part.size, ...part.alt === void 0 ? {} : { alt: part.alt } } };
+  }
+  async function fromVerified(host, request, part) {
+    const cached = proofKey(part) ? (await checkVerified(host, proofKey(part))).blob : null;
+    if (!cached) {
+      const trusted = await checkTrusted(host, part.sha1);
+      if (trusted === null) return null;
+      const onePart = (request.siblings?.length ?? 0) <= 1;
+      if (onePart) {
+        const listed2 = await request.listed();
+        if (listed2 === "out-of-time") {
+          return request.platformSlug ? { sources: [], reasons: [`${part.rom}: no time was left to decide which copy is listed, so the item is being prepared`], pending: { platformSlug: request.platformSlug } } : null;
+        }
+        if (!servesCopy(listed2, trusted, part.rom)) return null;
+      }
+      return {
+        sources: [
+          {
+            id: `trusted:${part.sha1}`,
+            origin: "trusted",
+            pattern: "download",
+            mime: trusted.mime,
+            size: trusted.size,
+            blobRef: trusted.blob,
+            label: `from a trusted r-Roms set, ${trusted.origin}; matched by name, not by the catalogue's checksum`
+          }
+        ],
+        reasons: [`${trusted.origin} is served on a confident name match: r-Roms names its set (ADR-0049)`]
+      };
+    }
+    return {
+      sources: [
+        {
+          id: `verified:${proofKey(part)}`,
+          origin: "verified",
+          pattern: "download",
+          mime: romMime(part.rom),
+          size: cached.size,
+          blobRef: cached.blob,
+          ...cached.from === void 0 ? {} : { from: cached.from },
+          label: part.sha1 ? `verified by sha1 ${part.sha1.slice(0, 12)}` : `verified by CRC-32 ${part.crc32} and size`
+        }
+      ],
+      reasons: []
+    };
+  }
+  async function answerFromVerified(host, request) {
+    const checked = preflight(request);
+    if ("refused" in checked) return null;
+    return await fromVerified(host, withListed(host, request, checked.part), checked.part);
+  }
+  async function answerFromLocal(host, blobs, asked, options) {
+    const checked = preflight(asked);
+    if ("refused" in checked) return checked.refused;
+    const { part, expected } = checked;
+    const startedAt = Date.now();
+    const decideBy = startedAt + Math.max(0, options.budgetMs - INDEX_RESERVE_MS);
+    const request = withListed(host, asked, part, () => Date.now() + VIEWER_INDEX_READ_MS < decideBy);
+    const cached = await fromVerified(host, request, part);
+    if (cached) return cached;
+    const nowMs = () => (options.now?.() ?? /* @__PURE__ */ new Date()).getTime();
+    const gate3 = part.sha1 ? await streamGate(host.kv, part.sha1, nowMs(), { platform: request.platformSlug ?? "", sample: request.title || part.rom }) : null;
+    const streamNotes = gate3?.kind === "held" ? [gate3.reason] : [];
+    if (gate3?.kind === "open" && gate3.record !== null && gate3.record.streamOnly !== true && await jobFetches(host, gate3.record.size) && request.platformSlug) {
+      return {
+        sources: [],
+        reasons: [
+          `${gate3.record.identifier}/${gate3.record.name} is downloaded and verified by a job: Ether reads a range source in 4 MiB windows, far slower than one download`
+        ],
+        pending: { platformSlug: request.platformSlug }
+      };
+    }
+    if (gate3?.kind === "open" && gate3.record !== null) {
+      const offered = await offerStream(host, part.sha1, [remoteRangeSource(part, gate3.record)], {
+        identifier: gate3.record.identifier,
+        url: gate3.record.url,
+        now: nowMs(),
+        record: gate3.record
+      });
+      if ("sources" in offered) return { sources: offered.sources, reasons: [streamReason(gate3.record)] };
+      if (offered.job && request.platformSlug) {
+        return { sources: [], reasons: [offered.reason], pending: { platformSlug: request.platformSlug } };
+      }
+      streamNotes.push(offered.reason);
+    }
+    const budgetMs = Math.max(0, options.budgetMs - (Date.now() - startedAt));
+    const indexed = await lookupIndex(host, blobs, request, part, expected, {
+      limit: viewerDownloadBytes(budgetMs),
+      now: () => (options.now?.() ?? /* @__PURE__ */ new Date()).toISOString(),
+      mayDefer: true,
+      deadlineAt: Date.now() + Math.max(0, budgetMs - INDEX_RESERVE_MS),
+      // Streams only when the gate allows one, and members only on a host that checks them.
+      ...gate3?.kind === "open" ? { stream: { now: nowMs, members: true } } : {}
+    });
+    if (indexed.kind === "verified") return { sources: [indexed.source], reasons: [] };
+    if (indexed.kind === "stream") return { sources: indexed.sources, reasons: [indexed.reason] };
+    if (indexed.kind === "pending") {
+      return { sources: [], reasons: [...streamNotes, indexed.reason], pending: { platformSlug: indexed.platformSlug } };
+    }
+    return {
+      sources: [],
+      reasons: [
+        ...streamNotes,
+        indexed.reason ?? `${part.rom} is not in ${request.platformSlug ?? "this platform"}'s indexed sets under any spelling of the title`,
+        "a playback request cannot fall back to a live search"
+      ]
+    };
+  }
+  var RANGE_CONNECTIONS = 6;
+  function remoteRangeSource(part, record) {
+    return {
+      id: `stream:${part.sha1.toLowerCase()}`,
+      origin: "stream",
+      pattern: "range",
+      connections: RANGE_CONNECTIONS,
+      mime: romMime(part.rom),
+      size: record.size,
+      url: record.url,
+      ...matchedDigests(part, record.sha1),
+      ...streamedRange(),
+      label: `${record.identifier}/${record.name} (${proofWords(record.how)}; streamed from archive.org, not downloaded)`
+    };
+  }
+  function proofWords(how) {
+    return how === "hashed" ? "verified by Ether hashing the remote file" : `verified by archive.org's published ${how}`;
+  }
+  function streamReason(record) {
+    return `streamed from archive.org: ${record.identifier}/${record.name} was proved the catalogued file (${proofWords(record.how)}) on ${new Date(record.at).toISOString().slice(0, 10)}; Ether reads it by range and does not hash it`;
+  }
+  async function offerStream(host, sha1, sources, options) {
+    const restricted = (await restrictedItems(host.kv)).has(options.identifier);
+    const signed = await signWithHeldSession(host, sources, () => options.now);
+    if (restricted && signed === null) {
+      const job = await accountConfigured(host);
+      return {
+        job,
+        reason: job ? `${options.identifier} is limited to signed-in users and this instance holds no archive.org session, which a playback request does not have the time to start, so the job signs in first` : `${options.identifier} is limited to signed-in users and no archive.org account is saved`
+      };
+    }
+    await noteOffered(host.kv, sha1, options.now, options.url, options.record);
+    return { sources: signed ?? sources };
+  }
+  async function prepare(host, blobs, providers, request, options = {}) {
+    return resolveItem(host, blobs, providers, request, { ...options, downloadLimit: (await ownerLimits(host)).download });
+  }
+  async function resolveItem(host, blobs, provider, request, options = {}) {
+    const answer = await resolveTiers(host, blobs, provider, request, options);
+    if (answer.sources.length === 0) return answer;
+    return { ...answer, sources: await signSources(host, answer.sources) };
+  }
+  function accountAccess(host, options) {
+    let answer = null;
+    const reachable = () => answer ??= (options.signIn ? sessionForSources(host, Date.now, { insist: true }).then((session2) => session2 !== null) : accountConfigured(host)).catch(() => false);
+    const reason = async (label) => {
+      const saved = await accountConfigured(host).catch(() => false);
+      return needsAccountReason(label, saved ? accountNote() ?? "the sign-in did not succeed" : null);
+    };
+    return { reachable, reason };
+  }
+  async function resolveTiers(host, blobs, provider, asked, options) {
+    const limit = options.downloadLimit ?? Number.POSITIVE_INFINITY;
+    const reasons = [];
+    const now = () => (options.now?.() ?? /* @__PURE__ */ new Date()).toISOString();
+    const checked = preflight(asked);
+    if ("refused" in checked) return checked.refused;
+    const { part, expected } = checked;
+    const providers = Array.isArray(provider) ? provider : [provider];
+    const request = withListed(host, asked, part);
+    const cached = await fromVerified(host, request, part);
+    if (cached) return cached;
+    const indexed = options.index === false ? { kind: "none" } : await lookupIndex(host, blobs, request, part, expected, {
+      limit,
+      now,
+      deadlineAt: Number.POSITIVE_INFINITY,
+      // A job remembers what the digest buckets prove, for the next play (ADR-0032); it never offers a
+      // container itself — that is playback's answer on a host that checks members.
+      ...options.streams === true ? { stream: { now: () => Date.parse(now()), members: false } } : {}
+    });
+    if (indexed.kind === "verified") {
+      return { sources: [indexed.source], reasons, ...indexed.archive === void 0 ? {} : { archive: indexed.archive } };
+    }
+    if (indexed.kind === "stream") return { sources: indexed.sources, reasons: [...reasons, indexed.reason] };
+    if (indexed.kind === "pending") return { sources: [], reasons: [...reasons, indexed.reason], pending: { platformSlug: indexed.platformSlug } };
+    if (indexed.reason !== void 0) reasons.push(indexed.reason);
+    const restricted = await restrictedItems(host.kv);
+    const account = accountAccess(host, { signIn: true });
+    const isRestricted = (candidate) => restricted.has(candidate.identifier);
+    const unreachable = async (candidate) => isRestricted(candidate) && !await account.reachable();
+    let verified;
+    for (const candidate of providers) {
+      if (candidate.verified === void 0) continue;
+      try {
+        verified = await candidate.verified(request.title, { sha1: part.sha1, crc32: part.crc32, size: part.size, ...part.alt === void 0 ? {} : { alt: part.alt } }, {
+          optical: request.optical ?? false,
+          wanted: part.rom
+        });
+      } catch (caught) {
+        reasons.push(
+          `${candidate.key}: search failed: ${caught instanceof Error ? caught.message : String(caught)}`
+        );
+        continue;
+      }
+      if (verified && await unreachable(verified)) {
+        reasons.push(await account.reason(`${verified.identifier}/${verified.name}`));
+        verified = null;
+        continue;
+      }
+      if (verified) break;
+    }
+    const serveVerified = async (found) => {
+      let verified2 = found;
+      let fetchFailed = false;
+      if (isRestricted(verified2) || await jobFetches(host, verified2.size ?? part.size)) {
+        const size = verified2.size ?? part.size;
+        if (size !== null && size <= limit) {
+          fetchFailed = true;
+          const verdict = await acquire(blobs, expected, verified2.url, {
+            name: verified2.name,
+            mime: romMime(part.rom),
+            label: `${verified2.identifier}/${verified2.name} (${isRestricted(verified2) ? "signed in; " : ""}verified by downloading it)`
+          });
+          if (verdict.ok) {
+            if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict.digests.blob, size: verdict.digests.size, at: now(), ...fromUrl(verified2.url) });
+            return { sources: [verdict.source], reasons };
+          }
+          reasons.push(`${verified2.identifier}/${verified2.name}: ${verdict.reason}`);
+          if (verdict.digests !== void 0) verified2 = null;
+        }
+      }
+      const failedUrl = verified2 && part.sha1 ? await failedStreamUrl(host.kv, part.sha1, Date.parse(now())) : null;
+      if (verified2 && failedUrl !== null && verified2.url === failedUrl) {
+        reasons.push(`${verified2.identifier}/${verified2.name}: matched by digest, but streaming it failed moments ago, so it is not offered again yet`);
+        verified2 = null;
+      }
+      if (verified2) {
+        if (part.sha1 && verified2.size !== null) {
+          await rememberRemote(host.kv, part.sha1, {
+            url: verified2.url,
+            size: verified2.size,
+            identifier: verified2.identifier,
+            name: verified2.name,
+            how: verified2.sha1 ? "sha1" : "crc32",
+            at: Date.parse(now()),
+            ...fetchFailed ? { streamOnly: true } : {},
+            ...altMatch(part, verified2.sha1) ? { sha1: verified2.sha1.toLowerCase() } : {}
+          });
+        }
+        return {
+          sources: [{
+            id: `verified:${verified2.sha1 || verified2.crc32}`,
+            origin: "verified",
+            pattern: "range",
+            connections: RANGE_CONNECTIONS,
+            mime: romMime(part.rom),
+            ...verified2.size === null ? {} : { size: verified2.size },
+            url: verified2.url,
+            // The provider's digest matched; the bytes at the URL were not hashed here. Declared for
+            // Ether, which checks them as it streams (`streamedRange`): the matched dump's, when that was
+            // another trusted source's checksum (`Part.alt`).
+            ...matchedDigests(part, verified2.sha1),
+            ...streamedRange(),
+            label: `${verified2.identifier}/${verified2.name} (verified by the provider's ${verified2.sha1 ? "sha1" : "crc32"})`
+          }],
+          reasons
+        };
+      }
+      return null;
+    };
+    const byDigest = verified ? await serveVerified(verified) : null;
+    if (byDigest !== null) return byDigest;
+    const candidates = [];
+    for (const source of providers) {
+      if (source.candidates === void 0) continue;
+      try {
+        appendAll(
+          candidates,
+          await source.candidates(request.title, part.rom, {
+            optical: request.optical ?? false
+          })
+        );
+      } catch (caught) {
+        reasons.push(`${source.key}: search failed: ${caught instanceof Error ? caught.message : String(caught)}`);
+      }
+      if (candidates.length >= CANDIDATE_LIMIT) break;
+    }
+    if (candidates.length === 0) {
+      reasons.push(`no provider publishes a digest matching ${part.rom}, and none holds a file of that name`);
+    }
+    for (const candidate of candidates) {
+      if (digestMatches(part, candidate)) {
+        if (candidate.url === verified?.url) continue;
+        if (await unreachable(candidate)) {
+          reasons.push(await account.reason(`${candidate.identifier}/${candidate.name}`));
+          continue;
+        }
+        const answer = await serveVerified(candidate);
+        if (answer !== null) return answer;
+        continue;
+      }
+      if (candidate.sha1 || candidate.crc32) {
+        reasons.push(`${candidate.identifier}/${candidate.name}: the published digest is not the catalogued file`);
+        continue;
+      }
+      if (isRestricted(candidate)) {
+        if (await unreachable(candidate)) {
+          reasons.push(await account.reason(`${candidate.identifier}/${candidate.name}`));
+          continue;
+        }
+      }
+      const hashed = isRestricted(candidate) ? await withArchiveAccount(host, candidate.url, async (auth) => await hashRemote(host, candidate.url, expected, auth)).catch(
+        () => ({ kind: "unavailable" })
+      ) : await hashRemote(host, candidate.url, expected);
+      const fetchedNow = hashed.kind === "match" && await jobFetches(host, hashed.size) && hashed.size <= limit;
+      if (hashed.kind === "match" && fetchedNow) {
+        const verdict2 = await acquire(blobs, expected, candidate.url, {
+          name: candidate.name,
+          mime: romMime(part.rom),
+          label: `${candidate.identifier}/${candidate.name} (verified by downloading it)`
+        });
+        if (verdict2.ok) {
+          if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict2.digests.blob, size: verdict2.digests.size, at: now(), ...fromUrl(candidate.url) });
+          return { sources: [verdict2.source], reasons };
+        }
+        reasons.push(`${candidate.identifier}/${candidate.name}: ${verdict2.reason}; offered as a stream instead`);
+      }
+      if (hashed.kind === "match") {
+        if (part.sha1) {
+          await rememberRemote(host.kv, part.sha1, {
+            url: candidate.url,
+            size: hashed.size,
+            identifier: candidate.identifier,
+            name: candidate.name,
+            how: "hashed",
+            at: Date.parse(now()),
+            // One the job may download reaches here only when its download above failed.
+            ...fetchedNow ? { streamOnly: true } : {},
+            ...altMatch(part, hashed.digest) ? { sha1: hashed.digest } : {}
+          });
+        }
+        return {
+          sources: [{
+            id: `verified:${hashed.digest}`,
+            origin: "verified",
+            // Verified, and Ether fetches it: no blob on our side.
+            pattern: "range",
+            connections: RANGE_CONNECTIONS,
+            mime: romMime(part.rom),
+            size: hashed.size,
+            url: candidate.url,
+            label: `${candidate.identifier}/${candidate.name} (verified by hashing the remote file)`
+          }],
+          reasons
+        };
+      }
+      if (hashed.kind === "mismatch") {
+        reasons.push(`${candidate.identifier}/${candidate.name}: ${hashed.reason}`);
+        continue;
+      }
+      if (part.size !== null && part.size > limit) {
+        reasons.push(
+          `${candidate.identifier}/${candidate.name}: publishes no digest, and ${sizeWords(part.size)} is above the ${sizeWords(limit)} your Download setting allows`
+        );
+        continue;
+      }
+      const verdict = await acquire(blobs, expected, candidate.url, {
+        name: candidate.name,
+        label: `${candidate.identifier}/${candidate.name}`
+      });
+      if (verdict.ok) {
+        if (proofKey(part)) {
+          await rememberVerified(host.kv, proofKey(part), {
+            blob: verdict.digests.blob,
+            size: verdict.digests.size,
+            at: now(),
+            ...fromUrl(candidate.url)
+          });
+        }
+        return { sources: [verdict.source], reasons };
+      }
+      reasons.push(`${candidate.identifier}/${candidate.name}: ${verdict.reason}`);
+    }
+    const archives = [];
+    for (const source of providers) {
+      if (source.wrappers === void 0) continue;
+      try {
+        appendAll(
+          archives,
+          await source.wrappers(request.title, {
+            optical: request.optical ?? false,
+            wanted: part.rom,
+            ...request.platformSlug === void 0 ? {} : { platformSlug: request.platformSlug }
+          })
+        );
+      } catch (caught) {
+        reasons.push(`${source.key}: archive search failed: ${caught instanceof Error ? caught.message : String(caught)}`);
+      }
+      if (archives.length >= CANDIDATE_LIMIT) break;
+    }
+    for (const candidate of archives) {
+      if (await unreachable(candidate)) {
+        reasons.push(await account.reason(`${candidate.identifier}/${candidate.name}`));
+        continue;
+      }
+      if (candidate.size !== null && candidate.size > limit) {
+        reasons.push(
+          overOwnerLimits(`${candidate.identifier}/${candidate.name}`, candidate.size, null, await ownerLimits(host)) ?? `${candidate.identifier}/${candidate.name}: the archive itself is above the inline limit (${sizeWords(candidate.size)}, over the ${sizeWords(limit)} this call may download)`
+        );
+        continue;
+      }
+      const zipMember = candidate.zipMember;
+      if (zipMember !== void 0) {
+        const label = `${candidate.identifier}/${candidate.name}`;
+        const verdict2 = await verifyZipMember(blobs, expected, zipMember.zip, zipMember.member, {
+          name: candidate.name,
+          mime: romMime(part.rom),
+          label: `${label} (taken alone out of its ZIP, verified)`
+        });
+        if (verdict2.ok) {
+          if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict2.blob, size: verdict2.size, at: now(), ...fromUrl(candidate.url) });
+          return { sources: [verdict2.source], reasons };
+        }
+        reasons.push(`${label}: ${verdict2.reason}`);
+        continue;
+      }
+      const inZip = candidate.inZip;
+      const verdict = await verifyInArchive(blobs, expected, candidate.url, {
+        name: candidate.name,
+        member: part.rom,
+        ...request.siblings === void 0 ? {} : { siblings: request.siblings },
+        label: `${candidate.identifier}/${candidate.name}`,
+        ...inZip === void 0 ? {} : { fetch: async () => await rangedZipMember(host, blobs, inZip.zip, inZip.member, candidate.name) }
+      });
+      if (verdict.ok) {
+        if (proofKey(part)) {
+          await rememberVerified(host.kv, proofKey(part), {
+            blob: verdict.blob,
+            size: verdict.size,
+            at: now(),
+            ...fromUrl(candidate.url)
+          });
+        }
+        return {
+          sources: [verdict.source],
+          reasons,
+          archive: { url: candidate.url, name: candidate.name, label: `${candidate.identifier}/${candidate.name}` }
+        };
+      }
+      reasons.push(`${candidate.identifier}/${candidate.name}: ${verdict.reason}`);
+    }
+    return { sources: [], reasons };
+  }
+  async function chooseTrusted(host, blobs, archive, indexed, catalogue, part, label, mayServeWhole) {
+    const fits2 = archive.members.filter((member2) => member2.size > 0 && trustedMatch(catalogue, baseOf(member2.name)) === null);
+    if (fits2.length === 0) {
+      const why = archive.members.slice(0, 2).map((member2) => trustedMatch(catalogue, baseOf(member2.name)) ?? member2.name);
+      return `no member is confidently this game (${why.join("; ")})`;
+    }
+    if (fits2.length > 1) return `${fits2.length} members match by name, so none is chosen`;
+    const member = fits2[0];
+    const sameFormat = extensionOf(member.name) === extensionOf(part.rom);
+    if (!sameFormat && !await mayServeWhole()) {
+      return { held: `it holds ${baseOf(member.name)}, which would be served as the whole archive, and is not served under a listing that names ${part.rom} (ADR-0070)` };
+    }
+    let blob = archive.blob;
+    let size = archive.size;
+    let name = indexed.name;
+    if (sameFormat) {
+      const extracted = await blobs.extract(archive.blob, member);
+      blob = extracted.ref;
+      size = extracted.size;
+      name = baseOf(member.name);
+    }
+    const served = sameFormat ? romMime(part.rom) : archiveMime(indexed.name);
+    const origin = `${archiveOrigin(indexed)}${sameFormat ? "" : ` (${baseOf(member.name)} inside)`}`;
+    await rememberTrusted(host, part.sha1, { blob, size, name, mime: served, origin, at: (/* @__PURE__ */ new Date()).toISOString() });
+    console.log(`[trusted] ${catalogue.title}: ${origin}, matched by name in a set r-Roms names (${label})`);
+    return {
+      id: `trusted:${part.sha1}`,
+      origin: "trusted",
+      pattern: "download",
+      mime: served,
+      size,
+      blobRef: blob,
+      label: `from a trusted r-Roms set, ${origin}; matched by name, not by the catalogue's checksum`
+    };
+  }
+  async function lookupIndex(host, blobs, request, part, expected, options) {
+    const platformSlug = request.platformSlug ?? "";
+    if (!platformSlug) return { kind: "none" };
+    const viewer = options.mayDefer === true;
+    const indexReadFits = () => !viewer || Date.now() + VIEWER_INDEX_READ_MS < options.deadlineAt;
+    const noTimeToRead = () => ({
+      kind: "pending",
+      platformSlug,
+      reason: `this playback request has too little time left to read the ${platformSlug} index, so the item is being prepared`
+    });
+    if (!indexReadFits()) return noTimeToRead();
+    const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
+    const readiness = await indexer.readiness(platformSlug);
+    if (options.mayDefer === true && readiness === "none") {
+      return {
+        kind: "pending",
+        platformSlug,
+        reason: `${platformSlug} has no per-key index yet, so it is being built for this item`
+      };
+    }
+    if (options.stream !== void 0 && part.sha1 && readiness !== "none" && indexReadFits()) {
+      const streamed = await streamFromDigest(host, platformSlug, part, expected, options.stream, viewer, request.title, request.listed);
+      if (streamed !== null) return streamed;
+    }
+    if (part.crc32.trim() !== "" && part.size !== null && readiness !== "none" && indexReadFits()) {
+      const packed = await fromPackedMember(host, blobs, { title: request.title, platformSlug, siblings: request.siblings }, part, expected, { ...options, viewer });
+      if (packed !== null) return packed;
+    }
+    const onePart = (request.siblings?.length ?? 0) <= 1;
+    const listed2 = onePart ? await request.listed() : null;
+    if (listed2 === "out-of-time") return noTimeToRead();
+    const indexed = listed2?.kind === "quicker" && listed2.archive.kind !== "xiso" ? { identifier: listed2.archive.identifier, name: listed2.archive.name, url: listed2.archive.url, size: listed2.archive.size } : await indexedArchive(host, platformSlug, request.title, part.rom, indexReadFits, !onePart, part.kind ?? null, part.sets ?? []);
+    if (indexed === "out-of-time") return noTimeToRead();
+    if (indexed === null) {
+      if (options.mayDefer === true && readiness === "partial") {
+        return {
+          kind: "pending",
+          platformSlug,
+          reason: `${platformSlug}'s index is still being built and has not reached ${part.rom} yet, so it is read on for this item`
+        };
+      }
+      if (options.mayDefer === true && readiness !== "none" && await indexer.readiness(platformSlug) === "none") {
+        return {
+          kind: "pending",
+          platformSlug,
+          reason: `${platformSlug}'s index was evicted from the cache, so it is being rebuilt for this item`
+        };
+      }
+      return { kind: "none", reason: `nothing in the ${platformSlug} index is named like ${part.rom}` };
+    }
+    const label = `${indexed.identifier}/${indexed.name}`;
+    if ((await restrictedItems(host.kv)).has(indexed.identifier)) {
+      const account = accountAccess(host, { signIn: !viewer });
+      if (!await account.reachable()) return { kind: "none", reason: await account.reason(label) };
+    }
+    const catalogueNames = { title: request.title, rom: part.rom, platformSlug };
+    let trustedAnswer;
+    const isTrusted = async () => trustedAnswer ??= trustedArchive(catalogueNames, indexed.name) === null && (await trustedSets(host, platformSlug)).has(indexed.identifier);
+    const passed = part.sha1 ? await passedBy(host.kv, part.sha1, indexed.url, Date.parse(options.now())) : null;
+    if (passed !== null) return { kind: "none", reason: `${label}: ${passed}` };
+    const overLimits = async () => {
+      const limits = await ownerLimits(host);
+      const known = part.size !== null && part.size !== void 0 && part.size > limits.member && !await isTrusted() ? part.size : null;
+      return overOwnerLimits(label, indexed.size, known, limits);
+    };
+    if (indexed.size > options.limit) {
+      if (options.mayDefer === true) {
+        const member = await streamMember(host, indexed, part, label, options.stream);
+        if (member !== null) return member;
+        const refusal = await overLimits();
+        if (refusal !== null) return { kind: "none", reason: refusal };
+        return {
+          kind: "pending",
+          platformSlug,
+          reason: `${label} is ${sizeWords(indexed.size)}, more than a playback request can check, so it is being downloaded and verified now`
+        };
+      }
+      return {
+        kind: "none",
+        reason: await overLimits() ?? `${label} is ${sizeWords(indexed.size)}, over the ${sizeWords(options.limit)} this call may download and hash`
+      };
+    }
+    const refusedFirst = await overLimits();
+    if (refusedFirst !== null) return { kind: "none", reason: refusedFirst };
+    if (!/\.(zip|cbz|7z|cb7|rar|cbr)$/i.test(indexed.name)) {
+      return {
+        kind: "none",
+        reason: `${label}: ${indexed.size} bytes of ${extensionOf(indexed.name) || "archive"}, which this adapter cannot open to check a member`
+      };
+    }
+    const pack = packZipMember(indexed.name);
+    const check = async (url, fetch) => await verifyInArchive(blobs, expected, url, {
+      name: indexed.name,
+      member: part.rom,
+      ...request.siblings === void 0 ? {} : { siblings: request.siblings },
+      label,
+      deadlineAt: options.deadlineAt,
+      // **A playback call checks only a copy already in the cache, one bounded step at a time.** A
+      // download's cost is the network's, so no remaining budget covers it: it is a job's work. The
+      // same pattern as a zipped set's file (`resolveKindsItem`) — measured live on v0.3.16, a
+      // playback call that fetched overran its five seconds every time, and Ether disabled the plugin.
+      ...viewer ? { cachedOnly: true, stepMs: VIEWER_ARCHIVE_STEP_MS } : {},
+      ...fetch === void 0 ? {} : { fetch }
+    });
+    const byRange = pack === null && !viewer && isZip(indexed.name) && indexed.size >= RANGED_ARCHIVE_MIN_BYTES && part.size !== null && part.crc32.trim() !== "";
+    let verdict = byRange ? await rangedMember(host, blobs, indexed.url, part, expected, { name: indexed.name, label, check }) : null;
+    if (verdict === null || !verdict.ok && verdict.deferred !== true) {
+      verdict = await check(indexed.url, pack === null ? void 0 : async () => await extractedOrRanged(host, blobs, indexed, pack));
+    }
+    if (!verdict.ok) {
+      if (viewer && verdict.deferred === true) {
+        const member = await streamMember(host, indexed, part, label, options.stream);
+        if (member !== null) return member;
+        return {
+          kind: "pending",
+          platformSlug,
+          reason: `${label} has to be downloaded or checked at more length than a playback request allows, so it is being verified now`
+        };
+      }
+      const absent = async () => {
+        if (verdict.absent === true && part.sha1) {
+          await noteAbsent(host.kv, part.sha1, indexed.url, Date.parse(options.now()), verdict.archive === void 0 ? verdict.reason.slice(0, 160) : `it was read in full and holds no member that is ${part.rom}`);
+        }
+      };
+      if (verdict.unread === true && !viewer) await noteUnread(host.kv, part.sha1, indexed.url, verdict.reason, Date.parse(options.now()));
+      if (verdict.absent === true && verdict.archive !== void 0 && part.sha1 && await isTrusted()) {
+        const mayServeWhole = async () => listed2 === null || servesWhole(listed2, indexed);
+        const chosen = await chooseTrusted(host, blobs, verdict.archive, indexed, catalogueNames, part, label, mayServeWhole);
+        if (typeof chosen === "object" && "held" in chosen) return { kind: "none", reason: `${label}: ${chosen.held}` };
+        if (typeof chosen !== "string") return { kind: "verified", source: chosen };
+        await absent();
+        return { kind: "none", reason: `${label}: ${verdict.reason}; as a trusted set's copy: ${chosen}` };
+      }
+      await absent();
+      return { kind: "none", reason: `${label}: ${verdict.reason}` };
+    }
+    if (proofKey(part)) {
+      await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: options.now(), ...fromUrl(indexed.url) });
+    }
+    if (part.sha1 && !viewer) await forgetUnfetched(host.kv, part.sha1, indexed.url);
+    return { kind: "verified", source: verdict.source, archive: { url: indexed.url, name: indexed.name, label } };
+  }
+  async function fromPackedMember(host, blobs, game, part, expected, options) {
+    const { platformSlug } = game;
+    const library = new BlobStore(host, LIBRARY_KEY);
+    const held3 = async (ref2) => toBytes(await host.cache.read(ref2, { offset: 0, length: 1 })).length > 0;
+    const entries = await new CollectionIndexer(host.kv, { blobs: library }).lookupPackedAll(platformSlug, part.crc32, part.size, library, held3);
+    const bad = await badPackMembers(host.kv, proofKey(part));
+    const restricted = await restrictedItems(host.kv);
+    const usable2 = [];
+    for (const entry2 of entries) {
+      if (packZipMember(entry2.name) === null || bad.has(packOrigin(entry2))) continue;
+      if (restricted.has(entry2.identifier) && !await accountAccess(host, { signIn: !options.viewer }).reachable()) continue;
+      usable2.push(entry2);
+    }
+    if (usable2.length === 0) return null;
+    if (options.viewer) {
+      const early = await earlyPackAnswer(host, game, part, usable2, bad, options);
+      if (early !== null) return early;
+      return { kind: "pending", platformSlug, reason: `${packOrigin(usable2[0])} is read out of its pack by range and verified by a job` };
+    }
+    for (const entry2 of usable2) {
+      const pack = packZipMember(entry2.name);
+      const label = packOrigin(entry2);
+      const verdict = await rangedMember(host, blobs, itemFileUrl(entry2.identifier, pack.zip), part, expected, {
+        name: entry2.name,
+        label,
+        check: async (url, fetch) => await verifyInArchive(blobs, expected, url, {
+          name: entry2.name,
+          member: part.rom,
+          label,
+          deadlineAt: options.deadlineAt,
+          ...fetch === void 0 ? {} : { fetch }
+        })
+      });
+      if (!verdict.ok) {
+        console.log(`[packed] ${label}: ${verdict.reason}`);
+        if (verdict.deferred !== true && (verdict.digests !== void 0 || verdict.absent === true)) await rememberBadPackMember(host.kv, proofKey(part), label);
+        continue;
+      }
+      if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: options.now(), from: "Internet Archive" });
+      return { kind: "verified", source: verdict.source };
+    }
+    return null;
+  }
+  async function earlyPackAnswer(host, game, part, entries, bad, options) {
+    if (options.stream === void 0 || !options.stream.members) return null;
+    if ((game.siblings?.length ?? 0) > 1) return null;
+    const choice = choosePackMember(game, part, entries, { bad });
+    if ("refused" in choice) {
+      console.log(`[early-pack] ${game.title}: not served early (${choice.refused})`);
+      return null;
+    }
+    const source = earlyPackSource(part, choice, romMime(part.rom));
+    const url = source.container.volumes[0].url;
+    const offered = await offerStream(host, part.sha1, [source], { identifier: choice.entry.identifier, url, now: options.stream.now() });
+    if ("reason" in offered) return null;
+    console.log(`[early-pack] ${game.title}: ${packOrigin(choice.entry)} served at once, Ether checking its SHA-1, CRC-32 and size`);
+    return {
+      kind: "stream",
+      sources: offered.sources,
+      reason: `${packOrigin(choice.entry)}: a pack's member whose directory CRC-32 and size are the catalogue's, served out of the pack at once; Ether checks the catalogue's SHA-1, CRC-32 and size before serving it and refuses another file (ADR-0107)`
+    };
+  }
+  async function rangedMember(host, blobs, zipUrl, part, expected, options) {
+    let found;
+    try {
+      found = await rangedMemberArchive(host, blobs, zipUrl, { rom: part.rom, crc32: part.crc32, size: part.size }, options.name);
+    } catch (caught) {
+      return { ok: false, reason: `${options.label}: its directory could not be read by range: ${caught instanceof Error ? caught.message : String(caught)}` };
+    }
+    if (found === null) return { ok: false, reason: `no member of ${options.label} the guest can read has the catalogue's CRC-32 and size` };
+    if ("member" in found) {
+      const verdict = await verifyZipMember(blobs, expected, zipUrl, found.member, {
+        name: options.name,
+        label: `${options.label} (${found.member} taken alone out of it, verified)`
+      });
+      if (verdict.ok || verdict.digests !== void 0 || verdict.absent === true || verdict.deferred === true) return verdict;
+      const read3 = await found.fallback().catch(() => null);
+      if (read3 === null) return verdict;
+      return await options.check(`${zipUrl}#${encodeURIComponent(part.rom)}`, async () => read3);
+    }
+    const read2 = found;
+    return await options.check(`${zipUrl}#${encodeURIComponent(part.rom)}`, async () => read2);
+  }
+  async function extractedOrRanged(host, blobs, indexed, pack) {
+    try {
+      return await blobs.fetch(indexed.url, indexed.name, { temporary: true });
+    } catch (caught) {
+      if (!/\bHTTP 503\b/.test(caught instanceof Error ? caught.message : String(caught))) throw caught;
+      return await rangedZipMember(host, blobs, itemFileUrl(indexed.identifier, pack.zip), pack.member, indexed.name);
+    }
+  }
+  var STREAM_MEMBER_BYTES = 8 * 1024 * 1024;
+  async function streamFromDigest(host, platformSlug, part, expected, stream, viewer, title, decided) {
+    const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
+    let entry2 = null;
+    let matchedSha1 = part.sha1;
+    for (const sha1 of acceptedSha1s(expected)) {
+      entry2 = await indexer.lookupDigest(platformSlug, sha1, new BlobStore(host, LIBRARY_KEY));
+      if (entry2 !== null) {
+        matchedSha1 = sha1;
+        break;
+      }
+    }
+    if (entry2 === null) return null;
+    const byJob = await jobFetches(host, entry2.size);
+    if (byJob) {
+      const listed2 = await decided();
+      if (listed2 === "out-of-time") {
+        return viewer ? { kind: "pending", platformSlug, reason: `${part.rom}: no time was left to decide which copy is listed, so the item is being prepared` } : null;
+      }
+      if (listed2.kind === "quicker") {
+        const quicker = listed2.archive;
+        console.log(`[quickest] ${title}: ${quicker.identifier}/${quicker.name} (${quicker.size} bytes, trusted), ${provenWords(quicker)}`);
+        return null;
+      }
+    }
+    let streamOnly = false;
+    if (byJob) {
+      const label = `${entry2.identifier}/${entry2.name}`;
+      if (viewer) return { kind: "pending", platformSlug, reason: `${label} is downloaded and verified by a job, which is far faster than Ether's range read` };
+      const verdict = await acquire(new BlobStore(host, LIBRARY_KEY), expected, downloadUrl(entry2.identifier, entry2.name), {
+        name: entry2.name,
+        mime: romMime(part.rom),
+        label: `${label} (verified by downloading it)`
+      });
+      if (verdict.ok) {
+        await rememberVerified(host.kv, part.sha1, { blob: verdict.digests.blob, size: verdict.digests.size, at: new Date(stream.now()).toISOString(), ...fromUrl(downloadUrl(entry2.identifier, entry2.name)) });
+        return { kind: "verified", source: verdict.source };
+      }
+      if (verdict.digests !== void 0) return null;
+      streamOnly = true;
+    }
+    const at = stream.now();
+    const record = {
+      url: downloadUrl(entry2.identifier, entry2.name),
+      size: entry2.size,
+      identifier: entry2.identifier,
+      name: entry2.name,
+      how: "sha1",
+      at,
+      ...streamOnly ? { streamOnly: true } : {},
+      ...altMatch(part, matchedSha1) ? { sha1: matchedSha1 } : {}
+    };
+    const sources = [remoteRangeSource(part, record)];
+    if (!viewer) {
+      if ((await restrictedItems(host.kv)).has(entry2.identifier) && await sessionForSources(host, stream.now, { insist: true }) === null) return null;
+      if (!await rememberRemote(host.kv, part.sha1, record)) return null;
+      return { kind: "stream", sources, reason: streamReason(record) };
+    }
+    const offered = await offerStream(host, part.sha1, sources, { identifier: entry2.identifier, url: record.url, now: at, record });
+    if ("reason" in offered) return offered.job ? { kind: "pending", platformSlug, reason: offered.reason } : null;
+    return { kind: "stream", sources: offered.sources, reason: streamReason(record) };
+  }
+  var ONE_GAME_SLACK_BYTES = 64 * 1024;
+  function oneGameArchive(archiveSize, partSize2) {
+    return partSize2 !== null && archiveSize <= partSize2 + ONE_GAME_SLACK_BYTES;
+  }
+  async function streamMember(host, indexed, part, label, stream) {
+    if (stream === void 0 || !stream.members || !part.sha1) return null;
+    if (part.size === null || part.size > STREAM_MEMBER_BYTES) return null;
+    const format = containerFormat(indexed.name);
+    if (format === null) return null;
+    if (format === "7z" && indexed.size > STREAM_MEMBER_BYTES) return null;
+    const sha1 = part.sha1.toLowerCase();
+    const base2 = remoteArchiveSource(
+      { url: indexed.url, size: indexed.size, label, name: indexed.name },
+      { rom: part.rom },
+      { id: `stream:${sha1}:first`, mime: romMime(part.rom) }
+    );
+    const memberLabel2 = `streaming ${part.rom} out of ${label} \xB7 Ether checks it against the catalogue's digests and size before serving it`;
+    const first = { ...base2, ...declaredFor(part, base2), label: memberLabel2 };
+    const named2 = { ...first, id: `stream:${sha1}:named`, container: { ...base2.container, member: part.rom } };
+    const order = oneGameArchive(indexed.size, part.size) ? [first, named2] : [named2, first];
+    const offered = await offerStream(host, sha1, order, { identifier: indexed.identifier, url: indexed.url, now: stream.now() });
+    if ("reason" in offered) return null;
+    return {
+      kind: "stream",
+      sources: offered.sources,
+      reason: `${label}: the member is streamed out of the archive rather than the archive downloaded; Ether checks it against the catalogue's sha1/crc32 and size before serving it and refuses another file`
+    };
+  }
+  function romMime(name) {
+    const dot = name.lastIndexOf(".");
+    const extension = dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
+    return ROM_MIME[extension] ?? "application/octet-stream";
+  }
+  var ROM_MIME = {
+    bin: "application/octet-stream",
+    iso: "application/x-iso9660-image",
+    cue: "application/octet-stream",
+    gb: "application/octet-stream",
+    gbc: "application/octet-stream",
+    gba: "application/octet-stream",
+    nes: "application/octet-stream",
+    sfc: "application/octet-stream",
+    smc: "application/octet-stream",
+    n64: "application/octet-stream",
+    z64: "application/octet-stream",
+    md: "application/octet-stream",
+    zip: "application/zip",
+    chd: "application/octet-stream"
+  };
+
+  // src/intake/source-copies.ts
+  var CHECK_FIRST_BYTES = 64 * 1024 * 1024;
+  async function sourcePluginSources(host, game, deadlineAt, id, name = game.part.rom) {
+    const { part } = game;
+    const nothing = { sources: [], reasons: ["no installed source has it"], started: false };
+    if (resolver(host) === void 0 || !part.sha1 && !part.crc32) return nothing;
+    const begun = Date.now();
+    let candidates;
+    try {
+      candidates = await candidatesOf(host, game, Math.max(1e3, deadlineAt - Date.now()));
+    } catch (caught) {
+      return { sources: [], started: false, reasons: [`source plugins could not be asked: ${String(caught?.message ?? caught).slice(0, 160)}`] };
+    }
+    let started = false;
+    const sources = [];
+    const whole = game.what !== void 0 && game.what !== "rom";
+    const digests = whole ? {} : { ...declaredDigests({ sha1: part.sha1, crc32: part.crc32, alt: part.alt ?? [] }), maxBytes: CHECK_FIRST_BYTES };
+    const wanted = game.size;
+    const base2 = { origin: "usenet", pattern: "release", mime: whole ? archiveMime(name) : romMime(part.rom), ...whole ? wanted ? { size: wanted } : {} : part.size === null ? {} : { size: part.size }, ...digests };
+    for (const candidate of candidates.slice(0, 6)) {
+      if (candidate.pluginRelease !== void 0) {
+        const got = await listed(host, candidate);
+        if (got.started) started = true;
+        if (got.file === null) continue;
+        if (wanted && got.file.size && got.file.size !== wanted) continue;
+        const { file, member } = whole ? { file: got.file.path, member: void 0 } : splitMember(got.file.path);
+        const inside = member === void 0 ? {} : { container: { format: containerFormat(file) ?? "", volumes: [], member } };
+        sources.push({ ...base2, ...whole && got.file.size ? { size: got.file.size } : {}, id: id ?? `plugin:${candidate.pluginRelease.id}`, label: candidate.indexer ?? "source plugin", release: { candidate, file }, ...inside });
+      } else if (candidate.infoHash !== void 0 && (candidate.title ?? "").includes("\u203A")) {
+        const { file, member } = whole ? { file: candidate.title.replace(/›/g, "/").replace(/^\.\//, ""), member: void 0 } : splitMember(candidate.title.replace(/›/g, "/").replace(/^\.\//, ""));
+        const held3 = await releaseHolds(host, { infoHash: candidate.infoHash, magnet: candidate.magnet, file });
+        if (held3.checked && (!held3.cached || !held3.listed && !held3.zipped)) continue;
+        const inside = member === void 0 ? {} : { container: { format: "", volumes: [], ...member === "*" ? { memberIndex: 0 } : { member } } };
+        sources.push({ ...base2, id: id ?? `torrent:${candidate.infoHash}:${file.slice(-60)}`, label: `${candidate.indexer ?? "source plugin"} via debrid`, release: { infoHash: candidate.infoHash, ...candidate.magnet ? { magnet: candidate.magnet } : {}, file, cachedOnly: true, candidate }, ...inside });
+      }
+    }
+    console.log(`[source-plugins] ${part.rom}: ${candidates.length} answers, ${sources.length} usable${started ? ", one being got" : ""}, ${Date.now() - begun} ms`);
+    return sources.length === 0 && !started ? nothing : { sources, started, reasons: [sources.length > 0 ? `${sources.length} from source plugins` : "a source plugin is getting it"] };
+  }
+  async function listedFromSources(host, asked, id, name, deadlineAt, gone) {
+    if (!await anySourcePlugin(host)) return { sources: [], reasons: [NO_SOURCE_PLUGIN] };
+    const got = await sourcePluginSources(host, asked, deadlineAt - 1e3, id, name);
+    if (got.started) return { sources: got.sources.filter((source) => source.release?.infoHash !== void 0), pending: true, retryInMs: 3e3, label: `Downloading ${name}`.slice(0, 200), platformSlug: asked.platformSlug, item: name, reasons: got.reasons };
+    if (got.sources.length === 0) await gone(got.reasons.join("; "));
+    return { sources: got.sources, reasons: got.reasons };
+  }
+  async function prepareFromSources(host, platformSlug, title, part, until) {
+    const got = await fetchFromSources(host, { platformSlug, title, part }, until);
+    if ("reason" in got) return { note: `${part.rom}: ${got.reason}`, found: false };
+    await rememberVerified(host.kv, proofKey(part), { blob: got.ref, size: got.size, at: (/* @__PURE__ */ new Date()).toISOString(), from: "source plugin" });
+    return { note: `${part.rom}: from a source plugin, checksum matched`, found: true };
+  }
+
+  // src/intake/job-line.ts
+  var VERDICTS = {
+    ready: "Ready to download.",
+    none: "No copy found.",
+    /** Nothing could be fetched in advance, but an indexer or Minerva has a file the download itself asks for. */
+    others: "No copy ready yet. The download tries your other sources next.",
+    incomplete: "No complete copy found.",
+    /** One particular copy, chosen on the device, turned out not to be usable. */
+    unusable: "That copy could not be used.",
+    looking: "Looking for a copy.",
+    nothing: "Nothing to prepare."
+  };
+  function jobLine(verdict, detail = "") {
+    return detail === "" ? VERDICTS[verdict] : `${VERDICTS[verdict]} ${detail}`;
+  }
+
+  // src/intake/chd-set.ts
+  var CHD_SET_PLATFORMS = new Set([...CHD_PLATFORMS].filter((slug) => !IMAGE_CHD_PLATFORMS.has(slug)));
+  var stemsOf = /* @__PURE__ */ new WeakMap();
+  function chdsByStem(images) {
+    const made = stemsOf.get(images);
+    if (made !== void 0) return made;
+    const byStem = /* @__PURE__ */ new Map();
+    for (const image of images) {
+      if (!/\.chd$/i.test(image.name)) continue;
+      const stem2 = baseOf(image.name).slice(0, -".chd".length).toLowerCase();
+      const same = byStem.get(stem2);
+      if (same === void 0) byStem.set(stem2, [image]);
+      else same.push(image);
+    }
+    stemsOf.set(images, byStem);
+    return byStem;
+  }
+  async function chdSetSource(host, platformSlug) {
+    if (!CHD_SET_PLATFORMS.has(platformSlug)) return null;
+    const enabled = await decidingSources(host);
+    if (enabled !== void 0 && !enabled.includes("archive_org")) return null;
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    const images = await new CollectionIndexer(host.kv, { blobs }).allDiscImages(platformSlug, blobs).catch(() => []);
+    const byStem = chdsByStem(images);
+    if (byStem.size === 0) return null;
+    return { platformSlug, byStem, trusted: await trustedSets(host, platformSlug), host };
+  }
+  async function chdSetPlan(source, game) {
+    const discs = numberedDiscs(game.parts);
+    if (discs.length < 2) return null;
+    let files = 0;
+    for (const [at, disc2] of discs.entries()) {
+      if (disc2.disc !== at + 1 || disc2.title === null) return null;
+      files += disc2.files.length;
+    }
+    if (files !== game.parts.length) return null;
+    const plan = [];
+    for (const disc2 of discs) {
+      const sheetName = wholeSheet(source.platformSlug, disc2.files.map((file) => file.rom));
+      const sheet = disc2.files.find((file) => file.rom === sheetName);
+      const sheetSha1 = sheet?.sha1.trim().toLowerCase() ?? "";
+      if (sheet === void 0 || !/^[0-9a-f]{40}$/.test(sheetSha1)) return null;
+      let chosen = null;
+      for (const image of source.byStem.get(sheetStem(sheet.rom).toLowerCase()) ?? []) {
+        if (!(image.size > 0) || image.crc32 === void 0 || !/^[0-9a-f]{8}$/.test(image.crc32) || !source.trusted.has(image.identifier)) continue;
+        if (chosen === null || image.published > chosen.published) chosen = image;
+      }
+      if (chosen === null || !await decidingFetches(source.host, source.platformSlug, chosen.size)) return null;
+      if (await givenUp(source.host.kv, sheetSha1, itemFileUrl(chosen.identifier, chosen.name))) return null;
+      plan.push({ disc: disc2.disc, sheet: sheet.rom, sheetSha1, identifier: chosen.identifier, path: chosen.name, size: chosen.size, crc32: chosen.crc32 });
+    }
+    return plan;
+  }
+  function chdFileName(disc2) {
+    return baseOf(disc2.path);
+  }
+  function chdSetKey(platformSlug, gameId) {
+    return `chd-set:v1:game:${platformSlug}:${gameId}`;
+  }
+  async function recordChdSet(host, platformSlug, gameId, record) {
+    const key = chdSetKey(platformSlug, gameId);
+    const before = await host.kv.get(key);
+    const after = record === null ? null : JSON.stringify(record);
+    if (before === after) return;
+    if (after === null) await host.kv.delete(key);
+    else await host.kv.put(key, after);
+  }
+  async function publishedChdSet(host, platformSlug, gameId) {
+    if (!CHD_SET_PLATFORMS.has(platformSlug)) return null;
+    try {
+      const record = JSON.parse(await host.kv.get(chdSetKey(platformSlug, gameId)) ?? "null");
+      return record !== null && typeof record.size === "number" && record.size > 0 ? { size: record.size } : null;
+    } catch {
+      return null;
+    }
+  }
+  function chdSetAbsentKey(platformSlug) {
+    return `chd-set:v1:absent:${platformSlug}`;
+  }
+  async function noteChdSetAbsent(host, platformSlug) {
+    const count6 = Number(await host.kv.get(chdSetAbsentKey(platformSlug)) ?? "0");
+    await host.kv.put(chdSetAbsentKey(platformSlug), String((Number.isFinite(count6) ? count6 : 0) + 1));
+  }
+  async function chdSetsToken(host, platformSlug) {
+    if (!CHD_SET_PLATFORMS.has(platformSlug)) return null;
+    const enabled = await decidingSources(host);
+    if (enabled !== void 0 && !enabled.includes("archive_org")) return "off";
+    const builtAt = await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(platformSlug).catch(() => null);
+    const absent = await host.kv.get(chdSetAbsentKey(platformSlug)) ?? "0";
+    return `${builtAt ?? "none"}/${absent}/${(await ownerLimits(host)).download}`;
+  }
+  function chosenOf(request, at) {
+    const disc2 = request.discs[at];
+    return { identifier: disc2.identifier, name: disc2.path, size: request.chds[at].size, url: itemFileUrl(disc2.identifier, disc2.path) };
+  }
+  async function noFetch(host, request, at) {
+    const enabled = await decidingSources(host);
+    if (enabled !== void 0 && !enabled.includes("archive_org")) return "archive.org is off, and only it holds these CHDs";
+    const chosen = chosenOf(request, at);
+    const passed = await passedBy(host.kv, request.discs[at].sheetSha1, chosen.url);
+    if (passed !== null) return `${chosen.name}: ${passed}`;
+    if (!await decidingFetches(host, request.platformSlug, chosen.size)) return `${chosen.name}: ${chosen.size} bytes is over the owner's download limit`;
+    return null;
+  }
+  async function chdSetAnswer(host, request, deadlineAt = Date.now() + 5e3) {
+    const unfetchable = async (at2) => {
+      const why = await noFetch(host, request, at2);
+      return why === null ? null : { sources: [], reasons: [`${request.zipName}: ${why}`] };
+    };
+    if (LISTING) return await chdSetFromSources(host, request, deadlineAt);
+    const held3 = async (at2) => await heldChd(host, request.discs[at2].sheetSha1, chosenOf(request, at2));
+    const pending = (reason) => ({
+      sources: [],
+      pending: true,
+      retryInMs: 5e3,
+      job: "/ether/job/prepare-item",
+      label: jobLabel(`Downloading the discs of ${request.title} as CHDs`),
+      platformSlug: request.platformSlug,
+      item: request.zipName,
+      reasons: [reason]
+    });
+    if ("zipRun" in request.part) {
+      if (request.part.zipRun === 0) {
+        for (let at2 = 0; at2 < request.discs.length; at2 += 1) {
+          if (await held3(at2) === null) return await unfetchable(at2) ?? pending(`${request.zipName}: its discs' CHDs are being downloaded before the ZIP of them is streamed`);
+        }
+      }
+      return await zipRunOf(host, request, request.part.zipRun);
+    }
+    const at = request.part.disc;
+    if (request.discs[at] === void 0 || request.chds[at] === void 0) return { sources: [], reasons: [`${request.zipName}: no disc ${at + 1} among its CHDs`] };
+    const copy = await held3(at);
+    if (copy === null) return await unfetchable(at) ?? pending(`${chosenOf(request, at).name} is being downloaded`);
+    return {
+      sources: [
+        {
+          id: `chd-set:${request.discs[at].disc}`,
+          origin: "listed",
+          pattern: "download",
+          mime: "application/octet-stream",
+          size: copy.size,
+          blobRef: copy.blob,
+          label: `from a trusted r-Roms set, ${copy.origin}: disc ${request.discs[at].disc} as one CHD, matched by name, not by the catalogue's checksums`
+        }
+      ],
+      reasons: []
+    };
+  }
+  async function zipRunOf(host, request, run) {
+    const bytes = zipBytes(request.zipName, request.chds.map((chd) => ({ rom: chd.rom, sha1: "", crc32: chd.crc32, size: chd.size })), run, true);
+    if (bytes === null) return { sources: [], reasons: [`${request.zipName}: no run ${run} in the ZIP of its CHDs`] };
+    const blobRef = await new BlobStore(host, LIBRARY_KEY).put(`zip-run:${request.zipName}:chd:${run}`, bytes);
+    return { sources: [{ id: `zip:${run}`, origin: "structure", pattern: "download", mime: "application/zip", size: bytes.length, blobRef, label: "ZIP structure" }], reasons: [] };
+  }
+  async function chdSetFromSources(host, request, deadlineAt) {
+    const disc2 = async (at) => {
+      const { sheet, sheetSha1, disc: number } = request.discs[at];
+      const chosen = chosenOf(request, at);
+      const passed = await passedBy(host.kv, sheetSha1, chosen.url);
+      if (passed !== null) return { sources: [], reasons: [`${chosen.name}: ${passed}`] };
+      return await listedFromSources(host, { platformSlug: request.platformSlug, title: sheetStem(sheet), part: { rom: sheet, sha1: sheetSha1, crc32: "", size: null }, what: "chd", size: chosen.size }, `chd-set:${number}`, request.zipName, deadlineAt, async (why) => {
+        await noteUnfetched(host.kv, sheetSha1, chosen.url, why);
+        if (await givenUp(host.kv, sheetSha1, chosen.url)) await noteChdSetAbsent(host, request.platformSlug);
+      });
+    };
+    if (!("zipRun" in request.part)) return request.discs[request.part.disc] === void 0 ? { sources: [], reasons: [`${request.zipName}: no such disc`] } : await disc2(request.part.disc);
+    if (request.part.zipRun > 0) return await zipRunOf(host, request, request.part.zipRun);
+    let waiting = null;
+    for (let at = 0; at < request.discs.length; at += 1) {
+      const answer = await disc2(at);
+      if (answer.pending === true) waiting ??= { ...answer, sources: [] };
+      else if (answer.sources.length === 0) return answer;
+    }
+    return waiting ?? await zipRunOf(host, request, 0);
+  }
+  async function prepareChdSet(host, request, next) {
+    for (let at = Math.max(0, next); at < request.discs.length; at += 1) {
+      const chosen = chosenOf(request, at);
+      if (await heldChd(host, request.discs[at].sheetSha1, chosen) !== null) continue;
+      const why = await noFetch(host, request, at);
+      if (why !== null) return { done: true, progress: jobLine("unusable", `${request.title}: ${why}`) };
+      const fetched = await fetchChd(host, request.title, request.discs[at].sheetSha1, chosen);
+      if (fetched.absent) {
+        await noteChdSetAbsent(host, request.platformSlug);
+        return { done: true, progress: jobLine("unusable", fetched.note) };
+      }
+      if (!fetched.held) return { done: true, progress: jobLine("unusable", `disc ${at + 1} of ${request.discs.length} \xB7 ${fetched.note}`) };
+      if (at + 1 === request.discs.length) return { done: true, progress: jobLine("ready", fetched.note) };
+      return { continueInMs: 0, continuation: { next: at + 1 }, progress: `Disc ${at + 1} of ${request.discs.length} is ready. ${fetched.note}` };
+    }
+    return { done: true, progress: jobLine("ready", `${request.title}: every disc's CHD is held`) };
+  }
+
+  // src/intake/items.ts
+  var ID_SEPARATOR = ".";
+  function gameItemId(slug, game) {
+    return gameExternalId(slug, game.id);
+  }
+  function gameExternalId(slug, id) {
+    return `game${ID_SEPARATOR}${slug}${ID_SEPARATOR}${id}`;
+  }
+  var ITEM_FIELDS = ["achievements", "art", "contentRating", "developer", "format", "genre", "language", "modes", "perspectives", "platform", "platformSlug", "playable", "players", "publisher", "region", "series", "size", "summary", "themes", "zip"].join(",");
+  var ITEM_VALUES_REVISION = 7;
+  var ITEM_SHAPE = `${ITEM_FIELDS}|values${ITEM_VALUES_REVISION}`;
+  function itemMetadata(found) {
+    const lb = found?.launchbox;
+    const igdb = found?.igdb;
+    const released = releasedOf(lb?.releaseDate) ?? (igdb?.releaseDate !== void 0 && igdb.releaseDate > 0 ? igdb.releaseDate : void 0);
+    const yearOfReleased = released === void 0 ? void 0 : new Date(released * 1e3).getUTCFullYear();
+    const year = found?.openvgdb?.year ?? (lb?.releaseYear !== void 0 && lb.releaseYear > 0 ? lb.releaseYear : void 0) ?? yearOfReleased;
+    const genres = firstList(found?.openvgdb?.genres, lb?.genres, igdb?.genres);
+    const rating = lb?.rating !== void 0 && lb.rating > 0 ? Math.round(lb.rating * 20) / 10 : igdb?.rating !== void 0 && igdb.rating > 0 ? Math.round(igdb.rating) / 10 : void 0;
+    const modes = firstList(igdb?.gameModes, modesOf(lb));
+    const contentRating = contentRatingOf(lb?.esrb, igdb?.ageRatings);
+    const developer = nonEmpty(lb?.developer) ?? igdb?.developers?.[0];
+    const publisher = nonEmpty(lb?.publisher) ?? igdb?.publishers?.[0];
+    return {
+      ...year !== void 0 && year > 0 ? { year } : {},
+      ...released !== void 0 ? { released } : {},
+      ...rating !== void 0 ? { rating } : {},
+      ...genres !== void 0 ? { genres } : {},
+      ...developer !== void 0 ? { developer } : {},
+      ...publisher !== void 0 ? { publisher } : {},
+      ...lb?.players !== void 0 && lb.players > 0 ? { players: lb.players } : {},
+      ...found?.franchises !== void 0 && found.franchises.length > 0 ? { series: [...found.franchises] } : {},
+      ...modes !== void 0 ? { modes } : {},
+      ...igdb?.themes !== void 0 && igdb.themes.length > 0 ? { themes: [...igdb.themes] } : {},
+      ...igdb?.perspectives !== void 0 && igdb.perspectives.length > 0 ? { perspectives: [...igdb.perspectives] } : {},
+      ...contentRating !== void 0 ? { contentRating } : {},
+      ...found?.retroachievements !== void 0 && found.retroachievements.achievements > 0 ? { achievements: found.retroachievements.achievements } : {}
+    };
+  }
+  function nonEmpty(value) {
+    return value === void 0 || value.trim() === "" ? void 0 : value.trim();
+  }
+  function firstList(...lists) {
+    const found = lists.find((list) => list !== void 0 && list.length > 0);
+    return found === void 0 ? void 0 : [...found];
+  }
+  function releasedOf(date) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(date ?? "");
+    if (match === null) return void 0;
+    const millis = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    return Number.isFinite(millis) ? Math.floor(millis / 1e3) : void 0;
+  }
+  function modesOf(lb) {
+    if (lb === void 0) return void 0;
+    const modes = [];
+    if (lb.players !== void 0 && lb.players >= 1) modes.push("Single player");
+    if (lb.players !== void 0 && lb.players > 1) modes.push("Multiplayer");
+    if (lb.cooperative === true) modes.push("Co-operative");
+    return modes.length > 0 ? modes : void 0;
+  }
+  function contentRatingOf(esrb, ageRatings) {
+    const film = (label) => {
+      const code = label.trim().toUpperCase().split(/\s+-\s+|\s+/)[0].replace(/^ESRB[:\s]*/, "");
+      switch (code) {
+        case "EC":
+        case "E":
+        case "K-A":
+          return "G";
+        case "E10":
+        case "E10+":
+          return "PG";
+        case "T":
+          return "PG-13";
+        case "M":
+          return "R";
+        case "AO":
+          return "AO";
+        default:
+          return void 0;
+      }
+    };
+    if (esrb !== void 0 && esrb.trim() !== "") {
+      const mapped = film(esrb);
+      if (mapped !== void 0) return mapped;
+    }
+    for (const rating of ageRatings ?? []) {
+      const mapped = film(rating);
+      if (mapped !== void 0) return mapped;
+    }
+    return void 0;
+  }
+  function gameHints(slug, game) {
+    const files = catalogueFiles(game, readsSoftwareList(slug) ? softwareListNames(game) : []);
+    const archive = setArchive(slug, game.title, game.setName);
+    const published = itemParts(archive.name, files, archive.playlist);
+    return { platformSlug: slug, ...published, ...published.zipName !== void 0 && !archive.playlist ? { zipFlat: true } : {} };
+  }
+  function catalogueFiles(game, sets = []) {
+    const files = [];
+    for (const part of game.parts) {
+      const file = { rom: part.rom, sha1: part.sha1, crc32: part.crc32, size: part.size ?? 0 };
+      if (part.altSha1 !== void 0 && part.altSha1.length > 0) file.alt = part.altSha1;
+      if (game.kind !== void 0) file.kind = game.kind;
+      if (sets.length > 0) file.sets = [...sets];
+      files.push(file);
+    }
+    return files;
+  }
+  function chdSetHints(slug, game, plan) {
+    const archive = setArchive(slug, game.title, game.setName);
+    if (!archive.playlist) return null;
+    const chds = plan.map((disc2) => ({ rom: chdFileName(disc2), sha1: "", crc32: disc2.crc32, size: disc2.size }));
+    const published = itemParts(archive.name, chds, true);
+    if (published.zipName === void 0) return null;
+    const hints = {
+      platformSlug: slug,
+      parts: published.parts,
+      zipName: published.zipName,
+      chdSet: plan.map(({ disc: disc2, sheet, sheetSha1, identifier, path }) => ({ disc: disc2, sheet, sheetSha1, identifier, path })),
+      catalogue: catalogueFiles(game)
+    };
+    return utf8Length(JSON.stringify(hints)) <= SET_PARTS_BUDGET_BYTES ? hints : null;
+  }
+  function chdSetSize(hints) {
+    return hints.parts.reduce((sum, part) => sum + Math.max(part.size ?? 0, 0), 0);
+  }
+  function gameItem(slug, game, index, meta = {}, coverUrl, summary, chdSet) {
+    const regions = /* @__PURE__ */ new Map();
+    let size = 0;
+    for (const part of game.parts) {
+      size += part.size ?? 0;
+      if (part.region && part.region.trim().toLowerCase() !== "unknown") {
+        const region2 = part.region.trim();
+        regions.set(region2, (regions.get(region2) ?? 0) + 1);
+      }
+    }
+    let region;
+    let most = 0;
+    for (const [name, count6] of regions) {
+      if (count6 > most) {
+        region = name;
+        most = count6;
+      }
+    }
+    const platform2 = resolvePlatform(slug)?.name ?? slug;
+    const first = game.parts[0]?.rom ?? "";
+    const dot = first.lastIndexOf(".");
+    const format = dot >= 0 ? first.slice(dot + 1).toLowerCase() : "";
+    return {
+      id: gameItemId(slug, game),
+      level: GAME_LEVEL,
+      index,
+      // A game is the playable leaf: Ether opens its bytes directly, and without this it treats
+      // the item as a container with no children and reports "no playable source".
+      playable: true,
+      title: game.title,
+      // **The description belongs on the item, because the console reads items.** It comes from the
+      // LaunchBox database, which is keyed by title rather than by checksum, so the publisher
+      // resolves it and hands it over like `metadata` and the covers. Without it a library showed
+      // titles and boxes and nothing else, while the ACME API had the text all along.
+      ...summary !== void 0 && summary !== "" ? { summary } : {},
+      // **Ether owns the art table, and a published item is the only way to reach the console's
+      // tiles.** `plugin_item_art` is filled from this field (`internal/pluginitems/store.go`
+      // writes `it.Art`), and a role must be one Ether knows: `poster` is built in, so no manifest
+      // change is needed. Without this the console browsed 6,982 games with no cover art at all,
+      // while the RomM API showed boxes for the same titles — art was resolved on that route only.
+      ...coverUrl !== void 0 && coverUrl !== "" ? { art: [{ role: "poster", url: coverUrl }] } : {},
+      // The hints are what the resolver needs to find bytes for this item without
+      // re-reading the packed index: the parts and their digests, in order.
+      hints: chdSet ?? gameHints(slug, game),
+      // **`year` goes on the envelope, not into `fields`.** Ether rejects a *declared* field named
+      // `year` because the envelope already owns that key ("collides with an item envelope key"),
+      // and the envelope is what the console's year facet reads. Same for `rating`, which
+      // OpenVGDB does not publish anyway.
+      ...meta.year !== void 0 && meta.year > 0 ? { year: meta.year } : {},
+      ...meta.released !== void 0 ? { released: meta.released } : {},
+      ...meta.rating !== void 0 ? { rating: meta.rating } : {},
+      fields: {
+        platform: platform2,
+        platformSlug: slug,
+        ...region ? { region } : {},
+        ...format !== "" ? { format } : {},
+        // Both are declared as `strings` in the manifest, so a list is the shape Ether validates.
+        ...meta.genres !== void 0 && meta.genres.length > 0 ? { genre: meta.genres } : {},
+        ...meta.languages !== void 0 && meta.languages.length > 0 ? { language: meta.languages } : {},
+        ...meta.developer !== void 0 ? { developer: meta.developer } : {},
+        ...meta.publisher !== void 0 ? { publisher: meta.publisher } : {},
+        ...meta.players !== void 0 ? { players: meta.players } : {},
+        ...meta.series !== void 0 ? { series: meta.series } : {},
+        ...meta.modes !== void 0 ? { modes: meta.modes } : {},
+        ...meta.themes !== void 0 ? { themes: meta.themes } : {},
+        ...meta.perspectives !== void 0 ? { perspectives: meta.perspectives } : {},
+        ...meta.contentRating !== void 0 ? { contentRating: meta.contentRating } : {},
+        // How many achievements RetroAchievements has for the game, so a Rule or a sort can find them.
+        ...meta.achievements !== void 0 ? { achievements: meta.achievements } : {},
+        size
+      }
+    };
+  }
+  var UPSERT_BATCH_ITEMS = 8;
+  var DELETE_BATCH_ITEMS = 25;
+  function itemHash(item, shape = ITEM_SHAPE) {
+    const { index: _position, ...content2 } = item;
+    const [h1, h2] = prefixLanes(shape);
+    const [w1, w2, length] = absorbWords(h1, h2, utf8Encode(JSON.stringify(content2)));
+    return finalise(w1, w2, length);
+  }
+  function absorbWords(h1, h2, bytes) {
+    const count6 = bytes.length >> 2;
+    const words = bytes.byteOffset % 4 === 0 ? new Int32Array(bytes.buffer, bytes.byteOffset, count6) : new Int32Array(bytes.slice(0, count6 << 2).buffer);
+    const last = count6 - 1;
+    let at = 0;
+    for (; at < last; at += 2) {
+      h1 = imul(h1 ^ words[at], LANE1);
+      h2 = imul(h2 ^ words[at + 1], LANE2);
+    }
+    if (at < count6) h1 = imul(h1 ^ words[at], LANE1);
+    for (let tail = count6 << 2; tail < bytes.length; tail += 1) h2 = imul(h2 ^ bytes[tail], LANE2);
+    return [h1, h2, bytes.length];
+  }
+  function finalise(h1, h2, length) {
+    h1 = imul(h1 ^ length, LANE1);
+    h1 = imul(h1 ^ h1 >>> 16, 2246822507);
+    h1 ^= imul(h2 ^ h2 >>> 13, 3266489909);
+    h2 = imul(h2 ^ h2 >>> 16, 2246822507);
+    h2 ^= imul(h1 ^ h1 >>> 13, 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  }
+  var imul = Math.imul;
+  var LANE1 = 2654435761 | 0;
+  var LANE2 = 1597334677 | 0;
+  var SEED1 = 3735928559 | 0;
+  var SEED2 = 1103547991 | 0;
+  var prefixShape = null;
+  var prefixState = [SEED1, SEED2];
+  function prefixLanes(shape) {
+    if (prefixShape !== shape) {
+      prefixState = absorb(SEED1, SEED2, `${shape}
+`);
+      prefixShape = shape;
+    }
+    return prefixState;
+  }
+  function absorb(h1, h2, text4) {
+    const length = text4.length;
+    const whole = length - (length & 3);
+    let at = 0;
+    for (; at < whole; at += 4) {
+      h1 = imul(h1 ^ text4.charCodeAt(at), LANE1);
+      h2 = imul(h2 ^ text4.charCodeAt(at + 1), LANE2);
+      h1 = imul(h1 ^ text4.charCodeAt(at + 2), LANE1);
+      h2 = imul(h2 ^ text4.charCodeAt(at + 3), LANE2);
+    }
+    for (; at < length; at += 1) {
+      if ((at & 1) === 0) h1 = imul(h1 ^ text4.charCodeAt(at), LANE1);
+      else h2 = imul(h2 ^ text4.charCodeAt(at), LANE2);
+    }
+    return [h1, h2];
+  }
+  var UPSERT_BATCH_BYTES = 512 * 1024;
+  function batchEnd(items, from, maxCount, maxBytes = UPSERT_BATCH_BYTES) {
+    let size = 0;
+    let at = from;
+    while (at < items.length) {
+      const weight = utf8Length(JSON.stringify(items[at]));
+      if (at > from && (size + weight > maxBytes || at - from >= maxCount)) break;
+      size += weight;
+      at += 1;
+    }
+    return at;
+  }
+
+  // src/sources/ids.ts
+  function platformId(slug) {
+    let crc = 4294967295;
+    for (let i = 0; i < slug.length; i += 1) {
+      const code = slug.charCodeAt(i);
+      if (code < 256) {
+        crc = CRC_TABLE2[(crc ^ code) & 255] ^ crc >>> 8;
+      } else {
+        crc ^= code;
+        for (let bit = 0; bit < 8; bit += 1) crc = crc & 1 ? crc >>> 1 ^ 3988292384 : crc >>> 1;
+      }
+    }
+    return (crc ^ 4294967295) >>> 0 & 2147483647;
+  }
+  var CRC_TABLE2 = (() => {
+    const table2 = new Int32Array(256);
+    for (let n = 0; n < 256; n += 1) {
+      let c = n;
+      for (let k = 0; k < 8; k += 1) c = c & 1 ? c >>> 1 ^ 3988292384 : c >>> 1;
+      table2[n] = c;
+    }
+    return table2;
+  })();
+  function identityKey(title) {
+    return (ASCII_ONLY2.test(title) ? title : title.normalize("NFKD").replace(/\p{M}/gu, "")).toLowerCase().replace(/[^0-9a-z]+/g, " ").trim();
+  }
+  var ASCII_ONLY2 = /^[\x00-\x7f]*$/;
+  function gameDigest(parts) {
+    return parts.map((part) => part.sha1 ? part.sha1.toLowerCase() : `${part.crc32.toLowerCase()}:${part.size ?? ""}`).sort().join(",");
+  }
+  function assignIds(platformSlug, games, reserved = /* @__PURE__ */ new Set()) {
+    const keys = games.map((game) => identityKey(game.title) || game.title.toLowerCase());
+    const bases = keys.map((key) => platformId(`${platformSlug}|${key}`));
+    const order = games.map((_, index) => index).sort((a, b) => compare2(keys[a], keys[b]) || compare2(games[a].digest, games[b].digest));
+    const taken = new Set(bases);
+    const claimed = /* @__PURE__ */ new Set();
+    const ids = new Array(games.length).fill(0);
+    const losers = [];
+    for (const index of order) {
+      const base2 = bases[index];
+      if (!claimed.has(base2) && !reserved.has(base2)) {
+        claimed.add(base2);
+        ids[index] = base2;
+      } else {
+        losers.push(index);
+      }
+    }
+    for (const index of losers) {
+      const seed = `${platformSlug}|${keys[index]}#${games[index].digest}`;
+      let id = platformId(seed);
+      for (let attempt = 2; taken.has(id) || reserved.has(id); attempt += 1) id = platformId(`${seed}#${attempt}`);
+      taken.add(id);
+      ids[index] = id;
+    }
+    return ids;
+  }
+  function compare2(a, b) {
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+
+  // src/romm/names.ts
+  function wantsFullTitles(headers) {
+    const agent = Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === "user-agent")?.[1] ?? "";
+    return /go-http-client|grout/i.test(agent);
+  }
+  var TRAILING_GROUPS = /(?:\s*(?:\([^)]*\)|\[[^\]]*\]))+\s*$/;
+  function withoutTags(name, extension = false) {
+    const stem2 = extension ? name.replace(/\.(([a-z]+\.)*\w+)$/i, "").trim() : name;
+    return stem2.replace(TRAILING_GROUPS, "").trim() || stem2;
+  }
+  var ARGOSY_KEYWORDS = ["beta", "proto", "debug", "demo", "sample", "pirate", "unl", "aftermarket"];
+  var MARKERS = /* @__PURE__ */ new Set([
+    "beta",
+    "proto",
+    "prototype",
+    "debug",
+    "debugged",
+    "demo",
+    "demonstration",
+    "sample",
+    "sampler",
+    "pirate",
+    "unl",
+    "unlicensed",
+    "aftermarket"
+  ]);
+  var COMPANY = /\b(?:Ltd|Limited|Inc|Corp|Co|GmbH|plc|Software|Soft|Games|Publishing|Entertainment)\.?$/i;
+  function misreadAsRelease(tag) {
+    const lower = tag.trim().toLowerCase();
+    if (!ARGOSY_KEYWORDS.some((keyword) => lower.startsWith(keyword))) return false;
+    const first = /^[a-z]+/.exec(lower)?.[0] ?? "";
+    return !MARKERS.has(first) || COMPANY.test(tag.trim());
+  }
+  function misreadAsHack(group, kind) {
+    if (kind === "hack") return false;
+    const lower = group.trim().toLowerCase();
+    return /^h[0-9a-z ]*$/.test(lower) && !/^h\d*(?:\s.*)?$/.test(lower);
+  }
+  function argosySafe(name, kind, hacks) {
+    return name.replace(/\(([^()]*)\)|\[([^[\]]*)\]/g, (whole, paren, bracket) => {
+      if (paren !== void 0) return paren.split(",").some(misreadAsRelease) ? `[${paren}]` : whole;
+      return hacks && bracket !== void 0 && misreadAsHack(bracket, kind) ? `(${bracket})` : whole;
+    });
+  }
+  function fileSafe2(name) {
+    const safe = name.replace(/\s*:\s+/g, " - ").replace(/[:/\\|]+/g, "-").replace(/[*?"<>%\x00-\x1f]/g, "").replace(/\s+/g, " ").replace(/[. ]+$/, "").trim();
+    return safe === "" ? "file" : safe;
+  }
+  function sameFileName(asked, listed2) {
+    if (asked === listed2) return true;
+    const key = nameKey2(asked);
+    return key !== "" && key === nameKey2(listed2);
+  }
+  function nameKey2(name) {
+    return name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
+  }
+
+  // src/index-catalogue.ts
+  function toGame(slug, stored, stamp) {
+    const first = stored.parts[0];
+    const { region, revision } = first ? { region: first.region, revision: first.revision } : parseQualifiers(stored.title);
+    const parts = stored.parts.map((part) => ({
+      romName: part.rom,
+      size: part.size ?? 0,
+      crc32: part.crc32,
+      md5: "",
+      sha1: part.sha1
+    }));
+    const fsName = parts.length === 1 && first ? clientFileName(slug, stored.title, first.rom) : setFileName(stored.title);
+    return {
+      id: stored.id,
+      platformSlug: slug,
+      title: stored.title,
+      fsName,
+      ...stored.setName === void 0 || stored.setName === "" ? {} : { setName: stored.setName },
+      region,
+      revision,
+      parts,
+      ...stored.kind === void 0 ? {} : { kind: stored.kind },
+      ...stamp === null ? {} : stamp
+    };
+  }
+  var PNG_CART_PLATFORMS = /* @__PURE__ */ new Set(["pico-8", "pico"]);
+  function clientFileName(slug, title, rom2) {
+    if (PNG_CART_PLATFORMS.has(slug) && /\.p8$/i.test(rom2)) return fileSafe2(`${rom2}.png`);
+    const extensions = resolvePlatform(slug)?.extensions ?? [];
+    const dot = rom2.lastIndexOf(".");
+    const extension = dot > 0 ? rom2.slice(dot + 1).toLowerCase() : "";
+    const stem2 = dot > 0 ? rom2.slice(0, dot) : rom2;
+    const named2 = saysNoGame(stem2, title) ? `${title.trim()}${rom2.slice(stem2.length)}` : rom2;
+    if (extensions.length === 0 || extensions.includes(extension)) return fileSafe2(argosySafe(named2, void 0, false));
+    return fileSafe2(argosySafe(`${title.trim()}.${extensions[0]}`, void 0, false));
+  }
+  var DISK_PART = /^(?:[a-d]|\d|(?:(?:main|boot|dis[ck]|sys|system|omake|program|data)[\s_-]*\d{0,2}[\s_-]*)+)$/i;
+  function saysNoGame(stem2, title) {
+    return DISK_PART.test(stem2) && !title.toLowerCase().startsWith(stem2.toLowerCase());
+  }
+  function setFileName(title) {
+    return fileSafe2(argosySafe(title, void 0, false));
+  }
+  var recordMemo = /* @__PURE__ */ new Map();
+  var setMemo = /* @__PURE__ */ new WeakMap();
+  var withheldMemo = /* @__PURE__ */ new WeakMap();
+  var ruledMemo = /* @__PURE__ */ new WeakMap();
+  var positionsMemo = /* @__PURE__ */ new WeakMap();
+  function rememberedRecords(kv, key, revKey) {
+    return async (slug) => {
+      const rev = revKey === void 0 ? null : await kv.get(revKey(slug));
+      const held3 = recordMemo.get(slug);
+      if (rev !== null && held3 !== void 0 && held3.rev === rev) return held3.view;
+      const raw = await kv.get(key(slug));
+      if (raw === null) {
+        recordMemo.delete(slug);
+        return null;
+      }
+      if (held3 !== void 0 && held3.raw === raw) {
+        held3.rev = rev;
+        return held3.view;
+      }
+      let view = null;
+      try {
+        const parsed2 = JSON.parse(raw);
+        if (Array.isArray(parsed2.ids)) {
+          view = {
+            ids: parsed2.ids.filter((id) => typeof id === "string"),
+            at: typeof parsed2.at === "string" ? parsed2.at : "",
+            ...parsed2.leaving === void 0 ? {} : { leaving: true }
+          };
+        }
+      } catch {
+        view = null;
+      }
+      recordMemo.set(slug, { raw, view, rev });
+      return view;
+    };
+  }
+  var IndexCatalogue = class {
+    /**
+     * `archiveAccount` says whether an archive.org account is saved: without one, the games only
+     * En-ROMs supplies (`PlatformMeta.accountOnly`, ADR-0091) are not answered by any lookup, as the
+     * publish leaves them out, so nothing offers a game no source could download.
+     */
+    constructor(store, published, visibility, leftOutPlatforms2, archiveAccount) {
+      /** Every listed platform's metadata, read once per instance; it changes only on ingest. */
+      this.counts = null;
+      /** The metadata of the platforms asked for by name ({@link entryOf}); null for one not listed. */
+      this.entries = /* @__PURE__ */ new Map();
+      /** One published-id set per platform per request. A browse walks a platform or two. */
+      this.publishedSets = /* @__PURE__ */ new Map();
+      /** The published records as read, before the viewer's Rules take anything out. */
+      this.records = /* @__PURE__ */ new Map();
+      /** The platforms read as having no published record: not one whose record could not be read. */
+      this.neverPublished = /* @__PURE__ */ new Set();
+      /** Each platform's times (ADR-0074), worked out once per instance. */
+      this.stamps = /* @__PURE__ */ new Map();
+      /** How many of each platform's published ids the viewer's Rules hid, for `platforms()`. */
+      this.hiddenCounts = /* @__PURE__ */ new Map();
+      /** Whether each platform's index blob is marked lost, read once per instance. */
+      this.lostFlags = /* @__PURE__ */ new Map();
+      /** The answer of {@link archiveAccount}, read once per instance. */
+      this.accountSaved = null;
+      /** Each platform's games that only an account could download, while none is saved, by id. */
+      this.withheldIds = /* @__PURE__ */ new Map();
+      this.store = store;
+      this.published = published;
+      this.visibility = visibility ?? null;
+      this.leftOut_ = leftOutPlatforms2 ?? null;
+      this.archiveAccount = archiveAccount ?? null;
+    }
+    /**
+     * The platform's games that only an archive.org account could download, while none is saved: empty
+     * with an account, or when the platform has none. Read once per platform per instance.
+     */
+    async withheld(slug) {
+      const held3 = this.withheldIds.get(slug);
+      if (held3 !== void 0) return held3;
+      let withheld = { ids: /* @__PURE__ */ new Set(), revision: "" };
+      if (this.archiveAccount !== null) {
+        const meta = await this.store.platform(slug).catch(() => null);
+        const only = meta?.accountOnly ?? [];
+        if (only.length > 0) {
+          this.accountSaved ??= await this.archiveAccount().catch(() => false);
+          if (!this.accountSaved) withheld = { ids: new Set(only), revision: `${meta.builtAt}:${meta.blob.ref}` };
+        }
+      }
+      this.withheldIds.set(slug, withheld);
+      return withheld;
+    }
+    /** The published record, read once per instance; `null` for never published or unreadable. */
+    async record(slug) {
+      if (this.published === void 0) return null;
+      if (this.records.has(slug)) return this.records.get(slug) ?? null;
+      let view = null;
+      try {
+        view = await this.published(slug);
+        if (view === null) this.neverPublished.add(slug);
+      } catch {
+        view = null;
+      }
+      this.records.set(slug, view);
+      return view;
+    }
+    /**
+     * When this platform's games last changed for a client (ADR-0074): created at its last import,
+     * updated at that or its last finished publish, whichever is later. `null` when neither is known.
+     *
+     * **A platform's time, not a game's.** What a client is shown of a game changes by an import
+     * (titles, files) or a publish (which games 1G1R keeps, the clone list, the covers' host), and both
+     * happen a platform at a time. Both times are read for a browse anyway: the import's from the
+     * platform metadata, the publish's from the record the published set comes from.
+     */
+    async stamp(slug) {
+      if (this.stamps.has(slug)) return this.stamps.get(slug) ?? null;
+      const builtAt = this.counts !== null ? this.counts.get(slug)?.builtAt ?? "" : (await this.store.platform(slug).catch(() => null))?.builtAt ?? "";
+      const publishedAt = (await this.record(slug))?.at ?? "";
+      const built = Date.parse(builtAt);
+      const published = Date.parse(publishedAt);
+      let stamp = null;
+      if (!Number.isNaN(built) || !Number.isNaN(published)) {
+        const updatedAt = Number.isNaN(published) || !Number.isNaN(built) && built >= published ? builtAt : publishedAt;
+        stamp = { createdAt: Number.isNaN(built) ? updatedAt : builtAt, updatedAt };
+      }
+      this.stamps.set(slug, stamp);
+      return stamp;
+    }
+    /**
+     * Whether this platform's games changed after `after` (epoch ms). A platform with no time counts
+     * as changed: answering it again costs a client a page, and leaving it out could lose its games.
+     */
+    async changedAfter(slug, after) {
+      const stamp = await this.stamp(slug);
+      return stamp === null || Date.parse(stamp.updatedAt) > after;
+    }
+    /**
+     * What publish surfaced for this platform, or `null` for "unknown, show everything".
+     *
+     * Cached per instance because one browse reads the same platform several times (count,
+     * then page), and because a failure to read the record must not fail the browse: an
+     * unreadable published set is a platform whose selection we cannot state, which is the
+     * same answer as never having published.
+     */
+    async publishedSet(slug) {
+      if (this.publishedSets.has(slug)) return this.publishedSets.get(slug) ?? null;
+      const record = (await this.record(slug))?.ids ?? null;
+      let ids = record;
+      const { ids: withheld, revision } = await this.withheld(slug);
+      if (withheld.size > 0 && ids === null) {
+        const all = await this.store.ids(slug);
+        if (all.length > 0) ids = all.filter((id) => !withheld.has(id)).map((id) => gameExternalId(slug, id));
+      } else if (withheld.size > 0 && ids !== null) {
+        let held3 = withheldMemo.get(ids);
+        if (held3?.revision !== revision) {
+          const external = new Set([...withheld].map((id) => gameExternalId(slug, id)));
+          held3 = { revision, ids: ids.filter((id) => !external.has(id)) };
+          withheldMemo.set(ids, held3);
+        }
+        ids = held3.ids;
+      }
+      let set = null;
+      if (ids !== null) {
+        const hidden = this.visibility === null || record === null ? /* @__PURE__ */ new Set() : await this.visibility.hiddenAmong(slug, ids);
+        if (hidden.size === 0) {
+          set = setMemo.get(ids) ?? new Set(ids);
+          setMemo.set(ids, set);
+        } else {
+          const held3 = ruledMemo.get(ids);
+          if (held3 !== void 0 && held3.hidden.size === hidden.size && [...hidden].every((id) => held3.hidden.has(id))) set = held3.set;
+          else ruledMemo.set(ids, { hidden, set: set = new Set(ids.filter((id) => !hidden.has(id))) });
+        }
+        this.hiddenCounts.set(slug, hidden.size);
+      }
+      this.publishedSets.set(slug, set);
+      return set;
+    }
+    /**
+     * The game, or `null` when the viewer's Rules hide it or it is withheld for want of an account ({@link withheld}).
+     *
+     * By id a game is looked up in the index, which keeps every record so a 1G1R variant stays
+     * resolvable (by hash only a published one answers, {@link byHashHit}). A Rule is not 1G1R: a game the owner hid must answer 404 here, as
+     * RomM does for a ROM it does not have, or a client that cached its id keeps opening it.
+     */
+    async unlessHidden(game) {
+      if ((await this.withheld(game.platformSlug)).ids.has(game.id)) return null;
+      if (this.visibility === null) return game;
+      const externalId = gameExternalId(game.platformSlug, game.id);
+      const hidden = await this.visibility.isHidden(
+        game.platformSlug,
+        externalId,
+        async () => ((await this.record(game.platformSlug))?.ids ?? []).includes(externalId)
+      );
+      return hidden ? null : game;
+    }
+    /**
+     * How many games of this platform the library holds.
+     *
+     * The published set can name an id the index no longer has, so it is clamped to the
+     * index count; over-reporting is the direction that makes a client ask for a page that
+     * does not exist.
+     */
+    kept(published, indexCount) {
+      return published === null ? indexCount : Math.min(published.size, indexCount);
+    }
+    async platformName(slug) {
+      const entry2 = await this.entryOf(slug);
+      return entry2 === null ? null : entry2.label || displayName(slug);
+    }
+    /**
+     * The platforms the owner took out: not listed, their games not paged, while their index stays for a
+     * return (`leftOutPlatforms`). Ether's library drops them at the next maintenance run.
+     */
+    async leftOut() {
+      return this.leftOut_ === null ? null : await this.leftOut_().catch(() => null);
+    }
+    /** One platform's metadata, null for one not listed: one read, where {@link platformCounts} is one a platform. */
+    async entryOf(slug) {
+      if (this.counts !== null) return this.counts.get(slug) ?? null;
+      const held3 = this.entries.get(slug);
+      if (held3 !== void 0) return held3;
+      let entry2 = null;
+      if (!(await this.leftOut())?.has(slug) && slug in (await this.store.meta()).platforms) {
+        const meta = await this.store.platform(slug);
+        if (meta !== null) entry2 = { label: meta.label, games: meta.games, builtAt: meta.builtAt ?? "" };
+      }
+      this.entries.set(slug, entry2);
+      return entry2;
+    }
+    async platformCounts() {
+      if (this.counts) return this.counts;
+      const out = /* @__PURE__ */ new Map();
+      const leftOut = await this.leftOut();
+      for (const meta of await this.store.platforms()) {
+        if (leftOut?.has(meta.slug)) continue;
+        out.set(meta.slug, { label: meta.label, games: meta.games, builtAt: meta.builtAt ?? "" });
+      }
+      this.counts = out;
+      return out;
+    }
+    /** Called after an ingest so the next request sees the new platforms. */
+    invalidate() {
+      this.counts = null;
+      this.entries.clear();
+      this.stamps.clear();
+      this.lostFlags.clear();
+    }
+    /**
+     * Whether this platform's games cannot be listed now: its index blob is known to be gone
+     * (`idx:v1:<slug>:lost`), or it was put back after a removal cut off part-way and is not written again
+     * yet. The second read as a platform that published nothing, and `roms/identifiers` told a device to
+     * delete all of it; listed whole instead, it would show what a Rule hides.
+     *
+     * **Nor one never published.** Imported and not yet written to Ether, only its index can be listed: every
+     * hack, demo and cracked copy the settings and 1G1R leave out. Seen on a clean install of 1.0.0, where the
+     * Commodore 64 listed 91,742 games until its publish ended and about 13,000 after. A record that could not
+     * be *read* is not this: that platform is listed whole, as {@link publishedSet} says.
+     *
+     * Read from the flag, one KV read, not by probing the blob: a read that finds the blob gone sets
+     * the flag itself (`IndexStore.readSpan`), and {@link page} looks again after its walk for exactly
+     * that case. `fresh` re-reads a flag this instance already holds.
+     */
+    async isLost(slug, fresh = false) {
+      if (!fresh && this.lostFlags.has(slug)) return this.lostFlags.get(slug);
+      let lost = false;
+      try {
+        lost = await this.store.lost(slug);
+      } catch {
+        lost = false;
+      }
+      lost ||= (await this.record(slug))?.leaving === true || await this.unpublished(slug);
+      this.lostFlags.set(slug, lost);
+      return lost;
+    }
+    /** A platform of the catalogue Ether holds nothing of yet: it was imported and never published ({@link isLost}). */
+    async unpublished(slug) {
+      await this.record(slug);
+      return this.neverPublished.has(slug) && await this.entryOf(slug) !== null;
+    }
+    /** {@link Catalogue.unavailable}: every platform {@link isLost} answers true for, sorted. */
+    async unavailable() {
+      const out = [];
+      for (const slug of await this.slugs()) if (await this.isLost(slug)) out.push(slug);
+      return out;
+    }
+    async platforms() {
+      const counts = await this.platformCounts();
+      const out = [];
+      for (const [slug, entry2] of counts.entries()) {
+        if (await this.isLost(slug)) continue;
+        const records = this.kept(await this.publishedSet(slug), entry2.games);
+        if (records === 0 && (this.hiddenCounts.get(slug) ?? 0) > 0) continue;
+        out.push({ slug, name: await this.platformName(slug), records });
+      }
+      return out.sort((a, b) => a.slug.localeCompare(b.slug));
+    }
+    /**
+     * A page, with every platform whose index is lost left out of **both** `items` and `total`.
+     *
+     * Without a search this slices across platforms in order, reading only the shards the window
+     * needs. With one it walks the matches in batches and stops once the window is filled.
+     *
+     * **Why out, and not 503** (ADR-0028). Before this a lost platform still counted in `total` and
+     * contributed no items, so a page answered `total: 4000, items: []`, which no client reads
+     * correctly. A 503 for the whole listing would stop every client's sync while one of 73 platforms
+     * is rebuilt. Left out, the answer is consistent: Grout pages until a short page and stops;
+     * Argosy treats a short page as the end and deletes nothing on it, reconciling deletions only
+     * from `/api/roms/identifiers` — which answers 503 while any platform is lost (ADR-0073), so no
+     * client is told to delete a lost platform's games.
+     *
+     * A blob found gone *during* the walk (evicted since anything last read it) is marked lost by the
+     * read itself, so the walk is checked afterwards and run once more without it.
+     *
+     * **A page asked of a lost platform by name throws {@link CatalogueUnavailable}** (ADR-0073), which
+     * the router answers 503: the platform is no longer listed, and an empty page would read as "this
+     * platform has no games", which Argosy turns into deleting its rows. A failed fetch it reads as a
+     * failed sync of that platform and deletes nothing.
+     */
+    async page(options) {
+      const requested = options.platformSlugs !== void 0 ? [...new Set(options.platformSlugs)].sort((a, b) => a.localeCompare(b)) : options.platformSlug !== void 0 ? [options.platformSlug] : await this.slugs();
+      const named2 = options.platformSlugs !== void 0 || options.platformSlug !== void 0;
+      if (named2) {
+        const lost = [];
+        for (const slug of requested) if (await this.isLost(slug)) lost.push(slug);
+        if (lost.length > 0) throw new CatalogueUnavailable(lost);
+      }
+      const after = options.updatedAfter;
+      const wanted = [];
+      for (const slug of requested) if (after === void 0 || await this.changedAfter(slug, after)) wanted.push(slug);
+      const answer = await this.checkedPage(wanted, named2, options);
+      if (options.search === void 0 || answer.total > 0) return answer;
+      const words = searchWords(options.search);
+      if (words.length === 0 || words.length === 1 && words[0] === options.search.toLowerCase()) return answer;
+      return await this.checkedPage(wanted, named2, { ...options, words });
+    }
+    /** {@link pageOf} over the platforms still in Ether, read again if one was lost meanwhile. */
+    async checkedPage(wanted, named2, options) {
+      let answer = { items: [], total: 0 };
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const slugs = [];
+        const lost = [];
+        for (const slug of wanted) (await this.isLost(slug) ? lost : slugs).push(slug);
+        if (named2 && lost.length > 0) throw new CatalogueUnavailable(lost);
+        const read2 = /* @__PURE__ */ new Set();
+        answer = await this.pageOf(slugs, options, read2);
+        let changed = false;
+        for (const slug of read2) if (await this.isLost(slug, true)) changed = true;
+        if (!changed) break;
+      }
+      return answer;
+    }
+    async pageOf(slugs, options, read2) {
+      const needle = options.search?.toLowerCase();
+      const items = [];
+      let total = 0;
+      let skip = options.offset;
+      for (const slug of slugs) {
+        const indexCount = (await this.entryOf(slug))?.games ?? 0;
+        const matched = needle === void 0 ? null : await this.store.matches(slug, needle, options.words);
+        if (matched !== null && matched.length === 0) {
+          read2.add(slug);
+          continue;
+        }
+        const published = await this.publishedSet(slug);
+        if (needle === void 0) {
+          const kept3 = this.kept(published, indexCount);
+          total += kept3;
+          if (skip >= kept3) {
+            skip -= kept3;
+            continue;
+          }
+          if (items.length >= options.limit) continue;
+          read2.add(slug);
+          const stamp2 = await this.stamp(slug);
+          if (published === null) {
+            const take = options.limit - items.length;
+            const stored = await this.store.games(slug, skip, take);
+            for (const game of stored) items.push(toGame(slug, game, stamp2));
+            skip = 0;
+            continue;
+          }
+          await this.collect(slug, published, skip, options.limit, items, stamp2);
+          skip = 0;
+          continue;
+        }
+        read2.add(slug);
+        if (matched !== null) {
+          const kept3 = published === null ? matched : matched.filter((id) => published.has(gameExternalId(slug, id)));
+          total += kept3.length;
+          if (skip < kept3.length && items.length < options.limit) {
+            const window = kept3.slice(skip, skip + (options.limit - items.length));
+            const stamp2 = await this.stamp(slug);
+            for (const game of await this.store.gamesByIds(slug, window)) {
+              if (game !== null) items.push(toGame(slug, game, stamp2));
+            }
+          }
+          skip = Math.max(0, skip - kept3.length);
+          continue;
+        }
+        let seen = 0;
+        let offset = 0;
+        const stamp = await this.stamp(slug);
+        while (offset < indexCount) {
+          const batch = await this.store.games(slug, offset, 500);
+          if (batch.length === 0) break;
+          for (const game of batch) {
+            if (published !== null && !published.has(gameExternalId(slug, game.id))) continue;
+            const title = game.title.toLowerCase();
+            if (options.words === void 0 ? !title.includes(needle) : !options.words.every((word) => title.includes(word))) continue;
+            seen += 1;
+            if (seen > skip && items.length < options.limit) items.push(toGame(slug, game, stamp));
+          }
+          offset += batch.length;
+        }
+        total += seen;
+        skip = Math.max(0, skip - seen);
+      }
+      return { items, total };
+    }
+    /**
+     * Fill `items` with the kept games of one platform, starting at position `skip`.
+     *
+     * Reads from the start because a published set is a membership test, not a position:
+     * there is no way to ask the index for "the 40th game that is also in this set". Only
+     * reached for a platform this page actually lands in, and it stops as soon as the page is
+     * full, so a deep offset costs one pass over that platform and never over the others.
+     */
+    async collect(slug, published, skip, limit, items, stamp) {
+      const positions = await this.publishedPositions(slug, published);
+      const window = positions.slice(skip, skip + (limit - items.length));
+      for (const game of await this.store.gamesAtPositions(slug, Array.from(window))) {
+        if (game !== null) items.push(toGame(slug, game, stamp));
+      }
+    }
+    /**
+     * Where a platform's published games sit in its index, in index order: worked out once from the
+     * ids (numbers, no game decoded) and kept for as long as the same published set and index are.
+     */
+    async publishedPositions(slug, published) {
+      const meta = await this.store.platform(slug);
+      const ref2 = meta?.blob?.ref ?? "";
+      const held3 = positionsMemo.get(published);
+      if (held3 !== void 0 && held3.slug === slug && held3.ref === ref2) return held3.positions;
+      const ids = await this.store.ids(slug);
+      const out = new Int32Array(ids.length);
+      let kept3 = 0;
+      for (let at = 0; at < ids.length; at += 1) if (published.has(gameExternalId(slug, ids[at]))) out[kept3++] = at;
+      const positions = out.slice(0, kept3);
+      positionsMemo.set(published, { slug, ref: ref2, positions });
+      return positions;
+    }
+    /** {@link publishedSet} for a list made elsewhere, such as a series: the ids it may name, or null for any. */
+    async listedIds(slug) {
+      if (await this.isLost(slug)) return /* @__PURE__ */ new Set();
+      return await this.publishedSet(slug);
+    }
+    /**
+     * Every external id a client should hold for this platform.
+     *
+     * The published set when there is one. A platform never published throws, as a lost one does
+     * ({@link isLost}): omitting it from `/api/roms/identifiers` is how a client is told to **delete all of
+     * it**, and a device may hold its games (`snes`, live, had 3,677 items and no record after a deadline
+     * killed its publish). A record that could not be read answers the whole index, as `page` does.
+     */
+    async externalIds(slug) {
+      if ((await this.record(slug))?.leaving === true || await this.unpublished(slug)) throw new CatalogueUnavailable([slug]);
+      const published = await this.publishedSet(slug);
+      if (published !== null) return [...published];
+      const ids = await this.store.ids(slug);
+      if (ids.length === 0 && (((await this.entryOf(slug))?.games ?? 0) > 0 || await this.isLost(slug))) {
+        throw new CatalogueUnavailable([slug]);
+      }
+      return ids.map((id) => gameExternalId(slug, id));
+    }
+    /**
+     * The game with this id, `null` when no platform holds it or a Rule hides it.
+     *
+     * Throws {@link CatalogueUnavailable} when the id is known (`idx:v1:taken` places it) but its
+     * platform's index blob is gone: a 404 would read as "this ROM no longer exists".
+     */
+    async item(id) {
+      const location = await this.store.locate(id);
+      if (!location) return null;
+      const stored = await this.store.game(location.slug, location.gameId);
+      if (stored === null && await this.isLost(location.slug, true)) throw new CatalogueUnavailable([location.slug]);
+      return stored ? this.unlessHidden(toGame(location.slug, stored, await this.stamp(location.slug))) : null;
+    }
+    async bySha1(sha1) {
+      return await this.byHashHit(await this.store.bySha1(sha1));
+    }
+    async byCrc32(crc323, size) {
+      return await this.byHashHit(await this.store.byCrc32(crc323, size));
+    }
+    /**
+     * The game a checksum names, or `null` when a Rule hides it or publish left it out.
+     *
+     * **Unlike a lookup by id, a lookup by hash answers only a published game.** A hash names one dump,
+     * and a client asking it holds that file and will download what it is told: a 1G1R variant publish
+     * left out has no Ether item, so its content route has nothing to stream. Nor has any game of a
+     * platform never published.
+     */
+    async byHashHit(hit) {
+      if (!hit) return null;
+      const stored = await this.store.game(hit.slug, hit.gameId);
+      if (!stored) return null;
+      const game = toGame(hit.slug, stored, await this.stamp(hit.slug));
+      return await this.isPublished(game) ? this.unlessHidden(game) : null;
+    }
+    /**
+     * Whether publish made this game an Ether item, so its download has something behind it: `false`
+     * for a 1G1R variant its platform's published record leaves out and for a platform never published,
+     * `true` when the record could not be read.
+     */
+    async isPublished(game) {
+      const published = (await this.record(game.platformSlug))?.ids;
+      if (published === void 0) return !this.neverPublished.has(game.platformSlug);
+      return published.includes(gameExternalId(game.platformSlug, game.id));
+    }
+    /** {@link Catalogue.slugOf}: only the metadata of the platform with that id is read. */
+    async slugOf(id) {
+      const slug = Object.keys((await this.store.meta()).platforms).find((held3) => platformId(held3) === id);
+      return slug !== void 0 && await this.entryOf(slug) !== null ? slug : null;
+    }
+    /** Every platform the index holds, whatever the viewer may see, in the order a listing walks them. */
+    async slugs() {
+      return [...(await this.platformCounts()).keys()].sort((a, b) => a.localeCompare(b));
+    }
+  };
+
+  // src/intake/clone-list.ts
+  var CLONELIST_RETRY_MS = 60 * 60 * 1e3;
+  var FILE_TIMEOUT_MS = 1e4;
+  async function blobExists(host, ref2) {
+    try {
+      return (await host.cache.read(ref2, { offset: 0, length: 1 })).byteLength !== 0;
+    } catch {
+      return false;
+    }
+  }
+  async function refreshCloneList(host, slug, now) {
+    if (CLONE_LISTS[slug] === void 0) return "none";
+    const commit = await cloneListRef(host.kv);
+    const version = cloneListVersion(slug, commit);
+    const ref2 = await host.kv.get(cloneListKey(slug));
+    if (ref2 !== null && ref2 !== "") {
+      if (!await blobExists(host, ref2)) await host.kv.delete(cloneListKey(slug));
+      else if (await host.kv.get(cloneListFetchedKey(slug)) === version) return "fresh";
+    }
+    if (now() < Number(await host.kv.get(cloneListDueKey(slug)) ?? "0")) return "waiting";
+    try {
+      const urls = cloneListFiles(slug).map((file) => cloneListUrl(file, commit));
+      const answers = await host.http.fetchMany(urls.map((url) => ({ url, headers: { accept: "application/json" }, timeoutMs: FILE_TIMEOUT_MS })));
+      const list = readCloneLists(slug, (file) => {
+        const url = cloneListUrl(file, commit);
+        const answer = answers[urls.indexOf(url)];
+        if ("error" in answer) throw new Error(`${url}: ${answer.error.message}`);
+        if (answer.status === 404) return null;
+        if (answer.status !== 200) throw new Error(`${url} answered ${answer.status}`);
+        return JSON.parse(answer.body);
+      });
+      await saveCloneList(host.kv, new BlobStore(host, LIBRARY_KEY), slug, list);
+      await host.kv.put(cloneListFetchedKey(slug), version);
+      for (const key of await host.kv.list(FORMER_CLONE_LISTS)) await host.kv.delete(key);
+      return "fetched";
+    } catch (caught) {
+      console.log(`[clone-list] ${slug}: not fetched: ${caught instanceof Error ? caught.message : String(caught)}`);
+      await host.kv.put(cloneListDueKey(slug), String(now() + CLONELIST_RETRY_MS));
+      return "failed";
+    }
+  }
+
+  // src/intake/published-hashes.ts
+  function publishedHashesKey(slug) {
+    return `pubhash:v1:${slug}`;
+  }
+  function publishOpenKey(slug) {
+    return `pubopen:v1:${slug}`;
+  }
+  var PublishedHashes = class {
+    constructor(host) {
+      /** Ids changed since the hashes were last stored. */
+      this.unsaved = /* @__PURE__ */ new Set();
+      this.host = host;
+    }
+    blobs() {
+      return new BlobStore(this.host, LIBRARY_KEY);
+    }
+    /** Whether a pointer is recorded, without reading the blob behind it. */
+    async has(slug) {
+      const ref2 = await this.host.kv.get(publishedHashesKey(slug));
+      return ref2 !== null && ref2 !== "";
+    }
+    /** Whether a publish began changing this platform's items and none has finished since. */
+    async open(slug) {
+      return await this.host.kv.get(publishOpenKey(slug)) !== null;
+    }
+    /** Note items about to be changed, before the call that changes them. */
+    async changing(slug, ids) {
+      for (const id of ids) this.unsaved.add(id);
+      await this.host.kv.put(publishOpenKey(slug), JSON.stringify([...this.unsaved]));
+    }
+    /** The platform's record of published ids is written: what Ether holds is known. */
+    async finish(slug) {
+      await this.host.kv.delete(publishOpenKey(slug));
+    }
+    /**
+     * The hashes, or `null` when there is no usable record (which means "publish everything"). An item a
+     * destroyed call may have changed has the hash "", which no item has: held by Ether, and written again.
+     */
+    async read(slug) {
+      const saved = await this.readSaved(slug);
+      let unsaved = [];
+      try {
+        unsaved = JSON.parse(await this.host.kv.get(publishOpenKey(slug)) ?? "[]");
+      } catch {
+      }
+      if (!Array.isArray(unsaved) || unsaved.length === 0) return saved;
+      const out = saved ?? /* @__PURE__ */ new Map();
+      for (const id of unsaved) if (typeof id === "string") out.set(id, "");
+      for (const id of unsaved) if (typeof id === "string") this.unsaved.add(id);
+      return out;
+    }
+    async readSaved(slug) {
+      const blobs = this.blobs();
+      const ref2 = await this.host.kv.get(publishedHashesKey(slug));
+      if (ref2 === null || ref2 === "") return null;
+      try {
+        const parsed2 = JSON.parse(utf8Decode(await blobs.read(ref2)));
+        if (parsed2.v !== 3 || parsed2.slug !== slug || parsed2.hashes === null || typeof parsed2.hashes !== "object") {
+          return null;
+        }
+        const out = /* @__PURE__ */ new Map();
+        for (const [id, hash] of Object.entries(parsed2.hashes)) {
+          if (typeof hash === "string") out.set(id, hash);
+        }
+        return out;
+      } catch {
+        return null;
+      }
+    }
+    /**
+     * Store the hashes and point KV at them. Does nothing on a host with no blob cache, which then
+     * publishes in full every time, as it did before this record existed. `ahead`: noted ids still to be
+     * changed, which stay noted.
+     */
+    async write(slug, hashes, ahead = []) {
+      const blobs = this.blobs();
+      const document = { v: 3, slug, hashes: Object.fromEntries(hashes) };
+      const ref2 = await blobs.putText(`published-hashes-${slug}.json`, JSON.stringify(document));
+      await this.host.kv.put(publishedHashesKey(slug), ref2);
+      if (this.unsaved.size === 0) return;
+      this.unsaved.clear();
+      await this.changing(slug, ahead);
+    }
+    /** Forget the record, for a platform whose items were all deleted. */
+    async clear(slug) {
+      await this.host.kv.delete(publishedHashesKey(slug));
+      await this.finish(slug);
+    }
+  };
+
   // src/intake/sourced.ts
   async function sourcesBuiltAt(host, slug) {
-    const { enabled } = await providerOptions(host);
+    const enabled = await decidingSources(host);
     if (enabled !== void 0 && !enabled.includes("archive_org")) return null;
     return await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(slug);
   }
@@ -16500,18 +19097,18 @@ ${zip}`;
     const wanted = { sha1: new Set(bySha1.keys()), packed: new Set(byPacked.keys()) };
     const matches2 = await new CollectionIndexer(host.kv, { blobs }).exactMatches(slug, blobs, wanted, at, late);
     if (matches2 === null) return null;
-    const held2 = [...matches2.sha1.flatMap((sha1) => bySha1.get(sha1)), ...matches2.packed.flatMap((key) => byPacked.get(key))];
+    const held3 = [...matches2.sha1.flatMap((sha1) => bySha1.get(sha1)), ...matches2.packed.flatMap((key) => byPacked.get(key))];
     if (at === 0) {
-      const { enabled } = await providerOptions(host);
+      const enabled = await decidingSources(host);
       const minerva = enabled !== void 0 && !minervaOn(enabled) ? null : await storedIndex(host, slug).catch(() => null);
-      for (const { sha1 } of minerva?.files ?? []) for (const key of bySha1.get(sha1 ?? "") ?? []) held2.push(key);
+      for (const { sha1 } of minerva?.files ?? []) for (const key of bySha1.get(sha1 ?? "") ?? []) held3.push(key);
     }
-    return { next: matches2.next, held: held2 };
+    return { next: matches2.next, held: held3 };
   }
   async function heldNamed(host, slug, games, found, at, late) {
-    const listed = readsSoftwareList(slug);
+    const listed2 = readsSoftwareList(slug);
     const asked = /* @__PURE__ */ new Map();
-    for (const [key, game] of games) asked.set(key, { title: game.title, wanted: game.parts[0].rom, kind: game.kind ?? null, short: listed ? softwareListNames(game) : [] });
+    for (const [key, game] of games) asked.set(key, { title: game.title, wanted: game.parts[0].rom, kind: game.kind ?? null, short: listed2 ? softwareListNames(game) : [] });
     const blobs = new BlobStore(host, LIBRARY_KEY);
     return await new CollectionIndexer(host.kv, { blobs }).namedMatches(
       slug,
@@ -16527,8 +19124,8 @@ ${zip}`;
     );
   }
   function heldByName(holdings, slug, game, part, skip) {
-    const listed = readsSoftwareList(slug) ? holdings.softwareList(softwareListNames(game), skip) : null;
-    if (listed !== null) return listed;
+    const listed2 = readsSoftwareList(slug) ? holdings.softwareList(softwareListNames(game), skip) : null;
+    if (listed2 !== null) return listed2;
     const named2 = holdings.named(game.title, part.rom, game.kind ?? null, skip);
     if (named2 === null) return null;
     return confidentName(slug, game, part, named2) ? named2 : null;
@@ -16565,10 +19162,10 @@ ${zip}`;
     for (const record of records) {
       if (!HOMEBREW.test(record.gameName)) continue;
       const key = keyOf4(record.gameName);
-      const held2 = best3.get(key);
-      if (held2?.name === record.gameName) continue;
+      const held3 = best3.get(key);
+      if (held3?.name === record.gameName) continue;
       const rank = buildRank(record.gameName);
-      if (held2 === void 0 || newer(rank, held2.rank)) best3.set(key, { name: record.gameName, rank });
+      if (held3 === void 0 || newer(rank, held3.rank)) best3.set(key, { name: record.gameName, rank });
     }
     const dropped = /* @__PURE__ */ new Set();
     const out = records.filter((record) => {
@@ -16602,12 +19199,12 @@ ${zip}`;
         out.push(record);
         continue;
       }
-      const held2 = out[at];
-      if (held2.size !== null && record.size !== null && held2.size !== record.size) continue;
-      const alternates = /* @__PURE__ */ new Set([...held2.altSha1 ?? [], ...record.altSha1 ?? []]);
+      const held3 = out[at];
+      if (held3.size !== null && record.size !== null && held3.size !== record.size) continue;
+      const alternates = /* @__PURE__ */ new Set([...held3.altSha1 ?? [], ...record.altSha1 ?? []]);
       if (record.sha1) alternates.add(record.sha1.toLowerCase());
-      alternates.delete(held2.sha1.toLowerCase());
-      if (alternates.size > 0) out[at] = { ...held2, altSha1: [...alternates].sort() };
+      alternates.delete(held3.sha1.toLowerCase());
+      if (alternates.size > 0) out[at] = { ...held3, altSha1: [...alternates].sort() };
     }
     return out;
   }
@@ -16620,14 +19217,14 @@ ${zip}`;
     return discs.size === 0 ? [...records] : records.filter((record) => !discs.has(record.gameName));
   }
   function withoutOthers(records, others) {
-    const held2 = /* @__PURE__ */ new Set();
+    const held3 = /* @__PURE__ */ new Set();
     for (const record of others) {
-      held2.add(dumpKey(record));
-      if (record.crc32) held2.add(`${record.crc32.toLowerCase()}:${record.size ?? ""}`);
+      held3.add(dumpKey(record));
+      if (record.crc32) held3.add(`${record.crc32.toLowerCase()}:${record.size ?? ""}`);
     }
     const elsewhere = /* @__PURE__ */ new Set();
     for (const record of records) {
-      if (held2.has(dumpKey(record)) || record.crc32 !== "" && held2.has(`${record.crc32.toLowerCase()}:${record.size ?? ""}`)) elsewhere.add(record.gameName);
+      if (held3.has(dumpKey(record)) || record.crc32 !== "" && held3.has(`${record.crc32.toLowerCase()}:${record.size ?? ""}`)) elsewhere.add(record.gameName);
     }
     return elsewhere.size === 0 ? [...records] : records.filter((record) => !elsewhere.has(record.gameName));
   }
@@ -16766,11 +19363,11 @@ ${zip}`;
       return short.every((word, at) => word === long[at]) || a.join("") === b.join("");
     }));
   }
-  function releaseNames(providers) {
+  function releaseNames2(providers) {
     const keys = /* @__PURE__ */ new Map();
     const keyOf4 = (gameName) => {
-      const held2 = keys.get(gameName);
-      if (held2 !== void 0) return held2;
+      const held3 = keys.get(gameName);
+      if (held3 !== void 0) return held3;
       const key = releaseKey(gameName);
       keys.set(gameName, key);
       return key;
@@ -16784,11 +19381,11 @@ ${zip}`;
         const release = keyOf4(gameName);
         const publishers = dates.get(release) ?? /* @__PURE__ */ new Map();
         if (publishers.size === 0) dates.set(release, publishers);
-        const held2 = publishers.get(known.publisher);
-        if (held2 === void 0) publishers.set(known.publisher, { date: known.date, files: 1 });
+        const held3 = publishers.get(known.publisher);
+        if (held3 === void 0) publishers.set(known.publisher, { date: known.date, files: 1 });
         else {
-          held2.files += 1;
-          if (known.date < held2.date) held2.date = known.date;
+          held3.files += 1;
+          if (known.date < held3.date) held3.date = known.date;
         }
       }
     }
@@ -16799,7 +19396,7 @@ ${zip}`;
       const groups = [];
       for (const spelling of spellings) {
         const { date, files } = publishers.get(spelling);
-        const group = groups.find(({ spellings: held2 }) => held2.some((other) => samePublisher2(other, spelling)));
+        const group = groups.find(({ spellings: held3 }) => held3.some((other) => samePublisher2(other, spelling)));
         if (group === void 0) groups.push({ label: spelling, date, files, spellings: [spelling] });
         else {
           group.spellings.push(spelling);
@@ -16810,9 +19407,9 @@ ${zip}`;
       if (groups.length < 2) continue;
       groups.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : b.files - a.files || (a.label < b.label ? -1 : 1));
       const labels = /* @__PURE__ */ new Map();
-      for (const { label, spellings: held2 } of groups.slice(1)) {
+      for (const { label, spellings: held3 } of groups.slice(1)) {
         if (groupName(`x (${label})`) !== `x (${label})`) continue;
-        for (const spelling of held2) labels.set(spelling, label);
+        for (const spelling of held3) labels.set(spelling, label);
       }
       named2.set(release, labels);
     }
@@ -16886,12 +19483,12 @@ ${zip}`;
       const byFile = /* @__PURE__ */ new Map();
       for (const record of records) {
         const key = fileKey(record);
-        const held2 = byFile.get(key);
-        if (held2 === void 0) {
+        const held3 = byFile.get(key);
+        if (held3 === void 0) {
           byFile.set(key, record);
           continue;
         }
-        const [kept3, other] = !ordered && alternate(held2) && !alternate(record) ? [record, held2] : [held2, record];
+        const [kept3, other] = !ordered && alternate(held3) && !alternate(record) ? [record, held3] : [held3, record];
         const alt = /* @__PURE__ */ new Set([...kept3.altSha1 ?? [], ...other.altSha1 ?? []]);
         if (other.sha1 && other.sha1.toLowerCase() !== kept3.sha1.toLowerCase()) alt.add(other.sha1.toLowerCase());
         alt.delete(kept3.sha1.toLowerCase());
@@ -16908,9 +19505,9 @@ ${zip}`;
   }
   function mergeProviders(primary, others, options = {}) {
     const forms = (options.forms ?? []).map((form) => form.toLowerCase());
-    const nameOf3 = forms.length > 0 ? releaseNames([primary, ...others]) : (gameName) => tosecToNoIntro(gameName).name;
+    const nameOf3 = forms.length > 0 ? releaseNames2([primary, ...others]) : (gameName) => tosecToNoIntro(gameName).name;
     const report = { games: /* @__PURE__ */ new Map(), alternates: 0, renamed: 0 };
-    const listed = [];
+    const listed2 = [];
     const byDump = /* @__PURE__ */ new Map();
     const byRelease = /* @__PURE__ */ new Map();
     const releases = /* @__PURE__ */ new Set();
@@ -16918,7 +19515,7 @@ ${zip}`;
     const nameKey3 = (gameName) => groupName(gameName).toLowerCase();
     const add = (records, authority) => {
       const game = { records, authority };
-      listed.push(game);
+      listed2.push(game);
       for (const record of records) {
         byDump.set(dumpKey(record), game);
         for (const alt of record.altSha1 ?? []) byDump.set(alt.toLowerCase(), game);
@@ -16929,11 +19526,11 @@ ${zip}`;
       if (records.length === 1 && !byRelease.has(key)) byRelease.set(key, game);
     };
     const nameByCopy = (owner, better2, authority) => {
-      const held2 = owner.records[0];
+      const held3 = owner.records[0];
       const gameName = owner.records.length > 1 ? groupName(better2.gameName) : better2.gameName;
       if (better2.sha1 === "" || !regionOnly(gameName) || names2.has(nameKey3(gameName))) return;
-      if (owner.records.length === 1 && !isPart(better2.romName) && formRank(better2.romName, forms) <= formRank(held2.romName, forms)) {
-        owner.records[0] = withCopies({ ...better2, gameName }, [held2.sha1, ...held2.altSha1 ?? [], ...better2.altSha1 ?? []]);
+      if (owner.records.length === 1 && !isPart(better2.romName) && formRank(better2.romName, forms) <= formRank(held3.romName, forms)) {
+        owner.records[0] = withCopies({ ...better2, gameName }, [held3.sha1, ...held3.altSha1 ?? [], ...better2.altSha1 ?? []]);
       } else owner.records = owner.records.map((record) => ({ ...record, gameName }));
       owner.authority = authority;
       names2.add(nameKey3(gameName));
@@ -16947,10 +19544,10 @@ ${zip}`;
       const owners = (record.altSha1 ?? []).map((sha1) => byDump.get(sha1.toLowerCase())).filter((game) => game !== void 0 && game.records.length === 1 && regionOnly(game.records[0].gameName));
       const owner = owners.sort((a, b) => a.records[0].gameName < b.records[0].gameName ? -1 : 1)[0];
       if (owner === void 0 || isPart(record.romName)) return false;
-      const held2 = owner.records[0];
+      const held3 = owner.records[0];
       const own = [record.sha1, ...record.altSha1 ?? []].map((sha1) => sha1.toLowerCase()).filter((sha1) => sha1 !== "" && (byDump.get(sha1) ?? owner) === owner);
-      const best3 = formRank(record.romName, forms) < formRank(held2.romName, forms) ? { ...record, gameName: held2.gameName } : held2;
-      owner.records[0] = withCopies(best3, [held2.sha1, ...held2.altSha1 ?? [], ...own]);
+      const best3 = formRank(record.romName, forms) < formRank(held3.romName, forms) ? { ...record, gameName: held3.gameName } : held3;
+      owner.records[0] = withCopies(best3, [held3.sha1, ...held3.altSha1 ?? [], ...own]);
       for (const sha1 of own) byDump.set(sha1, owner);
       return true;
     };
@@ -16969,15 +19566,15 @@ ${zip}`;
         if (known.some((game) => game !== void 0)) {
           const owner = known[0];
           if (records.length === 1 && owner !== void 0 && owner.records.length === 1 && RANK[provider.authority] < RANK[owner.authority]) {
-            const held2 = owner.records[0];
+            const held3 = owner.records[0];
             const better2 = records[0];
-            const free = forms.length === 0 || nameKey3(held2.gameName) === nameKey3(better2.gameName) || !names2.has(nameKey3(better2.gameName));
-            if (dumpKey(held2) === dumpKey(better2) && held2.gameName !== better2.gameName && free) {
-              owner.records[0] = { ...held2, gameName: better2.gameName, romName: better2.romName, ...better2.cloneOf !== void 0 ? { cloneOf: better2.cloneOf } : {} };
+            const free = forms.length === 0 || nameKey3(held3.gameName) === nameKey3(better2.gameName) || !names2.has(nameKey3(better2.gameName));
+            if (dumpKey(held3) === dumpKey(better2) && held3.gameName !== better2.gameName && free) {
+              owner.records[0] = { ...held3, gameName: better2.gameName, romName: better2.romName, ...better2.cloneOf !== void 0 ? { cloneOf: better2.cloneOf } : {} };
               owner.authority = provider.authority;
               names2.add(nameKey3(better2.gameName));
               report.renamed += 1;
-            } else if (forms.length > 0 && held2.gameName !== better2.gameName) nameByCopy(owner, better2, provider.authority);
+            } else if (forms.length > 0 && held3.gameName !== better2.gameName) nameByCopy(owner, better2, provider.authority);
           } else if (forms.length > 0 && records.length === 1 && owner !== void 0 && owner.records.length > 1 && RANK[provider.authority] < RANK[owner.authority]) {
             const better2 = records[0];
             setNames.push(() => {
@@ -17003,9 +19600,9 @@ ${zip}`;
           for (const sha1 of [record.sha1, ...record.altSha1 ?? []]) {
             if (sha1 && foldAlternate(release, record, sha1, byDump)) report.alternates += 1;
           }
-          const held2 = release.records[0];
-          if (formRank(held2.romName, forms) === forms.length && formRank(record.romName, forms) < forms.length && release.records.length === 1 && !isPart(record.romName)) {
-            release.records[0] = withCopies({ ...record, gameName: held2.gameName }, [held2.sha1, ...held2.altSha1 ?? [], ...record.altSha1 ?? []]);
+          const held3 = release.records[0];
+          if (formRank(held3.romName, forms) === forms.length && formRank(record.romName, forms) < forms.length && release.records.length === 1 && !isPart(record.romName)) {
+            release.records[0] = withCopies({ ...record, gameName: held3.gameName }, [held3.sha1, ...held3.altSha1 ?? [], ...record.altSha1 ?? []]);
             for (const sha1 of [record.sha1, ...record.altSha1 ?? []]) if (sha1) byDump.set(sha1.toLowerCase(), release);
           }
           continue;
@@ -17017,7 +19614,7 @@ ${zip}`;
       }
     }
     for (const name of setNames) name();
-    return { records: listed.flatMap((game) => game.authority === "enroms" ? game.records.map((record) => ({ ...record, authority: game.authority })) : game.records), report };
+    return { records: listed2.flatMap((game) => game.authority === "enroms" ? game.records.map((record) => ({ ...record, authority: game.authority })) : game.records), report };
   }
   function publishersDiffer(left, right) {
     const [a, b] = [tosecPublisher(left), tosecPublisher(right)];
@@ -17036,10 +19633,10 @@ ${zip}`;
   function foldAlternate(game, record, sha1, byDump) {
     if (game.records.length !== 1) return false;
     const key = sha1.toLowerCase();
-    const held2 = game.records[0];
-    if (byDump.has(key) || held2.sha1.toLowerCase() === key) return false;
-    if (held2.size !== null && record.size !== null && held2.size !== record.size) return false;
-    game.records[0] = { ...held2, altSha1: [.../* @__PURE__ */ new Set([...held2.altSha1 ?? [], key])].sort() };
+    const held3 = game.records[0];
+    if (byDump.has(key) || held3.sha1.toLowerCase() === key) return false;
+    if (held3.size !== null && record.size !== null && held3.size !== record.size) return false;
+    game.records[0] = { ...held3, altSha1: [.../* @__PURE__ */ new Set([...held3.altSha1 ?? [], key])].sort() };
     byDump.set(key, game);
     return true;
   }
@@ -17250,9 +19847,9 @@ ${zip}`;
     for (const record of game) {
       if (record.source === chosen || !trusted.has(record.source) || !record.sha1) continue;
       const key = `${record.romName.toLowerCase()}|${record.size}`;
-      const held2 = byFile.get(key);
-      if (held2 === void 0) byFile.set(key, /* @__PURE__ */ new Set([record.sha1.toLowerCase()]));
-      else held2.add(record.sha1.toLowerCase());
+      const held3 = byFile.get(key);
+      if (held3 === void 0) byFile.set(key, /* @__PURE__ */ new Set([record.sha1.toLowerCase()]));
+      else held3.add(record.sha1.toLowerCase());
     }
     return (rom2) => {
       if (byFile.size === 0) return void 0;
@@ -17275,16 +19872,16 @@ ${zip}`;
     const out = [];
     for (const record of records) {
       const key = record.sha1 || `${record.crc32}:${record.size}:${record.romName}`;
-      const held2 = at.get(key);
-      if (held2 === void 0) {
+      const held3 = at.get(key);
+      if (held3 === void 0) {
         at.set(key, out.length);
         out.push(record);
         continue;
       }
-      const kept3 = out[held2];
+      const kept3 = out[held3];
       const best3 = namesBetter(record, kept3) ? record : kept3;
       const region = record.region === "" || kept3.region !== "" && kept3.region < record.region ? kept3.region : record.region;
-      out[held2] = best3.region === region ? best3 : { ...best3, region };
+      out[held3] = best3.region === region ? best3 : { ...best3, region };
     }
     return out.map((record) => {
       if (record.region !== "" || record.source !== "Redump" && record.source !== "NoIntros") return record;
@@ -17292,11 +19889,11 @@ ${zip}`;
       return region === void 0 ? record : { ...record, region };
     });
   }
-  function namesBetter(record, held2) {
-    if (record.romName === held2.romName) return false;
+  function namesBetter(record, held3) {
+    if (record.romName === held3.romName) return false;
     const score = (name) => (hasRegion(name) ? 100 : 0) + (name.match(/\(/g)?.length ?? 0);
-    const by = score(record.romName) - score(held2.romName);
-    return by !== 0 ? by > 0 : record.romName < held2.romName;
+    const by = score(record.romName) - score(held3.romName);
+    return by !== 0 ? by > 0 : record.romName < held3.romName;
   }
   function hasRegion(name) {
     return parseQualifiers(name).region !== "";
@@ -17650,9 +20247,9 @@ ${zip}`;
       const bySource = /* @__PURE__ */ new Map();
       for (const record of game) {
         if (record.source === wanted || !record.sha1) continue;
-        const listed = bySource.get(record.source);
-        if (listed === void 0) bySource.set(record.source, [record]);
-        else listed.push(record);
+        const listed2 = bySource.get(record.source);
+        if (listed2 === void 0) bySource.set(record.source, [record]);
+        else listed2.push(record);
       }
       for (const record of [...bySource.values()].flatMap(dedupe)) {
         const authority = authorityOfLabel(record.source);
@@ -17688,8 +20285,8 @@ ${zip}`;
         for (const record of game) {
           if (record.source === wanted || !record.sha1) continue;
           const base2 = taggedName(baseOfName(record.romName));
-          const held2 = tagged.get(record.sha1);
-          if (base2 !== null && (held2 === void 0 || base2.length > held2.length || base2.length === held2.length && base2 < held2)) tagged.set(record.sha1, base2);
+          const held3 = tagged.get(record.sha1);
+          if (base2 !== null && (held3 === void 0 || base2.length > held3.length || base2.length === held3.length && base2 < held3)) tagged.set(record.sha1, base2);
         }
         const nameOf3 = (rom2) => {
           const base2 = baseOfName(rom2.romName);
@@ -17705,10 +20302,10 @@ ${zip}`;
         for (const rom2 of matching) {
           const base2 = nameOf3(rom2);
           if (rank(rom2) !== best3.get(base2)) continue;
-          const held2 = fileGames.get(base2);
-          if (held2 !== void 0 && held2 === rom2.sha1) continue;
-          const name = held2 === void 0 ? base2 : `${base2} [${rom2.crc32 || rom2.sha1.slice(0, 8)}]`;
-          if (held2 === void 0) fileGames.set(base2, rom2.sha1);
+          const held3 = fileGames.get(base2);
+          if (held3 !== void 0 && held3 === rom2.sha1) continue;
+          const name = held3 === void 0 ? base2 : `${base2} [${rom2.crc32 || rom2.sha1.slice(0, 8)}]`;
+          if (held3 === void 0) fileGames.set(base2, rom2.sha1);
           gamesBySource.set(wanted, (gamesBySource.get(wanted) ?? 0) + 1);
           const romName = base2 === baseOfName(rom2.romName) ? rom2.romName : `${base2}${rom2.romName.slice(baseOfName(rom2.romName).length)}`;
           const cloneOf = `${HASHEOUS_GROUP}${rom2.gameName.trim().toLowerCase()}`;
@@ -17845,8 +20442,8 @@ ${zip}`;
     const block = value;
     const raw = block.oneGameOneRom;
     if (typeof raw !== "object" || raw === null) return off;
-    const { enabled, regions, languages, readableOnly, preferOfficial, preferComplete, listed } = raw;
-    const kinds = Array.isArray(listed) ? new Set(listed.filter((kind) => typeof kind === "string" && EVERY_KIND.has(kind))) : DEFAULT_LISTED;
+    const { enabled, regions, languages, readableOnly, preferOfficial, preferComplete, listed: listed2 } = raw;
+    const kinds = Array.isArray(listed2) ? new Set(listed2.filter((kind) => typeof kind === "string" && EVERY_KIND.has(kind))) : DEFAULT_LISTED;
     if (enabled !== true) return { ...off, listed: kinds };
     const list = [];
     const given = Array.isArray(regions) ? [...regions, ...DEFAULT_REGIONS] : [...DEFAULT_REGIONS];
@@ -18223,9 +20820,9 @@ ${zip}`;
     };
   }
   function completesOf(game, selection, cloneGroups) {
-    const held2 = selection.preferComplete === true ? cloneGroups?.completes?.(game.title) ?? null : null;
-    if (held2 === null) return {};
-    return { completes: [...held2.groups.map((group) => `group:${group}`), ...held2.names.map((name) => groupKey(parseQualifiers2(name).base))] };
+    const held3 = selection.preferComplete === true ? cloneGroups?.completes?.(game.title) ?? null : null;
+    if (held3 === null) return {};
+    return { completes: [...held3.groups.map((group) => `group:${group}`), ...held3.names.map((name) => groupKey(parseQualifiers2(name).base))] };
   }
   var NUMBERED_DISC = /\((?:disc|disk|cd)\s*([0-9]+)/i;
   function discsOf(game) {
@@ -18267,9 +20864,9 @@ ${zip}`;
     for (let at = 0; at < keysOf2.length; at += 1) {
       const disc2 = discAt(at);
       if (disc2 === null || disc2 === void 0) continue;
-      const held2 = bySize.get(disc2.size);
-      if (held2 === void 0) bySize.set(disc2.size, [at]);
-      else held2.push(at);
+      const held3 = bySize.get(disc2.size);
+      if (held3 === void 0) bySize.set(disc2.size, [at]);
+      else held3.push(at);
     }
     for (const members of bySize.values()) {
       if (members.length !== 2) continue;
@@ -18289,23 +20886,23 @@ ${zip}`;
     const winners = /* @__PURE__ */ new Map();
     for (let at = 0; at < keysOf2.length; at += 1) {
       const key = groupOf2[at];
-      const held2 = winners.get(key);
-      if (held2 === void 0) {
+      const held3 = winners.get(key);
+      if (held3 === void 0) {
         winners.set(key, { rank: null, at });
         continue;
       }
-      held2.rank ??= rankAt(held2.at);
+      held3.rank ??= rankAt(held3.at);
       const rank = rankAt(at);
-      if (better(rank, held2.rank)) winners.set(key, { rank, at });
+      if (better(rank, held3.rank)) winners.set(key, { rank, at });
     }
     const kept3 = [...winners.values()].map((entry2) => entry2.at);
     if (groupsOut !== void 0) {
       const members = /* @__PURE__ */ new Map();
       for (let at = 0; at < keysOf2.length; at += 1) {
         const key = groupOf2[at];
-        const held2 = members.get(key);
-        if (held2 === void 0) members.set(key, [at]);
-        else held2.push(at);
+        const held3 = members.get(key);
+        if (held3 === void 0) members.set(key, [at]);
+        else held3.push(at);
       }
       for (const [key, group] of members) {
         if (group.length < 2) continue;
@@ -18322,11 +20919,11 @@ ${zip}`;
     const out = new Set(kept3);
     for (const [winner, group] of groups) {
       if (!out.has(winner) || await hasSource(winner) !== false) continue;
-      const held2 = rankAt(winner);
+      const held3 = rankAt(winner);
       for (const at of group) {
         if (at === winner || out.has(at)) continue;
         const rank = rankAt(at);
-        if (rank[0] > held2[0] || rank[1] > held2[1] || !(readable2(rank) || rank[SUITS_AT] <= held2[SUITS_AT])) continue;
+        if (rank[0] > held3[0] || rank[1] > held3[1] || !(readable2(rank) || rank[SUITS_AT] <= held3[SUITS_AT])) continue;
         if (await hasSource(at) !== true) continue;
         out.delete(winner);
         out.add(at);
@@ -18373,8 +20970,8 @@ ${zip}`;
       if (fanAt(kept3.at) || !fanAt(at)) continue;
       const rank = rankAt(at);
       if (rank[0] !== 0 || rank[1] > 1 || !readable2(rank)) continue;
-      const held2 = fuller.get(key);
-      if (held2 === void 0 || better(rank, held2.rank)) fuller.set(key, { rank, at });
+      const held3 = fuller.get(key);
+      if (held3 === void 0 || better(rank, held3.rank)) fuller.set(key, { rank, at });
     }
     return [...fuller.values()].map((entry2) => entry2.at);
   }
@@ -18585,8 +21182,8 @@ ${zip}`;
         } else {
           const stored = await this.store.games(slug, 0, meta.games);
           prep.lap("games");
-          const listed = listedOf(selection);
-          target = stored.filter((game) => !isFirmware(game.title) && isListed(game.kind, listed) && !hidden.has(game.id));
+          const listed2 = listedOf(selection);
+          target = stored.filter((game) => !isFirmware(game.title) && isListed(game.kind, listed2) && !hidden.has(game.id));
           ids = target.map((game) => gameItemId(slug, game));
           positions = positionsOf(stored, target);
         }
@@ -18881,7 +21478,7 @@ ${zip}`;
       let build = await this.readPlanBuild(slug, fingerprint);
       const cloneGroups = build.at < games ? await loadCloneGroups(this.host.kv, blobs, slug) ?? void 0 : void 0;
       const late = (ms) => deadlineAt !== void 0 && this.now() + ms + PUBLISH_RESERVE_MS > deadlineAt;
-      const listed = listedOf(selection);
+      const listed2 = listedOf(selection);
       const made = [];
       let ended = false;
       let at = build.at;
@@ -18895,7 +21492,7 @@ ${zip}`;
           break;
         }
         read2.forEach((game, offset) => {
-          if (isFirmware(game.title) || !isListed(game.kind, listed) || hidden.has(game.id)) return;
+          if (isFirmware(game.title) || !isListed(game.kind, listed2) || hidden.has(game.id)) return;
           const fact = [at + offset, gameItemId(slug, game), oneGameOneRomFacts(game, selection, cloneGroups)];
           const asked = withSources ? sourcedGame(game) : null;
           if (asked !== null) fact[3] = asked;
@@ -18935,7 +21532,7 @@ ${zip}`;
         (at2) => facts[at2][2].fan === true,
         groups
       );
-      let held2 = /* @__PURE__ */ new Map();
+      let held3 = /* @__PURE__ */ new Map();
       if (groups !== void 0) {
         const inEditions = new Set(kept3.flatMap((at2) => facts[at2][2].completes ?? []));
         for (const at2 of kept3) {
@@ -18967,9 +21564,9 @@ ${zip}`;
           `[publish] ${slug}: ${swapped2.length} of ${groups.size} chosen releases with siblings swapped for one the set index holds (${swapped2.slice(0, 3).map((at2) => facts[at2][1]).join(", ")}), ${work.held.size} answered, this call ${this.now() - asking} ms`
         );
         kept3 = sourced;
-        held2 = work.held;
+        held3 = work.held;
       }
-      if (selection.preferComplete === true) kept3 = preferEditions(kept3, groups, (at2) => facts[at2][2], (at2) => held2.get(at2) ?? null);
+      if (selection.preferComplete === true) kept3 = preferEditions(kept3, groups, (at2) => facts[at2][2], (at2) => held3.get(at2) ?? null);
       const chosen = selection.readableOnly === true ? kept3.filter((at2) => readable2(facts[at2][2].rank)) : kept3;
       const positions = chosen.map((at2) => facts[at2][0]);
       return {
@@ -19177,15 +21774,15 @@ ${zip}`;
       const slugs = Object.keys((await this.store.meta()).platforms);
       let published = 0;
       let games = 0;
-      const listed = {};
+      const listed2 = {};
       for (const slug of slugs) {
         const count6 = revisionCount(await this.host.kv.get(publishRevKey(slug))) ?? (await this.readPublished(slug))?.games;
         if (count6 === void 0) continue;
         published += 1;
         games += count6;
-        listed[slug] = count6;
+        listed2[slug] = count6;
       }
-      return { published, total: slugs.length, games, listed };
+      return { published, total: slugs.length, games, listed: listed2 };
     }
   };
   function describedBy(metadata) {
@@ -19211,8 +21808,8 @@ ${zip}`;
     } catch {
       rev = null;
     }
-    const held2 = publishedMemo.get(slug);
-    if (rev !== null && held2 !== void 0 && held2.rev === rev) return held2.parsed;
+    const held3 = publishedMemo.get(slug);
+    if (rev !== null && held3 !== void 0 && held3.rev === rev) return held3.parsed;
     const raw = await host.kv.get(publishKey(slug));
     if (raw === null) {
       publishedMemo.delete(slug);
@@ -19450,86 +22047,6 @@ ${zip}`;
     }
   };
 
-  // src/intake/budget.ts
-  var MS_PER_UNIT = 0.1;
-  var DEFAULT_GRANT_DEADLINE_MS = defaultGrantDeadline();
-  function defaultGrantDeadline() {
-    const ms = parseDuration(HOST_DEFAULT_CEILINGS.deadline);
-    if (ms === null) throw new Error(`HOST_DEFAULT_CEILINGS.deadline is not a duration: ${HOST_DEFAULT_CEILINGS.deadline}`);
-    return ms;
-  }
-  function isKindSyncPath(path) {
-    return path.startsWith("/ether/v1/kinds/") && (path.endsWith("/browse") || path.endsWith("/changes"));
-  }
-  function isGrantedPath(path) {
-    return isKindSyncPath(path) || ["/ether/job/", "/ether/v1/setup/", "/ether/action/", "/ether/tool/"].some((prefix) => path.startsWith(prefix)) || path === "/ether/event";
-  }
-  function routeDeadlineMs(path) {
-    const p = path;
-    if (p.startsWith("/ether/v1/setup/")) return 2e4;
-    if (isGrantedPath(p)) return DEFAULT_GRANT_DEADLINE_MS;
-    if (p.startsWith("/ether/configure") || p.startsWith("/ether/health")) return 5e3;
-    if (p.startsWith("/ether/test")) return 15e3;
-    if (p.startsWith("/ether/options") || p.startsWith("/ether/view")) return 2e3;
-    if (p.startsWith("/ether/open") || p.startsWith("/stream/")) return 3e3;
-    if (["/meta/", "/ether/metadata/", "/catalog/", "/ether/markers"].some((prefix) => p.startsWith(prefix))) return 1e4;
-    if (p.startsWith("/subtitles/") || p.startsWith("/ether/subtitles/")) return 5e3;
-    if (p.startsWith("/ether/v1/kinds/")) {
-      if (p.endsWith("/live/resolve") || p.endsWith("/match")) return 5e3;
-      return p.endsWith("/resolve") ? 12e3 : 1e4;
-    }
-    return 3e4;
-  }
-  function isViewerPath(path) {
-    return ["/stream/", "/catalog/", "/meta/", "/subtitles/", "/ether/open", "/ether/metadata/", "/ether/subtitles/", "/ether/markers"].some(
-      (prefix) => path.startsWith(prefix)
-    ) || path.startsWith("/ether/v1/kinds/") && !isKindSyncPath(path);
-  }
-  function remainingMs(headers, fallbackMs, now = () => Date.now()) {
-    const raw = headers?.["x-ether-deadline"];
-    if (typeof raw !== "string" || raw.trim() === "") return fallbackMs;
-    const deadline = Date.parse(raw);
-    if (Number.isNaN(deadline)) return fallbackMs;
-    return Math.max(0, deadline - now());
-  }
-  function deadlineMsFor(path, headers, now = () => Date.now()) {
-    return remainingMs(headers, routeDeadlineMs(path), now);
-  }
-  async function budgetFor(ctx, now = () => Date.now()) {
-    const deadlineMs = deadlineMsFor(ctx.path, ctx.headers, now);
-    const viewer = isViewerPath(ctx.path);
-    if (!viewer) return { ms: deadlineMs, deadlineAt: now() + deadlineMs, viewer, boundBy: "deadline" };
-    const governanceMs = await reportedGovernanceMs(ctx.host);
-    const ms = governanceMs === null ? deadlineMs : Math.min(deadlineMs, governanceMs);
-    return {
-      ms,
-      deadlineAt: now() + ms,
-      viewer,
-      boundBy: ms === deadlineMs ? "deadline" : "reported-units"
-    };
-  }
-  async function reportedGovernanceMs(host) {
-    try {
-      const limits = await host.runtime.limits();
-      const deadline = typeof limits.deadline === "string" ? parseDuration(limits.deadline) : null;
-      if (deadline === null) return null;
-      const units = typeof limits.unitBudget === "number" && limits.unitBudget > 0 ? limits.unitBudget * MS_PER_UNIT : deadline;
-      return Math.min(deadline, units);
-    } catch {
-      return null;
-    }
-  }
-  function parseDuration(text4) {
-    const units = { ms: 1, s: 1e3, m: 6e4, h: 36e5 };
-    const parts = [...text4.trim().matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h)/g)];
-    if (parts.length === 0 || parts.map((part) => part[0]).join("") !== text4.trim()) return null;
-    return parts.reduce((total, part) => total + Number(part[1]) * units[part[2]], 0);
-  }
-  function viewerDownloadBytes(budgetMs) {
-    if (budgetMs <= 0) return 0;
-    return Math.floor(budgetMs / 1e3 * 512 * 1024);
-  }
-
   // src/intake/durable.ts
   var READ_CHUNK = 8 * 1024 * 1024;
   var MAX_KEPT_BYTES = 511 * 1024 * 1024;
@@ -19556,25 +22073,25 @@ ${zip}`;
     if (!/quota/i.test(reason)) {
       return { status: 503, message: `Ether's durable storage refused the ${what}: ${reason.slice(0, 160)}` };
     }
-    let held2 = "";
+    let held3 = "";
     try {
       const usage = await host.cache.usage({ durable: true });
-      held2 = ` It holds ${sizeWords(usage.bytes)} of ${sizeWords(usage.quotaBytes)} and ${grouped(usage.files)} of ${grouped(usage.quotaFiles)} files, saves and states together.`;
+      held3 = ` It holds ${sizeWords(usage.bytes)} of ${sizeWords(usage.quotaBytes)} and ${grouped(usage.files)} of ${grouped(usage.quotaFiles)} files, saves and states together.`;
     } catch {
     }
     return {
       status: 507,
-      message: `Ether's durable storage is full.${held2} Delete a save or a state, or raise the durable storage limit under this plugin's Limits in Ether.`
+      message: `Ether's durable storage is full.${held3} Delete a save or a state, or raise the durable storage limit under this plugin's Limits in Ether.`
     };
   }
   var DEFAULT_QUOTA_BYTES = 1024 * 1024 * 1024;
   async function shareNow(host, share) {
-    let held2 = Number.POSITIVE_INFINITY;
+    let held3 = Number.POSITIVE_INFINITY;
     let quotaBytes = DEFAULT_QUOTA_BYTES;
     let quotaFiles = Number.POSITIVE_INFINITY;
     try {
       const usage = await host.cache.usage({ durable: true });
-      held2 = usage.bytes;
+      held3 = usage.bytes;
       if (usage.quotaBytes > 0) quotaBytes = usage.quotaBytes;
       if (usage.quotaFiles > 0) quotaFiles = usage.quotaFiles;
     } catch {
@@ -19583,7 +22100,7 @@ ${zip}`;
     return {
       bytes: Math.floor(share.bytes * times),
       count: Math.min(Math.floor(share.count * Math.max(1, times)), Math.floor(quotaFiles * share.ofFiles), share.most),
-      held: held2
+      held: held3
     };
   }
   async function readBlob(host, ref2, size) {
@@ -19700,6 +22217,70 @@ ${zip}`;
     return rest;
   }
   var PARSED_BY_ETHER = ["/ether/view/", "/ether/action/", "/ether/job/", "/ether/schedule/", "/ether/test", "/api/"];
+
+  // src/intake/source-index.ts
+  var COPIED_FOR_MS = 30 * 6e4;
+  var READING_FOR_MS = 2 * 6e4;
+  var LISTS = { b: "refs", d: "digests", i: "images", p: "packed", n: "packedNames" };
+  async function mirrorDue(host, slug, now = Date.now()) {
+    const shelf = await readShelf(host, slug);
+    const held3 = shelf !== null && Object.keys(shelf.files).length > 0;
+    return shelf === null || now - shelf.at > (held3 && shelf.reading !== true ? COPIED_FOR_MS : READING_FOR_MS);
+  }
+  async function mirrorEach(host, slugs, mayStart, failed) {
+    const copied = [];
+    let reading = 0;
+    for (const [at, slug] of slugs.entries()) {
+      if (!mayStart()) return { copied, reading, left: slugs.length - at };
+      const outcome = await mirrorIndex(host, slug).catch((caught) => {
+        failed(`${slug}: the source plugin's index could not be copied (${String(caught?.message ?? caught).slice(0, 200)})`);
+        return "none";
+      });
+      if (outcome === "copied") copied.push(slug);
+      if (outcome === "reading") reading += 1;
+    }
+    return { copied, reading, left: 0 };
+  }
+  async function mirrorIndex(host, slug) {
+    const before = await readShelf(host, slug);
+    const release = await heldRelease(host, "index", slug);
+    if (release === null || release === "reading" || release.files.length === 0) {
+      const reading = release === "reading";
+      await writeShelf(host, slug, { ...before ?? { trusted: [], minerva: [], files: {} }, reading, at: Date.now() });
+      return reading ? "reading" : "none";
+    }
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    const known = await new CollectionIndexer(host.kv, { blobs }).builtAt(slug) === null ? {} : before?.files ?? {};
+    const files = {};
+    for (const { path } of release.files) {
+      const held3 = known[path];
+      if (held3 !== void 0) {
+        files[path] = held3;
+        continue;
+      }
+      const kept3 = await host.http.fetchToCache({ release: release.candidate.pluginRelease, file: path, libraryKey: LIBRARY_KEY, name: `source-index-${slug}-${path.split("|")[0]}`, timeoutMs: 2e4 });
+      files[path] = kept3.blob;
+      noteKept(kept3.blob);
+    }
+    if (before !== null && Object.keys(files).length === Object.keys(before.files).length && Object.keys(files).every((path) => before.files[path] === files[path])) {
+      await writeShelf(host, slug, { ...before, reading: false, at: Date.now() });
+      return "same";
+    }
+    const byName = new Map(Object.entries(files).map(([path, ref2]) => [path.split("|")[0], ref2]));
+    const read2 = async (name) => JSON.parse(utf8Decode(await blobs.read(byName.get(name))));
+    const record = await read2("lookup.json");
+    for (const [letter, list] of Object.entries(LISTS)) {
+      record[list] = (record[list] ?? []).map((ref2, at) => ref2 === "" ? "" : byName.get(`${letter}${at}`) ?? "");
+    }
+    const sets = await read2("sets.json");
+    const minerva = byName.get("minerva.json");
+    if (minerva === void 0) await host.kv.delete(minervaKey(slug));
+    else await host.kv.put(minervaKey(slug), minerva);
+    await writeShelf(host, slug, { at: Date.now(), trusted: sets.trusted, minerva: sets.minerva, download: sets.download, files });
+    await host.kv.put(lookupRefsKey(slug), JSON.stringify(record));
+    for (const key of await host.kv.list(`discs:v2:${slug}:`)) await host.kv.delete(key);
+    return "copied";
+  }
 
   // src/sources/dump-pile.ts
   var DUMP_READ_FORMAT = 7;
@@ -20158,11 +22739,11 @@ ${zip}`;
     });
     return { games, records: kept3, report, firstGroup, accountOnly };
   }
-  function assignGrouped(slug, subjects, first, held2) {
-    const head = assignIds(slug, subjects.slice(0, first), held2);
+  function assignGrouped(slug, subjects, first, held3) {
+    const head = assignIds(slug, subjects.slice(0, first), held3);
     if (first >= subjects.length) return head;
     const taken = new Set(head);
-    const tail = assignIds(slug, subjects.slice(first), { has: (id) => taken.has(id) || held2.has(id) });
+    const tail = assignIds(slug, subjects.slice(first), { has: (id) => taken.has(id) || held3.has(id) });
     return [...head, ...tail];
   }
   function groupRecords(records) {
@@ -20203,7 +22784,7 @@ ${zip}`;
       const versions = byName.get(key);
       if (versions === void 0) byName.set(key, [record]);
       else {
-        const at = versions.findIndex((held2) => sameBytes(held2, record));
+        const at = versions.findIndex((held3) => sameBytes(held3, record));
         if (at < 0) versions.push(record);
         else versions[at] = withCopy(versions[at], record);
       }
@@ -20216,7 +22797,7 @@ ${zip}`;
     if (names2.length === 1) {
       const whole = [];
       for (const record of names2[0]) {
-        const at = record.sha1 === "" || record.size === null ? -1 : whole.findIndex((held2) => held2.sha1 !== "" && held2.size === record.size);
+        const at = record.sha1 === "" || record.size === null ? -1 : whole.findIndex((held3) => held3.sha1 !== "" && held3.size === record.size);
         if (at < 0) whole.push(record);
         else whole[at] = withCopy(whole[at], record);
       }
@@ -20234,20 +22815,20 @@ ${zip}`;
       )
     ];
   }
-  function discGroups(files, listed) {
+  function discGroups(files, listed2) {
     const isSheet = (record) => SHEET.test(record.romName);
     const folded = (record) => files.find((file) => file.romName.toLowerCase() === record.romName.toLowerCase() && sameBytes(file, record));
-    const sheetFirst = isSheet(listed[0]);
-    if (!sheetFirst && !isSheet(listed[listed.length - 1])) return null;
+    const sheetFirst = isSheet(listed2[0]);
+    if (!sheetFirst && !isSheet(listed2[listed2.length - 1])) return null;
     const discs = [];
     let open2 = false;
-    for (const record of listed) {
+    for (const record of listed2) {
       if (!open2 || sheetFirst && isSheet(record)) discs.push([]);
       open2 = sheetFirst || !isSheet(record);
       const disc2 = discs[discs.length - 1];
       const file = folded(record);
       if (disc2.includes(file)) continue;
-      if (disc2.some((held2) => held2.romName.toLowerCase() === file.romName.toLowerCase())) return null;
+      if (disc2.some((held3) => held3.romName.toLowerCase() === file.romName.toLowerCase())) return null;
       disc2.push(file);
     }
     const whole = [...new Map(discs.map((disc2) => [gameDigest(disc2), disc2])).values()];
@@ -20256,7 +22837,7 @@ ${zip}`;
     if (!whole.some((disc2, at) => whole.slice(at + 1).some((other) => meet(disc2.filter((file) => !isSheet(file)), other)))) return null;
     const games = [];
     for (const disc2 of [...whole].sort((a, b) => gameDigest(a) < gameDigest(b) ? -1 : 1)) {
-      const room = games.find((game) => !game.some((held2) => meet(held2, disc2)));
+      const room = games.find((game) => !game.some((held3) => meet(held3, disc2)));
       if (room === void 0) games.push([disc2]);
       else room.push(disc2);
     }
@@ -20288,8 +22869,8 @@ ${zip}`;
     const tail = (record.sha1 || record.crc32).slice(0, 8).toLowerCase() || String(record.size ?? 0);
     const name = record.romName;
     const dot = name.lastIndexOf(".");
-    const cut = dot > Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1 ? dot : name.length;
-    return `${name.slice(0, cut)} [${tail}]${name.slice(cut)}`;
+    const cut2 = dot > Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1 ? dot : name.length;
+    return `${name.slice(0, cut2)} [${tail}]${name.slice(cut2)}`;
   }
   function gameOf2(files) {
     const first = files[0].record;
@@ -20610,9 +23191,9 @@ ${zip}`;
           const now = await this.options.store.reconcile(pinnedSlugs);
           if (!now.some((other) => other.slug !== platform2.slug && seen.get(other.slug) !== other.builtAt)) break;
           seen = visible(now);
-          const held2 = await this.options.store.idsHeldElsewhere(platform2.slug);
-          if (!ids.some((id) => held2.has(id))) break;
-          ids = assignGrouped(platform2.slug, subjects, firstGroup, held2);
+          const held3 = await this.options.store.idsHeldElsewhere(platform2.slug);
+          if (!ids.some((id) => held3.has(id))) break;
+          ids = assignGrouped(platform2.slug, subjects, firstGroup, held3);
           games.forEach((game, index) => {
             game.id = ids[index] ?? 0;
           });
@@ -20707,9 +23288,9 @@ ${zip}`;
         try {
           const other = await this.options.blobs.text(url2, `${platform2.slug}-alternates${extensionOf2(url2)}`);
           try {
-            const listed = [];
-            await parseDat(other.text(), { onRecord: (record) => listed.push(record) }, platform2.label);
-            alternates = alternateZips(listed, prefix);
+            const listed2 = [];
+            await parseDat(other.text(), { onRecord: (record) => listed2.push(record) }, platform2.label);
+            alternates = alternateZips(listed2, prefix);
           } finally {
             await this.options.blobs.discard([other.blob], "DATs read by an import");
           }
@@ -20722,8 +23303,8 @@ ${zip}`;
         parse5 = await parseDat(
           text4,
           {
-            onRecord: (listed) => {
-              const record = format !== "files" ? listed : titles !== null ? itemSetRecord(listed, platform2.prefix ?? "", titles, alternates) : itemFileRecord(listed, platform2.prefix ?? "");
+            onRecord: (listed2) => {
+              const record = format !== "files" ? listed2 : titles !== null ? itemSetRecord(listed2, platform2.prefix ?? "", titles, alternates) : itemFileRecord(listed2, platform2.prefix ?? "");
               if (record === null) return;
               if (!record.acceptable || FLUX_TRACK.test(record.romName)) {
                 onRejected(1);
@@ -21123,10 +23704,10 @@ ${zip}`;
     return sha1Hex(utf8Encode(`${salt}:${calls}:${Date.now()}:${globalThis.performance?.now?.() ?? 0}:${Math.random()}:${Math.random()}`));
   }
   function unusedId(keys) {
-    const held2 = new Set(keys.map(idIn));
+    const held3 = new Set(keys.map(idIn));
     for (; ; ) {
       const id = Number.parseInt(randomHex("id").slice(0, 8), 16) & MAX_ID;
-      if (id > 0 && !held2.has(id)) return id;
+      if (id > 0 && !held3.has(id)) return id;
     }
   }
   function idIn(key) {
@@ -21319,9 +23900,9 @@ ${zip}`;
     async settle(key, value, files, giveUpAt) {
       for (; ; ) {
         await this.waitForClearings(giveUpAt);
-        const held2 = await this.host.kv.get(key);
-        if (held2 !== null && held2 !== value) return true;
-        let whole = held2 !== null;
+        const held3 = await this.host.kv.get(key);
+        if (held3 !== null && held3 !== value) return true;
+        let whole = held3 !== null;
         for (const { ref: ref2, name, from } of files) {
           if (await this.has(ref2)) continue;
           if (name === void 0 || from === void 0) return false;
@@ -21334,7 +23915,7 @@ ${zip}`;
           whole = false;
         }
         if (whole) return true;
-        if (held2 === null) await this.record(key, value);
+        if (held3 === null) await this.record(key, value);
       }
     }
     /** Wait until the clearings under way now are over. One that starts later sees what is stored by now. */
@@ -21343,8 +23924,8 @@ ${zip}`;
       while ((waiting = waiting.filter(isUnderWay)).length > 0) {
         if (Date.now() > giveUpAt) throw new BytesRefused("unused files are being cleared; send it again in a moment");
         spinWait(CLEARING_POLL_MS);
-        const held2 = new Set(await this.host.kv.list(CLEARING_PREFIX));
-        waiting = waiting.filter((key) => held2.has(key));
+        const held3 = new Set(await this.host.kv.list(CLEARING_PREFIX));
+        waiting = waiting.filter((key) => held3.has(key));
       }
     }
     /** Write a note. False when the plugin's storage has no room for it, which never fails what is noted. */
@@ -21382,7 +23963,7 @@ ${zip}`;
   function parseNote(raw) {
     try {
       const value = JSON.parse(raw);
-      const refs = (held2) => Array.isArray(held2) ? held2.filter((ref2) => typeof ref2 === "string" && ref2.startsWith("durable:")) : [];
+      const refs = (held3) => Array.isArray(held3) ? held3.filter((ref2) => typeof ref2 === "string" && ref2.startsWith("durable:")) : [];
       return { kept: refs(value.kept), dropped: refs(value.dropped) };
     } catch {
       return { kept: [], dropped: [] };
@@ -21484,9 +24065,9 @@ ${zip}`;
       const wanted = text2(body.id) || text2(body.device_id);
       const mac = text2(body.mac_address) || text2(body.macAddress);
       const hostname = text2(body.hostname);
-      const held2 = wanted ? await this.get(wanted) : null;
-      const others = held2 === null ? await this.list() : [];
-      const existing = held2 ?? (wanted ? void 0 : sameMachine(others, { mac, hostname, platform: platform2 }));
+      const held3 = wanted ? await this.get(wanted) : null;
+      const others = held3 === null ? await this.list() : [];
+      const existing = held3 ?? (wanted ? void 0 : sameMachine(others, { mac, hostname, platform: platform2 }));
       const device2 = {
         id: existing?.id ?? (wanted || newId(this.viewer)),
         name,
@@ -22188,10 +24769,10 @@ ${zip}`;
     async dropSuperseded(versions, among) {
       if (versions.length === 0) return;
       await this.kept.clearing(async (may) => {
-        const held2 = new Set(await this.ids());
+        const held3 = new Set(await this.ids());
         for (const version of versions) {
           const now = await this.get(version.id);
-          const successor = among.some((other) => held2.has(other.id) && lineageOf(other) === lineageOf(version) && newestFirst(other, version) < 0);
+          const successor = among.some((other) => held3.has(other.id) && lineageOf(other) === lineageOf(version) && newestFirst(other, version) < 0);
           if (now !== null && now.updatedAt === version.updatedAt && successor) await this.drop(version, may);
         }
       });
@@ -22272,7 +24853,7 @@ ${zip}`;
       return (await this.kv.list(this.own)).map(idIn);
     }
     async get(id) {
-      const key = (await this.kv.list(this.own)).find((held2) => idIn(held2) === id);
+      const key = (await this.kv.list(this.own)).find((held3) => idIn(held3) === id);
       const stored = key === void 0 ? null : await this.value(key);
       if (key === void 0 || stored === null) return null;
       const romId = (await currentIds(this.kv)).of(Number.parseInt(key.slice(this.own.length), 10));
@@ -22323,7 +24904,7 @@ ${zip}`;
     gif: "image/gif"
   };
   var SCREENSHOT_USERNAME = "ether";
-  var PREFIX2 = "shot:v4:";
+  var PREFIX3 = "shot:v4:";
   var ScreenshotError = class extends Error {
     constructor(message, status = 400) {
       super(message);
@@ -22375,7 +24956,7 @@ ${zip}`;
   var ScreenshotStore = class {
     constructor(host, viewer, kept3) {
       this.host = host;
-      this.shots = new GameRecords(host.kv, PREFIX2, viewer, storedScreenshot);
+      this.shots = new GameRecords(host.kv, PREFIX3, viewer, storedScreenshot);
       this.kept = kept3;
     }
     async get(id) {
@@ -22407,10 +24988,10 @@ ${zip}`;
           413
         );
       }
-      const held2 = (await this.shots.list([input.romId])).find(({ record }) => record.fileName === fileName);
-      const existing = held2?.record;
+      const held3 = (await this.shots.list([input.romId])).find(({ record }) => record.fileName === fileName);
+      const existing = held3?.record;
       const limit = await shareNow(this.host, SCREENSHOT_SHARE);
-      const place = held2 === void 0 ? await this.shots.place(input.romId) : null;
+      const place = held3 === void 0 ? await this.shots.place(input.romId) : null;
       if (place !== null && place.everyones >= limit.count) {
         throw new ScreenshotError("the plugin's shared limit on screenshots is reached. Delete a screenshot to make room.", 507);
       }
@@ -22428,7 +25009,7 @@ ${zip}`;
         updatedAt: at,
         blob
       });
-      const { key, id } = held2 !== void 0 ? { key: held2.key, id: held2.record.id } : place;
+      const { key, id } = held3 !== void 0 ? { key: held3.key, id: held3.record.id } : place;
       try {
         const [blob] = await this.kept.write({
           key,
@@ -22452,11 +25033,11 @@ ${zip}`;
       return true;
     }
     async everyonesBytes() {
-      return (await everyones(this.host.kv, PREFIX2, storedScreenshot)).reduce((sum, { stored: shot }) => sum + shot.size, 0);
+      return (await everyones(this.host.kv, PREFIX3, storedScreenshot)).reduce((sum, { stored: shot }) => sum + shot.size, 0);
     }
   };
   async function screenshotBlobs(kv) {
-    return (await everyones(kv, PREFIX2, storedScreenshot)).map(({ key, stored }) => ({ key, refs: [stored.blob] }));
+    return (await everyones(kv, PREFIX3, storedScreenshot)).map(({ key, stored }) => ({ key, refs: [stored.blob] }));
   }
   function storedScreenshot(value) {
     return typeof value.fileName === "string" && typeof value.size === "number" && typeof value.createdAt === "string" && typeof value.updatedAt === "string" && typeof value.platformSlug === "string" && typeof value.isPublic === "boolean" && typeof value.blob === "string" ? value : null;
@@ -22467,7 +25048,7 @@ ${zip}`;
   var STATE_BUDGET_BYTES = 768 * 1024 * 1024;
   var MAX_STATES = 1e3;
   var STATE_SHARE = { bytes: STATE_BUDGET_BYTES, count: MAX_STATES, ofFiles: 0.3, most: 2e3 };
-  var PREFIX3 = "state:v4:";
+  var PREFIX4 = "state:v4:";
   var StateError = class extends Error {
     constructor(message, status = 400) {
       super(message);
@@ -22532,7 +25113,7 @@ ${zip}`;
     constructor(host, viewer, kept3) {
       this.host = host;
       this.viewer = viewer.id;
-      this.states = new GameRecords(host.kv, PREFIX3, viewer, storedState);
+      this.states = new GameRecords(host.kv, PREFIX4, viewer, storedState);
       this.kept = kept3;
     }
     /** This viewer's states, oldest first, or only those of some games. */
@@ -22575,8 +25156,8 @@ ${zip}`;
       await this.kept.drop(blobsOf(gone.record), async () => await this.states.remove(gone.key));
       return true;
     }
-    async write(held2, input) {
-      const existing = held2?.record;
+    async write(held3, input) {
+      const existing = held3?.record;
       const content2 = describe(input, contentHash);
       if (content2 !== null && content2.size === 0) throw new StateError("a state must contain bytes");
       if (existing === void 0 && content2 === null) throw new StateError("a new state needs its file");
@@ -22588,7 +25169,7 @@ ${zip}`;
         throw new StateError(`a state and its screenshot may be at most ${MAX_STATE_BYTES} bytes together, and these are ${size + shotSize}.`, 413);
       }
       const limit = await shareNow(this.host, STATE_SHARE);
-      const place = held2 === void 0 ? await this.states.place(input.romId) : null;
+      const place = held3 === void 0 ? await this.states.place(input.romId) : null;
       if (place !== null && place.everyones >= limit.count) {
         throw new StateError("the plugin's shared limit on states is reached. Delete a state to make room.", 507);
       }
@@ -22612,7 +25193,7 @@ ${zip}`;
         shot: shot !== null ? { fileName: shot.fileName, size: shot.size, blob: shotBlob, createdAt: existing?.shot?.createdAt ?? at, updatedAt: at } : heldShot,
         blob
       });
-      const { key, id } = held2 !== void 0 ? { key: held2.key, id: held2.record.id } : place;
+      const { key, id } = held3 !== void 0 ? { key: held3.key, id: held3.record.id } : place;
       try {
         const [blob, shotBlob] = await this.kept.write({
           key,
@@ -22632,14 +25213,14 @@ ${zip}`;
       }
     }
     async everyonesBytes() {
-      return (await everyones(this.host.kv, PREFIX3, storedState)).reduce((sum, { stored: state2 }) => sum + state2.size + (state2.shot?.size ?? 0), 0);
+      return (await everyones(this.host.kv, PREFIX4, storedState)).reduce((sum, { stored: state2 }) => sum + state2.size + (state2.shot?.size ?? 0), 0);
     }
   };
   async function stateBlobs(kv) {
-    return (await everyones(kv, PREFIX3, storedState)).map(({ key, stored }) => ({ key, refs: blobsOf(stored) }));
+    return (await everyones(kv, PREFIX4, storedState)).map(({ key, stored }) => ({ key, refs: blobsOf(stored) }));
   }
   async function isOnlyThumbnail(kv, key, ref2) {
-    if (!key.startsWith(PREFIX3)) return false;
+    if (!key.startsWith(PREFIX4)) return false;
     const state2 = storedState(JSON.parse(await kv.get(key) ?? "{}"));
     return state2 !== null && state2.blob !== ref2 && state2.shot?.blob === ref2;
   }
@@ -22769,8 +25350,8 @@ ${zip}`;
     return "archive.org";
   }
   async function basisOf(host, store, indexer, slug) {
-    const [meta, listed, sets] = [await store.platform(slug), await host.kv.get(publishRevKey(slug)), await indexer.summary(slug).catch(() => null)];
-    return [meta?.builtAt ?? "", listed ?? "", sets?.partial === true ? "partial" : sets?.builtAt ?? ""].join("|");
+    const [meta, listed2, sets] = [await store.platform(slug), await host.kv.get(publishRevKey(slug)), await indexer.summary(slug).catch(() => null)];
+    return [meta?.builtAt ?? "", listed2 ?? "", sets?.partial === true ? "partial" : sets?.builtAt ?? ""].join("|");
   }
   async function readCensus(kv) {
     try {
@@ -22784,7 +25365,7 @@ ${zip}`;
   async function writeCensus(kv, slug, census, keep) {
     const all = await readCensus(kv);
     all[slug] = census;
-    for (const held2 of Object.keys(all)) if (!keep.has(held2)) delete all[held2];
+    for (const held3 of Object.keys(all)) if (!keep.has(held3)) delete all[held3];
     await kv.put(CENSUS_KEY, JSON.stringify({ p: all }));
   }
   async function recount(kv, slug) {
@@ -22821,9 +25402,9 @@ ${zip}`;
     if (parts.length === 0) return [];
     while (each.length < parts.length) {
       if (late()) return null;
-      const held2 = partSources(slug, game, parts[each.length], sources);
-      if (held2.size === 0 && (sources.packs !== true || packKey(parts[each.length]) === "")) return [];
-      each.push(held2);
+      const held3 = partSources(slug, game, parts[each.length], sources);
+      if (held3.size === 0 && (sources.packs !== true || packKey(parts[each.length]) === "")) return [];
+      each.push(held3);
     }
     return sharedSources(each);
   }
@@ -22834,58 +25415,58 @@ ${zip}`;
     return part.size !== null && part.size > 0 ? packedKey(part.crc32 ?? "", part.size) : "";
   }
   function sharedSources(each) {
-    if (each.length === 0 || each.some((held2) => held2.size === 0)) return [];
-    const open2 = (held2) => CENSUS_SOURCES.some((source) => held2.has(source));
+    if (each.length === 0 || each.some((held3) => held3.size === 0)) return [];
+    const open2 = (held3) => CENSUS_SOURCES.some((source) => held3.has(source));
     if (!each.every(open2)) {
-      const enough = ["login", "debrid"].filter((need) => each.every((held2) => open2(held2) || held2.has(need)));
+      const enough = ["login", "debrid"].filter((need) => each.every((held3) => open2(held3) || held3.has(need)));
       return enough.length > 0 ? enough : ["both"];
     }
-    const shared = CENSUS_SOURCES.filter((source) => each.every((held2) => held2.has(source)));
+    const shared = CENSUS_SOURCES.filter((source) => each.every((held3) => held3.has(source)));
     return shared.length > 0 ? shared : CENSUS_SOURCES.filter((source) => each[0].has(source));
   }
   function partSources(slug, game, part, sources) {
-    const held2 = /* @__PURE__ */ new Set();
+    const held3 = /* @__PURE__ */ new Set();
     const sha1 = part.sha1.trim().toLowerCase();
     if (sources.holdings !== null) {
       const set = /^[0-9a-f]{40}$/.test(sha1) ? sources.holdings.digestSet(sha1) : null;
-      if (set !== null) held2.add(placeOf(set, sources.closed));
-      if (set === null || held2.has("login")) {
+      if (set !== null) held3.add(placeOf2(set, sources.closed));
+      if (set === null || held3.has("login")) {
         let named2 = heldByName(sources.holdings, slug, game, part);
         if (named2 !== null && sources.closed?.has(named2.identifier) === true) named2 = heldByName(sources.holdings, slug, game, part, sources.closed) ?? named2;
-        if (named2 !== null) held2.add(placeOf(named2.identifier, sources.closed));
+        if (named2 !== null) held3.add(placeOf2(named2.identifier, sources.closed));
       }
     }
-    if (sha1 !== "" && sources.minerva.has(sha1)) held2.add(sources.debrid === true ? "Minerva" : "debrid");
-    if (sources.nps && /\.(pkg|rap)$/i.test(part.rom)) held2.add("NoPayStation");
-    if (sources.tic80 && /\.tic$/i.test(part.rom)) held2.add("TIC-80");
-    if (sources.pico8 && /\.p8$/i.test(part.rom)) held2.add("archive.org");
-    return held2;
+    if (sha1 !== "" && sources.minerva.has(sha1)) held3.add(sources.debrid === true ? "Minerva" : "debrid");
+    if (sources.nps && /\.(pkg|rap)$/i.test(part.rom)) held3.add("NoPayStation");
+    if (sources.tic80 && /\.tic$/i.test(part.rom)) held3.add("TIC-80");
+    if (sources.pico8 && /\.p8$/i.test(part.rom)) held3.add("archive.org");
+    return held3;
   }
-  function placeOf(identifier, closed) {
+  function placeOf2(identifier, closed) {
     return closed?.has(identifier) === true ? "login" : setFamily(identifier);
   }
   function bits(sources) {
-    let held2 = 0;
-    for (const source of sources) held2 |= 1 << HELD.indexOf(source);
-    return held2;
+    let held3 = 0;
+    for (const source of sources) held3 |= 1 << HELD.indexOf(source);
+    return held3;
   }
-  function named(held2) {
-    return new Set(HELD.filter((_, i) => (held2 & 1 << i) !== 0));
+  function named(held3) {
+    return new Set(HELD.filter((_, i) => (held3 & 1 << i) !== 0));
   }
-  function count(run, held2) {
-    const needs = held2.filter((each) => each === "login" || each === "debrid" || each === "both");
+  function count(run, held3) {
+    const needs = held3.filter((each) => each === "login" || each === "debrid" || each === "both");
     if (needs.length > 0) {
       run.locked += 1;
       if (needs.includes("login")) run.login += 1;
       if (needs.includes("debrid")) run.debrid += 1;
       return;
     }
-    if (held2.length > 0) run.playable += 1;
-    for (const source of held2) run.by[source] = (run.by[source] ?? 0) + 1;
+    if (held3.length > 0) run.playable += 1;
+    for (const source of held3) run.by[source] = (run.by[source] ?? 0) + 1;
   }
   function mayBePacked(game, each) {
     const parts = countedParts(game);
-    const archive = (held2) => held2.has("archive.org") || held2.has("TOSEC") || held2.has("TDC");
+    const archive = (held3) => held3.has("archive.org") || held3.has("TOSEC") || held3.has("TDC");
     return parts.length > 0 && each.length === parts.length && parts.some((part, i) => !archive(each[i]) && packKey(part) !== "");
   }
   async function censusStep(host, store, slugs, stopAt, now = Date.now, keep = slugs) {
@@ -22973,12 +25554,12 @@ ${zip}`;
         if (mustStop()) return await (counted > 0 ? goOn() : wait());
         if (!isFirmware(game.title) && published.has(gameItemId(slug, game))) {
           if (kept3.game?.at !== run.at) kept3.game = { at: run.at, each: [] };
-          const held2 = gameSources(slug, game, sources, kept3.game.each, mustStop);
-          if (held2 === null) return await (counted > 0 ? goOn() : wait());
+          const held3 = gameSources(slug, game, sources, kept3.game.each, mustStop);
+          if (held3 === null) return await (counted > 0 ? goOn() : wait());
           run.listed += 1;
           if (sources.packs === true && mayBePacked(game, kept3.game.each)) {
             run.packs.push(countedParts(game).map((part, i) => [bits(kept3.game.each[i]), packKey(part)]));
-          } else count(run, held2);
+          } else count(run, held3);
         }
         run.at += 1;
         run.waits = 0;
@@ -22990,12 +25571,12 @@ ${zip}`;
       run.inPacks ??= {};
       const matches2 = await indexer.exactMatches(slug, blobs, wanted, run.bucket ?? 0, () => now() >= stopAt);
       if (matches2 === null) run.unsettled = true;
-      matches2?.packed.forEach((key, i) => run.inPacks[key] = (run.inPacks[key] ?? 0) | bits([placeOf(matches2.packedIn[i], closed)]));
+      matches2?.packed.forEach((key, i) => run.inPacks[key] = (run.inPacks[key] ?? 0) | bits([placeOf2(matches2.packedIn[i], closed)]));
       if (matches2 !== null && matches2.next !== null) {
         run.bucket = matches2.next;
         return await goOn();
       }
-      for (const parts of run.packs) count(run, sharedSources(parts.map(([held2, key]) => named(held2 | (run.inPacks[key] ?? 0)))));
+      for (const parts of run.packs) count(run, sharedSources(parts.map(([held3, key]) => named(held3 | (run.inPacks[key] ?? 0)))));
     }
     const prebuilt = meta?.source.prebuilt;
     await writeCensus(
@@ -23412,7 +25993,7 @@ ${zip}`;
   function systemFor2(games, tailored, collection2) {
     return "You help search a library of retro video games. Given a request, list the games that best answer it, most relevant first. " + (collection2 ? "List only widely acclaimed, full retail games that strictly fit the request (no demos, bonus discs, soundtracks, strategy guides, prologues, ROM hacks, fan translations, or tangential fits). When no single platform is requested, spread picks across multiple platforms and avoid repeating the same franchise more than twice unless the request is about one series. " : "") + "Use each game's exact official English retail release title. Give its platform as one of the platform slugs provided when you know which; otherwise an empty string. If the request names one " + (tailored ? "game, return that game. The player plays games in the languages given, and failing that from the regions given, each in that order of preference: choose games released in those languages or there, and leave out games that never were. " : "game, return that game. ") + `At most ${games} games. Answer straight away, without deliberating. Reply only with JSON: {"games": [{"title": "\u2026", "platform": "<slug or empty>"}]}.`;
   }
-  function parse2(answer) {
+  function parse3(answer) {
     let value = answer.json;
     if (value === void 0 || value === null) {
       const text4 = (answer.text ?? "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
@@ -23438,9 +26019,9 @@ ${zip}`;
   function partsOf(title) {
     return withoutExtension(title).replace(/\s*(\([^()]*\)|\[[^\]]*\])/g, "").split(/:\s|\s[-–—]\s/).map((part) => searchWords(part).join(" ")).filter((part) => part !== "");
   }
-  function matchOf(named2, held2) {
+  function matchOf(named2, held3) {
     const wanted = partsOf(named2);
-    const parts = partsOf(held2);
+    const parts = partsOf(held3);
     if (wanted.length === 0 || parts.length === 0) return 0;
     const name = wanted.join(" ");
     if (parts.join(" ") === name) return 4;
@@ -23468,9 +26049,9 @@ ${zip}`;
     for (const game of items) {
       if (strict && UNSUITABLE_COLLECTION_TITLE.test(game.title)) continue;
       if (scoreOf2(game) === 0) continue;
-      const held2 = rank(game);
-      if (top === null || better(held2, top)) {
-        top = held2;
+      const held3 = rank(game);
+      if (top === null || better(held3, top)) {
+        top = held3;
         chosen = game;
       }
     }
@@ -23483,7 +26064,7 @@ ${zip}`;
       return selectionFrom(void 0);
     }
   }
-  var memo2 = /* @__PURE__ */ new Map();
+  var memo3 = /* @__PURE__ */ new Map();
   var MEMO_MS = 10 * 6e4;
   async function askForGames(host, catalogue, query2, scope, options = {}) {
     const service = host.ai;
@@ -23493,8 +26074,8 @@ ${zip}`;
     const selection = await oneGameOneRomOf(host);
     const tailored = options.tailored === true && selection.enabled;
     const key = `${options.viewer ?? ""}\0${query2.trim().toLowerCase()}\0${(scope ?? []).join(",")}\0${selectionFingerprint(selection)}\0${wanted}\0${tailored}`;
-    const held2 = search ? memo2.get(key) : void 0;
-    if (held2 !== void 0 && Date.now() - held2.at < MEMO_MS) return held2.games;
+    const held3 = search ? memo3.get(key) : void 0;
+    if (held3 !== void 0 && Date.now() - held3.at < MEMO_MS) return held3.games;
     const platforms2 = (await catalogue.platforms()).filter((platform2) => scope === void 0 || scope.includes(platform2.slug));
     const known = new Set(platforms2.map((platform2) => platform2.slug));
     const started = Date.now();
@@ -23525,7 +26106,7 @@ ${zip}`;
       console.log(`[ai] ${search ? "search" : "list"} ${JSON.stringify(query2.slice(0, 80))}: ${caught instanceof Error ? caught.message.slice(0, 120) : String(caught)} after ${Date.now() - started} ms`);
       return null;
     }
-    const parsed2 = parse2(answer);
+    const parsed2 = parse3(answer);
     const asked = parsed2 ?? [];
     const answeredAt = Date.now();
     const games = [];
@@ -23545,8 +26126,8 @@ ${zip}`;
     );
     if (parsed2 === null || search && asked.length === 0) return null;
     if (search) {
-      if (memo2.size >= 64) memo2.delete(memo2.keys().next().value);
-      memo2.set(key, { at: Date.now(), games });
+      if (memo3.size >= 64) memo3.delete(memo3.keys().next().value);
+      memo3.set(key, { at: Date.now(), games });
     }
     return games;
   }
@@ -23620,8 +26201,8 @@ ${zip}`;
     const selection = `${selectionFingerprint(selectionFrom({ oneGameOneRom: oneGameOneRomSettings(settings) }))}:match${MATCHING}`;
     const lists = await readAiCollections(host);
     const themes = themesFor(await catalogue.platforms(), aiCollectionSettings(settings));
-    const held2 = (theme) => lists[theme.key]?.ids.length ?? 0;
-    const toFill = themes.filter((theme) => lists[theme.key]?.selection !== selection).sort((a, b) => held2(a) - held2(b));
+    const held3 = (theme) => lists[theme.key]?.ids.length ?? 0;
+    const toFill = themes.filter((theme) => lists[theme.key]?.selection !== selection).sort((a, b) => held3(a) - held3(b));
     return { selection, lists, themes, toFill };
   }
   async function listsToFill(host, catalogue) {
@@ -23811,17 +26392,17 @@ ${zip}`;
     const out = [];
     const packed = [];
     for (const archive of archives) {
-      let listed = [];
+      let listed2 = [];
       try {
-        listed = await members(entry2.id, archive[0]);
+        listed2 = await members(entry2.id, archive[0]);
       } catch {
-        listed = [];
+        listed2 = [];
       }
-      const loose = isZip(archive[0]) ? listed.flatMap(
+      const loose = isZip(archive[0]) ? listed2.flatMap(
         (member) => looseMember(member.name) && member.crc32 !== void 0 && member.size > 0 ? [[`${archive[0]}/${member.name}`, member.size, member.crc32]] : []
       ) : [];
       for (const member of loose) packed.push(member);
-      const inside = archivesOf(listed.map((member) => ({ name: `${archive[0]}/${member.name}`, size: member.size })));
+      const inside = archivesOf(listed2.map((member) => ({ name: `${archive[0]}/${member.name}`, size: member.size })));
       if (inside.archives.length === 0) {
         out.push(archive);
         if (loose.length > 0) entry2.packs = (entry2.packs ?? 0) + 1;
@@ -23836,9 +26417,9 @@ ${zip}`;
     }
     return { archives: out, packed };
   }
-  async function readSet(entry2, provider, blobs, slug, inline, packs = "no", library, listed) {
+  async function readSet(entry2, provider, blobs, slug, inline, packs = "no", library, listed2) {
     if (entry2.id === libraryId(slug)) return await readLibrary(entry2, blobs, slug, library);
-    if (entry2.zip !== void 0) return await readDatZip(entry2, provider, blobs, slug, packs, listed);
+    if (entry2.zip !== void 0) return await readDatZip(entry2, provider, blobs, slug, packs, listed2);
     let files;
     try {
       files = inline.get(entry2.id) ?? await provider.files(entry2.id);
@@ -23864,11 +26445,11 @@ ${zip}`;
     );
     return archives;
   }
-  async function readDatZip(entry2, provider, blobs, slug, packs, listed) {
+  async function readDatZip(entry2, provider, blobs, slug, packs, listed2) {
     const read2 = archivesOf([{ name: entry2.zip, size: entry2.zipSize ?? null }]);
     let archives = read2.archives;
     let packed = [];
-    const directory = listed !== void 0 ? async () => listed : (provider.directory ?? provider.members)?.bind(provider);
+    const directory = listed2 !== void 0 ? async () => listed2 : (provider.directory ?? provider.members)?.bind(provider);
     if (packs !== "no" && directory !== void 0 && archives.length > 0) {
       if (packs === "later") return "later";
       ({ archives, packed } = await openPacks(entry2, archives, read2.skipped, directory));
@@ -23962,7 +26543,7 @@ ${zip}`;
       record = { v: 1, startedAt: now(), origin: found2.origin, capped: found2.capped, sets: found2.sets };
       await kv.put(buildKey(slug), JSON.stringify(record));
     }
-    const listed = /* @__PURE__ */ new Map();
+    const listed2 = /* @__PURE__ */ new Map();
     const askedFor = /* @__PURE__ */ new Set();
     const wantKeys = new Set(options.want?.keys ?? []);
     const wantNames = options.want?.names ?? [];
@@ -23972,7 +26553,7 @@ ${zip}`;
     for (const entry2 of record.sets) {
       if (settled(entry2)) continue;
       late ||= read2 > 0 && now() >= options.deadlineAt;
-      if (late && !listed.has(entryKey(entry2))) continue;
+      if (late && !listed2.has(entryKey(entry2))) continue;
       if (entry2.zip === void 0 && !inline.has(entry2.id) && entry2.id !== libraryId(slug) && options.provider.filesMany !== void 0) {
         const next = record.sets.filter((other) => !settled(other) && other.zip === void 0 && !inline.has(other.id) && other.id !== libraryId(slug)).slice(0, SET_BATCH).map((other) => other.id);
         try {
@@ -23988,10 +26569,10 @@ ${zip}`;
         const next = record.sets.filter((other) => !settled(other) && other.id === entry2.id && other.zip !== void 0 && !askedFor.has(entryKey(other))).slice(0, DAT_ZIP_BATCH);
         for (const other of next) askedFor.add(entryKey(other));
         const answers = await options.provider.directories(entry2.id, next.map((other) => other.zip)).catch(() => []);
-        answers.forEach((members, at) => members !== null && listed.set(entryKey(next[at]), members));
+        answers.forEach((members, at) => members !== null && listed2.set(entryKey(next[at]), members));
       }
-      const packs = UNOPENED_PACKS.has(entry2.id) || entry2.zip === void 0 && !PACK_PLATFORMS.has(slug) && !PACK_SETS.has(entry2.id) ? "no" : read2 === 0 || listed.has(entryKey(entry2)) || now() + PACK_LISTING_MS <= options.deadlineAt ? "open" : "later";
-      const archives = await readSet(entry2, options.provider, options.blobs, slug, inline, packs, options.library, listed.get(entryKey(entry2)));
+      const packs = UNOPENED_PACKS.has(entry2.id) || entry2.zip === void 0 && !PACK_PLATFORMS.has(slug) && !PACK_SETS.has(entry2.id) ? "no" : read2 === 0 || listed2.has(entryKey(entry2)) || now() + PACK_LISTING_MS <= options.deadlineAt ? "open" : "later";
+      const archives = await readSet(entry2, options.provider, options.blobs, slug, inline, packs, options.library, listed2.get(entryKey(entry2)));
       if (archives === "later") {
         late = true;
         continue;
@@ -24088,19 +26669,19 @@ ${zip}`;
     const mine = { holder, token: `${now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`, until: now() + ttlMs };
     await kv.put(key, JSON.stringify(mine));
     if ((await othersOn(kv, slug, holder, now())).length > 0) {
-      const held2 = readClaim(await kv.get(key));
-      if (held2 !== null && held2.token === mine.token) await kv.delete(key);
+      const held3 = readClaim(await kv.get(key));
+      if (held3 !== null && held3.token === mine.token) await kv.delete(key);
       return null;
     }
     return {
       slug,
       release: async () => {
-        const held2 = readClaim(await kv.get(key));
-        if (held2 !== null && held2.token === mine.token) await kv.delete(key);
+        const held3 = readClaim(await kv.get(key));
+        if (held3 !== null && held3.token === mine.token) await kv.delete(key);
       },
       renew: async (forMs) => {
-        const held2 = readClaim(await kv.get(key));
-        if (held2 === null || held2.token !== mine.token) return;
+        const held3 = readClaim(await kv.get(key));
+        if (held3 === null || held3.token !== mine.token) return;
         await kv.put(key, JSON.stringify({ ...mine, until: now() + Math.max(ttlMs, forMs ?? 0) }));
       }
     };
@@ -24292,80 +26873,6 @@ ${zip}`;
     };
   }
 
-  // src/intake/xiso-checks.ts
-  var XISO_CHECKED_KEY = "xiso:v2:checked";
-  var XISO_REFUSED_KEY = "xiso:v2:refused";
-  var XISO_DUE_KEY = "xiso:v2:due";
-  var XISO_RETRY_MS = 6 * 60 * 60 * 1e3;
-  async function verdicts(kv) {
-    try {
-      const parsed2 = JSON.parse(await kv.get(XISO_CHECKED_KEY) ?? "{}");
-      return parsed2 !== null && typeof parsed2 === "object" && !Array.isArray(parsed2) ? parsed2 : {};
-    } catch {
-      return {};
-    }
-  }
-  async function refusedXisos(kv) {
-    try {
-      const parsed2 = JSON.parse(await kv.get(XISO_REFUSED_KEY) ?? "[]");
-      return new Set(Array.isArray(parsed2) ? parsed2.filter((sha1) => typeof sha1 === "string") : []);
-    } catch {
-      return /* @__PURE__ */ new Set();
-    }
-  }
-  async function xisoVerdict(read2, image) {
-    const disc2 = await readXiso(read2, image.size);
-    if (!disc2.ok) return disc2;
-    const base2 = image.name.slice(image.name.lastIndexOf("/") + 1);
-    const why = wrongRegion(disc2.facts, { title: xisoStem(base2), rom: base2 });
-    return why === null ? { ok: true } : { ok: false, why };
-  }
-  async function checkIndexedXisos(host, deadlineAt, now = Date.now) {
-    if (now() < Number(await host.kv.get(XISO_DUE_KEY) ?? "0")) return null;
-    const blobs = new BlobStore(host, LIBRARY_KEY);
-    const indexer = new CollectionIndexer(host.kv, { blobs });
-    const known = await verdicts(host.kv);
-    const unread = [];
-    for (const [slug, named2] of Object.entries(XISO_SETS)) {
-      const sets = [];
-      for (const set of named2) if (!await beyondAccount(host, set)) sets.push(set);
-      if (sets.length === 0) continue;
-      for (const image of await indexer.allDiscImages(slug, blobs)) {
-        if (!sets.includes(image.identifier) || typeof image.sha1 !== "string" || image.sha1 === "") continue;
-        if (known[image.sha1.toLowerCase()] === void 0) unread.push({ ...image, slug });
-      }
-    }
-    if (unread.length === 0) return null;
-    const run = { checked: 0, refused: [], left: unread.length };
-    let slowest = 0;
-    let tried = 0;
-    const notes = [];
-    for (const image of unread) {
-      if (tried > 0 && now() + slowest > deadlineAt) break;
-      tried += 1;
-      const began = now();
-      const url = itemFileUrl(image.identifier, image.name);
-      const verdict = await xisoVerdict((offset, length) => readRange2(host, url, offset, length), image).catch(() => null);
-      slowest = Math.max(slowest, now() - began);
-      if (verdict === null) continue;
-      known[image.sha1.toLowerCase()] = verdict.ok ? 1 : 0;
-      run.checked += 1;
-      run.left -= 1;
-      if (!verdict.ok) {
-        run.refused.push(`${image.identifier}/${image.name}: ${verdict.why}`);
-        notes.push({ platform: image.slug, source: "archive.org sets", reason: "header check refused", sample: image.name.slice(image.name.lastIndexOf("/") + 1) });
-      }
-    }
-    if (run.checked === 0) await host.kv.put(XISO_DUE_KEY, String(now() + XISO_RETRY_MS));
-    else {
-      await host.kv.put(XISO_CHECKED_KEY, JSON.stringify(known));
-      const refused = Object.keys(known).filter((sha1) => known[sha1] === 0);
-      await host.kv.put(XISO_REFUSED_KEY, JSON.stringify(refused));
-    }
-    await noteFailures(host.kv, notes);
-    return run;
-  }
-
   // src/intake/smart-collections.ts
   var SMART_VERSION = "2";
   var TOP_PER_PLATFORM = 25;
@@ -24392,12 +26899,12 @@ ${zip}`;
   async function smartStale(host, store, slug, builtAt, lists) {
     const stamp = await smartStamp(host, store, slug, builtAt);
     if (stamp === null) return false;
-    const held2 = (lists ?? await readSmartLists(host)).platforms[slug];
-    return held2?.stamp !== stamp;
+    const held3 = (lists ?? await readSmartLists(host)).platforms[slug];
+    return held3?.stamp !== stamp;
   }
   function mergeTop(top, id, rating, entry2, limit) {
     if (!(rating > 0)) return;
-    if (top.some((held2) => held2[2] === entry2)) return;
+    if (top.some((held3) => held3[2] === entry2)) return;
     if (top.length >= limit && rating <= top[top.length - 1][1]) return;
     let at = top.length;
     while (at > 0 && top[at - 1][1] < rating) at -= 1;
@@ -24413,8 +26920,8 @@ ${zip}`;
     const eligible = published === null ? null : new Set(published.map((id) => Number.parseInt(id.slice(id.lastIndexOf(".") + 1), 10)));
     let progress = { stamp, at: 0, top: [] };
     try {
-      const held2 = JSON.parse(await host.kv.get(smartProgressKey(slug)) ?? "null");
-      if (held2 !== null && held2.stamp === stamp && typeof held2.at === "number" && Array.isArray(held2.top)) progress = held2;
+      const held3 = JSON.parse(await host.kv.get(smartProgressKey(slug)) ?? "null");
+      if (held3 !== null && held3.stamp === stamp && typeof held3.at === "number" && Array.isArray(held3.top)) progress = held3;
     } catch {
     }
     do {
@@ -24449,128 +26956,6 @@ ${zip}`;
     await host.kv.put(SMART_KEY, JSON.stringify(lists));
   }
 
-  // src/sources/release-files.ts
-  var RELEASE_FILES_TTL_MS = 6 * 60 * 60 * 1e3;
-  var PREFIX4 = "release-files:v6:";
-  function releaseFilesKey(infoHash) {
-    return `${PREFIX4}${infoHash.trim().toUpperCase()}`;
-  }
-  var memo3 = /* @__PURE__ */ new Map();
-  var FEW_FILES = 50;
-  var nameOf = (path) => baseOf(path).toLowerCase();
-  function nameCode(path) {
-    return crc32(utf8Encode(nameOf(path)));
-  }
-  function parse3(raw) {
-    if (!raw) return null;
-    try {
-      const value = JSON.parse(raw);
-      if (typeof value.at !== "number" || typeof value.cached !== "boolean" || typeof value.names !== "string") return null;
-      return { at: value.at, cached: value.cached, names: value.names, ...Array.isArray(value.few) ? { few: value.few } : {}, ...value.zipped === true ? { zipped: true } : {}, ...typeof value.by === "string" ? { by: value.by } : {} };
-    } catch {
-      return null;
-    }
-  }
-  function fromAnswer(answer, infoHash, now) {
-    const candidates = answer?.candidates;
-    if (!Array.isArray(candidates)) return null;
-    const wanted = infoHash.trim().toUpperCase();
-    const candidate = candidates.find(
-      (entry2) => typeof entry2?.infoHash === "string" && entry2.infoHash.toUpperCase() === wanted
-    ) ?? (candidates.length === 1 ? candidates[0] : void 0);
-    if (candidate === void 0 || candidate.files !== void 0 && !Array.isArray(candidate.files)) return null;
-    const codes = /* @__PURE__ */ new Set();
-    for (const file of candidate.files ?? []) {
-      const path = typeof file?.path === "string" ? file.path : typeof file?.name === "string" ? file.name : "";
-      if (path !== "") codes.add(nameCode(path));
-    }
-    const paths = (candidate.files ?? []).map((file) => String(file?.path ?? file?.name ?? ""));
-    if (paths.length > 0 && paths.length <= 3) console.log(`[debrid] ${wanted.slice(0, 12)} lists only ${JSON.stringify(paths).slice(0, 300)}`);
-    const zipped2 = paths.length > 0 && paths.length <= 2 && paths.every((path) => /\.zip$/i.test(path));
-    const by = Array.isArray(candidate.cachedBy) ? candidate.cachedBy[0]?.name : void 0;
-    return { at: now, cached: candidate.cached === true, names: [...codes].sort().join(""), ...paths.length <= FEW_FILES ? { few: paths.map(nameOf) } : {}, ...zipped2 ? { zipped: zipped2 } : {}, ...typeof by === "string" && by !== "" ? { by } : {} };
-  }
-  function holds(stored, file) {
-    const code = nameCode(file);
-    let listed = false;
-    for (let at = 0; at + 8 <= stored.names.length; at += 8) {
-      if (stored.names.slice(at, at + 8) === code) {
-        listed = true;
-        break;
-      }
-    }
-    return { checked: true, cached: stored.cached, listed, zipped: !listed && stored.zipped === true };
-  }
-  async function releaseHolds(host, release, now = Date.now()) {
-    const stored = await releaseRecord(host, release, now);
-    return stored === null ? { checked: false, cached: false, listed: false, zipped: false } : holds(stored, release.file);
-  }
-  async function releaseListsNames(host, release, names2, now = Date.now()) {
-    const stored = await releaseRecord(host, release, now);
-    if (stored === null) return null;
-    if (stored.zipped === true) return new Set(names2);
-    if (!stored.cached) return /* @__PURE__ */ new Set();
-    if (stored.few !== void 0) {
-      const few = new Set(stored.few);
-      return new Set(few.size === 0 ? [] : names2.filter((name) => few.has(nameOf(name))));
-    }
-    const codes = new Set(stored.names.match(/.{8}/g) ?? []);
-    return new Set(names2.filter((name) => codes.has(nameCode(name))));
-  }
-  async function debridOf(host, infoHash) {
-    if (infoHash === void 0) return null;
-    const key = releaseFilesKey(infoHash);
-    const held2 = memo3.get(key);
-    if (held2 !== void 0) return held2.by ?? null;
-    try {
-      return parse3(await host.kv.get(key))?.by ?? null;
-    } catch {
-      return null;
-    }
-  }
-  async function releaseRecord(host, release, now) {
-    const key = releaseFilesKey(release.infoHash);
-    const fresh = (stored2) => stored2 != null && now - stored2.at < RELEASE_FILES_TTL_MS;
-    const held2 = memo3.get(key);
-    if (fresh(held2)) return held2;
-    let stored = null;
-    try {
-      stored = parse3(await host.kv.get(key));
-    } catch {
-      stored = null;
-    }
-    if (fresh(stored)) {
-      memo3.set(key, stored);
-      return stored;
-    }
-    const service = host.sources;
-    if (service === void 0 || typeof service.resolve !== "function") return null;
-    let answer;
-    try {
-      answer = await service.resolve({
-        kind: "release_files",
-        infoHash: release.infoHash,
-        ...release.magnet === void 0 ? {} : { magnet: release.magnet },
-        // Lets Ether look past a cache check that cannot see a zip-only torrent (`SourceQuery.FileCount`).
-        ...release.fileCount !== void 0 && release.fileCount > 0 ? { fileCount: release.fileCount } : {}
-      });
-    } catch (caught) {
-      console.log(`[debrid] release_files for ${release.infoHash.slice(0, 12)} failed: ${String(caught?.message ?? caught).slice(0, 200)}`);
-      return null;
-    }
-    const read2 = fromAnswer(answer, release.infoHash, now);
-    if (read2 === null) {
-      console.log(`[debrid] release_files for ${release.infoHash.slice(0, 12)} answered nothing usable: ${JSON.stringify(answer).slice(0, 200)}`);
-      return null;
-    }
-    memo3.set(key, read2);
-    try {
-      await host.kv.put(key, JSON.stringify(read2));
-    } catch {
-    }
-    return read2;
-  }
-
   // src/sources/extras-sources.ts
   var MINERVA_SITE = "https://minerva-archive.org";
   function setTorrentUrl(setPath) {
@@ -24581,7 +26966,7 @@ ${zip}`;
     return `${MINERVA_SITE}/browse/${setPath.replace(/\/+$/, "").split("/").map(encodeURIComponent).join("/")}/`;
   }
   function torrentFiles(bytes) {
-    const text4 = latin12(bytes);
+    const text4 = latin13(bytes);
     if (!text4.startsWith("d")) throw new Error("not a torrent: it does not start with a dictionary");
     let end = 0;
     const out = [];
@@ -24615,7 +27000,7 @@ ${zip}`;
     if (!Number.isInteger(length) || colon + 1 + length > text4.length) throw new Error("the torrent ends before its piece hashes do");
     return out;
   }
-  function latin12(bytes) {
+  function latin13(bytes) {
     const parts = [];
     for (let at = 0; at < bytes.length; at += 8192) {
       parts.push(String.fromCharCode.apply(null, bytes.subarray(at, at + 8192)));
@@ -24654,19 +27039,20 @@ ${zip}`;
       return null;
     }
   }
+  var SOURCE_READING_MS = 2 * 6e4;
   async function extrasStale(host, slug, built, now = Date.now()) {
     if (EXTRAS_SETS[slug] === void 0) return false;
     const record = await readJson(host, extrasRecordKey(slug));
     if (record === null || record.built !== built || now - record.at >= EXTRAS_REFRESH_MS) {
       const progress = await readJson(host, progressKey(slug));
-      return progress === null || progress.built !== built || now >= (progress.waitUntil ?? 0);
+      return progress === null || progress.built !== built || now >= (progress.waitUntil ?? 0) || LISTING && progress.waitUntil > now + SOURCE_READING_MS;
     }
     return record.unasked === true && !askedLately(record, now) && now - record.at >= EXTRAS_UNASKED_RETRY_MS;
   }
   async function postponeExtras(host, slug, built, now) {
     const stored = await readJson(host, progressKey(slug));
     const progress = stored !== null && stored.built === built ? stored : { built, sets: [], ref: "" };
-    progress.waitUntil = now + EXTRAS_FAILED_RETRY_MS;
+    progress.waitUntil = now + (LISTING ? SOURCE_READING_MS : EXTRAS_FAILED_RETRY_MS);
     await host.kv.put(progressKey(slug), JSON.stringify(progress));
   }
   var MAGNET = /magnet:\?xt=urn:btih:([0-9A-Fa-f]{40})/;
@@ -24686,7 +27072,21 @@ ${zip}`;
         files = [];
       }
     }
-    const next = progress.sets.length;
+    if (LISTING && progress.sets.length === 0) {
+      const rows = await heldRows(host, "extras", slug);
+      if (rows === null) return "skip";
+      for (const { path, size } of rows) {
+        const [set = "", infoHash = "", count6 = "", ...name] = path.split("|");
+        progress.sets[Number(set)] ??= { path: "source plugin", infoHash, files: Number(count6) };
+        files.push([Number(set), name.join("|"), size ?? 0]);
+      }
+      if (progress.sets.length === 0) return "done";
+      progress.sets = Array.from(progress.sets, (set) => set ?? { path: "", infoHash: "", files: 0 });
+      progress.ref = await blobs.putText(`extras-${slug}-files.json`, JSON.stringify(files));
+      await host.kv.put(progressKey(slug), JSON.stringify(progress));
+      return "more";
+    }
+    const next = LISTING ? paths.length : progress.sets.length;
     if (next < paths.length) {
       const path = paths[next];
       let torrent;
@@ -24720,17 +27120,17 @@ ${zip}`;
         return "skip";
       }
       const parsing = now();
-      let listed;
+      let listed2;
       try {
-        listed = torrentFiles(torrent);
+        listed2 = torrentFiles(torrent);
       } catch (caught) {
         await host.kv.put(progressKey(slug), JSON.stringify(progress));
         console.log(`[extras] ${slug}: set ${next + 1} of ${paths.length} answered no whole torrent, tried again later: ${caught instanceof Error ? caught.message : String(caught)}`);
         return "skip";
       }
-      console.log(`[extras] ${slug}: set ${next + 1} of ${paths.length} read, ${listed.length} files (${kept3 === null ? `fetched in ${fetchedMs} ms, ` : ""}parsed in ${now() - parsing} ms)`);
-      for (const file of listed) files.push([next, file.path.slice(file.path.lastIndexOf("/") + 1), file.size]);
-      progress.sets.push({ path, infoHash, files: listed.length });
+      console.log(`[extras] ${slug}: set ${next + 1} of ${paths.length} read, ${listed2.length} files (${kept3 === null ? `fetched in ${fetchedMs} ms, ` : ""}parsed in ${now() - parsing} ms)`);
+      for (const file of listed2) files.push([next, file.path.slice(file.path.lastIndexOf("/") + 1), file.size]);
+      progress.sets.push({ path, infoHash, files: listed2.length });
       progress.ref = await blobs.putText(`extras-${slug}-files.json`, JSON.stringify(files));
       await host.kv.put(progressKey(slug), JSON.stringify(progress));
       return "more";
@@ -24748,18 +27148,18 @@ ${zip}`;
     }
     if (matching === null) {
       const earlier = await extrasIndex(host, slug);
-      const listed = [];
+      const listed2 = [];
       const notes2 = [];
       let unasked2 = false;
       for (const [index2, set] of progress.sets.entries()) {
         const names2 = files.filter(([of]) => of === index2).map(([, name]) => name);
         const asking = now();
-        const held2 = await releaseListsNames(host, { infoHash: set.infoHash, fileCount: set.files }, names2, asking);
-        if (held2 === null) unasked2 = true;
-        listed.push(held2 ?? listedEarlier(earlier, set.infoHash));
-        notes2.push(`set ${index2 + 1}: ${held2 === null ? "no answer from the debrid in the background, a Build asks again" : `${held2.size} of ${names2.length} files held`} (${now() - asking} ms)`);
+        const held3 = await releaseListsNames(host, { infoHash: set.infoHash, fileCount: set.files }, names2, asking);
+        if (held3 === null) unasked2 = true;
+        listed2.push(held3 ?? listedEarlier(earlier, set.infoHash));
+        notes2.push(`set ${index2 + 1}: ${held3 === null ? "no answer from the debrid in the background, a Build asks again" : `${held3.size} of ${names2.length} files held`} (${now() - asking} ms)`);
       }
-      const wanted = files.flatMap(([set, name], at) => listed[set].has(name) ? [at] : []);
+      const wanted = files.flatMap(([set, name], at) => listed2[set].has(name) ? [at] : []);
       matching = { files: wanted, next: 0, titles: null, hits: [], notes: notes2, unasked: unasked2 };
       if (wanted.length > 0 && now() >= stopAt) return await later(matching);
     }
@@ -24835,8 +27235,8 @@ ${zip}`;
     if (EXTRAS_SETS[slug] === void 0) return null;
     const record = await readJson(host, extrasRecordKey(slug));
     if (record === null || record.ref === "") return null;
-    const held2 = loaded.get(slug);
-    if (held2 !== void 0 && held2.ref === record.ref) return held2.index;
+    const held3 = loaded.get(slug);
+    if (held3 !== void 0 && held3.ref === record.ref) return held3.index;
     try {
       const index = JSON.parse(utf8Decode(await new BlobStore(host, LIBRARY_KEY).read(record.ref)));
       loaded.set(slug, { ref: record.ref, index });
@@ -24900,6 +27300,7 @@ ${zip}`;
     return `maintain:v1:publish-failed:${slug}`;
   }
   var COLLECTION_REFRESH_MS = 7 * 24 * 60 * 60 * 1e3;
+  var MIRROR_ESTIMATE_MS = 1e4;
   var INDEX_ESTIMATE_MS = 1e4;
   var INGEST_ESTIMATE_MS = 6e3;
   var DUMP_MEMBERS_PER_SLICE = 600;
@@ -25163,21 +27564,30 @@ ${zip}`;
     async function buildDueIndex(budget, shareMs) {
       const advancedBefore = reindexed + indexAdvanced;
       if (indexTried) return false;
+      if (LISTING) {
+        const imported = (await ingest.status()).platforms;
+        const due2 = [];
+        for (const { slug } of sources) if (imported[slug]?.state === "ingested" && await mirrorDue(host, slug, now())) due2.push(slug);
+        const { copied, left } = await mirrorEach(host, due2, () => budget.canStart(MIRROR_ESTIMATE_MS), recordFailure);
+        reindexed += copied.length;
+        deferred += left;
+        return reindexed + indexAdvanced > advancedBefore;
+      }
       if (options.buildIndex === false || !enabledSources(await readSettings(host)).includes("archive_org")) return false;
       const status = await ingest.status();
       const importing = importsLeft(status);
       const played2 = [...await wantedSlugs(host.kv), ...await playedSlugs(host.kv)];
       let due = [];
-      let held2 = 0;
+      let held3 = 0;
       for (const source of sources) {
         if (status.platforms[source.slug]?.state !== "ingested") continue;
         const state2 = await readPlatformState(host, store, status, source, { withIndex: true });
         if (indexWork(state2, at()) === null) continue;
-        if (importing && !played2.includes(source.slug)) held2 += 1;
+        if (importing && !played2.includes(source.slug)) held3 += 1;
         else if (now() < Number(await host.kv.get(indexDueKey(source.slug)) ?? "0")) indexRetries.add(source.slug);
         else due.push(source.slug);
       }
-      staleIndexes = due.length + held2;
+      staleIndexes = due.length + held3;
       if (due.length > 1) {
         const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
         const counts = /* @__PURE__ */ new Map();
@@ -25317,14 +27727,14 @@ ${zip}`;
             return false;
           }
           const refresh = open2 === "open" && !await indexesDue(host);
-          const listed2 = await nextAiCollection(countedHost(host, now), catalogue, now, budget.remaining() - 1e3, refresh).catch((caught) => {
+          const listed3 = await nextAiCollection(countedHost(host, now), catalogue, now, budget.remaining() - 1e3, refresh).catch((caught) => {
             console.log(`[ai] the next collection could not be asked for: ${messageOf3(caught)}`);
             return null;
           });
-          if (listed2 === null) return false;
-          aiCalled = listed2.called;
-          aiNote = listed2.note;
-          return listed2.more;
+          if (listed3 === null) return false;
+          aiCalled = listed3.called;
+          aiNote = listed3.note;
+          return listed3.more;
         }
       },
       {
@@ -25684,8 +28094,8 @@ ${zip}`;
     const finalStatus = await ingest.status();
     const ingestedTotal = countIngested(finalStatus, sources);
     const pending = Math.max(0, sources.length - ingestedTotal);
-    const { published: publishedTotal, listed } = await publisher.status();
-    const readyTotal = sources.filter(({ slug }) => finalStatus.platforms[slug]?.state === "ingested" && listed[slug] !== void 0).length;
+    const { published: publishedTotal, listed: listed2 } = await publisher.status();
+    const readyTotal = sources.filter(({ slug }) => finalStatus.platforms[slug]?.state === "ingested" && listed2[slug] !== void 0).length;
     const noSource = PINNED_PLATFORMS.filter((platform2) => platform2.url === null).length;
     const done = [];
     const todo = [];
@@ -25763,11 +28173,11 @@ ${zip}`;
   function count2(n, singular, plural2 = `${singular}s`) {
     return `${n} ${n === 1 ? singular : plural2}`;
   }
-  function indexOrder(slugs, counts, played2 = [], listed = /* @__PURE__ */ new Set()) {
+  function indexOrder(slugs, counts, played2 = [], listed2 = /* @__PURE__ */ new Set()) {
     const group = (slug) => {
       const recent = played2.indexOf(slug);
       if (recent >= 0) return recent;
-      return played2.length + (listed.has(slug) ? 0 : 1);
+      return played2.length + (listed2.has(slug) ? 0 : 1);
     };
     const rank = (slug) => {
       const count6 = counts.get(slug) ?? -1;
@@ -25939,6 +28349,10 @@ ${zip}`;
     const pinned = PINNED_PLATFORMS.find((entry2) => entry2.slug === platformSlug);
     if (!pinned) return { summary: "not a pinned platform, so there is no set list to read", state: "unpinned" };
     try {
+      if (LISTING) {
+        const copied = await mirrorIndex(ctx.host, platformSlug);
+        return copied === "none" || copied === "reading" ? { summary: "no source plugin has read its sets yet", state: "unpinned" } : { summary: `the source plugin's index is ${copied === "same" ? "unchanged" : "copied"}`, state: "complete" };
+      }
       const enabled = enabledSources(await readSettings(ctx.host));
       if (!enabled.includes("archive_org")) return { summary: "the Internet Archive source is off, so its sets are not read", state: "unpinned" };
       const rroms = await readyRRoms(ctx.host, enabled.includes(KEY));
@@ -26058,8 +28472,8 @@ ${zip}`;
     const { platforms: platforms2 } = await tools.ingest.status();
     const imported = slugs.filter((slug) => platforms2[slug]?.state === "ingested" && doneInRun(platforms2[slug], run));
     if (imported.length === 0) return [];
-    const { listed } = await tools.publisher.status();
-    return imported.filter((slug) => listed[slug] === void 0);
+    const { listed: listed2 } = await tools.publisher.status();
+    return imported.filter((slug) => listed2[slug] === void 0);
   }
   async function buildStep(ctx) {
     const callStartedAt = Date.now();
@@ -26113,7 +28527,20 @@ ${zip}`;
       return json(200, { continueInMs: 0, continuation: continuation(), progress: `${sofar(counted)} Adding the games of ${labelOf(slug2)}.` });
     }
     const pick2 = await nextRunPlatform(tools.ingest, ctx.host.kv, sources.map((source) => source.slug), run, BUILD_HOLDER, done);
-    const due = "claim" in pick2 ? null : await indexDueInRun(ctx, tools.ingest, sources.map((source) => source.slug), run, indexed, waitingToAdd);
+    if (LISTING && "finished" in pick2 && await anySourcePlugin(ctx.host)) {
+      const imported = (await tools.ingest.status()).platforms;
+      const listed2 = sources.map((source) => source.slug).filter((slug2) => imported[slug2]?.state === "ingested");
+      const wanting = listed2.filter((slug2) => !indexed.has(slug2));
+      if (wanting.length > 0) {
+        const until = Date.now() + 25e3;
+        const { reading, left } = await mirrorEach(ctx.host, wanting, () => Date.now() < until, (note2) => console.log(`[build] ${note2}`));
+        for (const slug2 of wanting.slice(0, wanting.length - left)) if ((await readShelf(ctx.host, slug2))?.reading !== true) indexed.add(slug2);
+        if (left > 0 || reading > 0) {
+          return json(200, { continueInMs: left > 0 ? 0 : 1e4, continuation: continuation(), progress: `${sofar(listed2.length)} Finding copies: ${indexed.size} of ${listed2.length} platforms.` });
+        }
+      }
+    }
+    const due = LISTING || "claim" in pick2 ? null : await indexDueInRun(ctx, tools.ingest, sources.map((source) => source.slug), run, indexed, waitingToAdd);
     if (due !== null && due.slug !== null) {
       const slug2 = due.slug;
       const outcome2 = await withPlatformClaim(ctx.host.kv, indexClaim(slug2), BUILD_HOLDER, async (indexClaimHeld) => {
@@ -26167,13 +28594,13 @@ ${zip}`;
     claim = pick2.claim;
     const slug = claim.slug;
     let outcome;
-    let cut = false;
+    let cut2 = false;
     try {
       outcome = await importAndPublish(tools.ingest, async (target) => {
         const source = sources.find((entry2) => entry2.slug === target);
         if (source !== void 0) await adoptSource(ctx.host.kv, tools.refresher, await checkedSource(tools.store, source, prebuiltBase(INGEST_FORMAT)), null, Date.now());
         const result = await publishSlice(target);
-        cut = result.partial;
+        cut2 = result.partial;
         return describePublish(result);
       }, slug);
     } finally {
@@ -26192,7 +28619,7 @@ ${zip}`;
     return json(200, {
       continueInMs: 0,
       continuation: continuation(),
-      progress: `${sofar(pick2.done + 1)} ${labelOf(slug)} ${step.state !== "ingested" ? "could not be imported" : published.startsWith("publish failed") ? "is imported, and adding it to the library is tried again by itself" : cut ? "is imported, and its games are being added" : "is ready"}.`
+      progress: `${sofar(pick2.done + 1)} ${labelOf(slug)} ${step.state !== "ingested" ? "could not be imported" : published.startsWith("publish failed") ? "is imported, and adding it to the library is tried again by itself" : cut2 ? "is imported, and its games are being added" : "is ready"}.`
     });
   }
 
@@ -26293,8 +28720,8 @@ ${zip}`;
     await kv.put(key, JSON.stringify(mine));
     const after = (await heldSeats(kv, now())).filter((seat) => seat.holder !== holder);
     if (!fits(after, priority, seats, workSeats)) {
-      const held2 = readSeat(await kv.get(key));
-      if (held2 !== null && held2.token === mine.token) await kv.delete(key);
+      const held3 = readSeat(await kv.get(key));
+      if (held3 !== null && held3.token === mine.token) await kv.delete(key);
       const by = blockers(after);
       return await refuse(by.names, MIN_RETRY_MS);
     }
@@ -26302,12 +28729,12 @@ ${zip}`;
     return {
       ok: true,
       release: async () => {
-        const held2 = readSeat(await kv.get(key));
-        if (held2 !== null && held2.token === mine.token) await kv.delete(key);
+        const held3 = readSeat(await kv.get(key));
+        if (held3 !== null && held3.token === mine.token) await kv.delete(key);
       },
       renew: async (forMs) => {
-        const held2 = readSeat(await kv.get(key));
-        if (held2 === null || held2.token !== mine.token) return;
+        const held3 = readSeat(await kv.get(key));
+        if (held3 === null || held3.token !== mine.token) return;
         await kv.put(key, JSON.stringify({ ...mine, until: now() + Math.max(ttlMs, forMs ?? 0) }));
       }
     };
@@ -26316,2062 +28743,6 @@ ${zip}`;
     for (const key of await kv.list(SEAT_PREFIX)) await kv.delete(key);
     await kv.delete(CLAIM_KEY);
   }
-
-  // src/sources/containers.ts
-  function containerFormat(name) {
-    const lower = name.toLowerCase();
-    if (lower.endsWith(".zip") || lower.endsWith(".cbz") || lower.endsWith(".epub")) return "zip";
-    if (lower.endsWith(".7z") || lower.endsWith(".cb7")) return "7z";
-    if (lower.endsWith(".rar") || lower.endsWith(".cbr")) return "rar";
-    return null;
-  }
-
-  // src/sources/sheet-repair.ts
-  function sheetKind(name) {
-    const lower = name.toLowerCase();
-    if (lower.endsWith(".cue")) return "cue";
-    if (lower.endsWith(".gdi")) return "gdi";
-    return null;
-  }
-  var SHEET_REPAIR_MAX_BYTES = 64 * 1024;
-  function trackOf(name) {
-    const match = /\(Track 0*(\d+)\)/i.exec(name);
-    return match === null ? null : Number(match[1]);
-  }
-  function latin13(bytes) {
-    let out = "";
-    for (const byte of bytes) out += String.fromCharCode(byte);
-    return out;
-  }
-  function splitLines(text4) {
-    const lines = [];
-    const endings = [];
-    let at = 0;
-    while (at < text4.length) {
-      const lf = text4.indexOf("\n", at);
-      if (lf < 0) {
-        lines.push(text4.slice(at));
-        endings.push("");
-        break;
-      }
-      const cr = lf > at && text4[lf - 1] === "\r";
-      lines.push(text4.slice(at, cr ? lf - 1 : lf));
-      endings.push(cr ? "\r\n" : "\n");
-      at = lf + 1;
-    }
-    return { lines, endings };
-  }
-  function slotsOf(kind, lines) {
-    const slots = [];
-    if (kind === "cue") {
-      for (let line = 0; line < lines.length; line += 1) {
-        const text4 = lines[line];
-        const track = /^\s*TRACK\s+0*(\d+)\b/i.exec(text4);
-        if (track !== null) {
-          const last = slots[slots.length - 1];
-          if (last !== void 0 && last.track === null) last.track = Number(track[1]);
-          continue;
-        }
-        const file = /^(\s*FILE\s+)("([^"]*)"|(\S+))(\s+\S+\s*)$/i.exec(text4);
-        if (file === null) continue;
-        const start = file[1].length;
-        slots.push({ line, start, end: start + file[2].length, name: file[3] ?? file[4], track: null });
-      }
-    } else {
-      for (let line = 0; line < lines.length; line += 1) {
-        const text4 = lines[line];
-        const match = /^(\s*(\d+)\s+\d+\s+\d+\s+\d+\s+)("([^"]*)"|(\S+))(\s+-?\d+\s*)$/.exec(text4);
-        if (match === null) continue;
-        const start = match[1].length;
-        slots.push({ line, start, end: start + match[3].length, name: match[4] ?? match[5], track: Number(match[2]) });
-      }
-    }
-    return slots;
-  }
-  function targetNames(slots, siblings) {
-    const tracks = siblings.filter((name) => sheetKind(name) === null).map(baseOf);
-    if (tracks.length === 0 || slots.length === 0) return null;
-    const out = [];
-    for (let index = 0; index < slots.length; index += 1) {
-      const slot = slots[index];
-      const wantedTrack = trackOf(slot.name) ?? slot.track;
-      const byTrack = wantedTrack === null ? [] : tracks.filter((name) => trackOf(name) === wantedTrack);
-      if (byTrack.length === 1) {
-        out.push(byTrack[0]);
-        continue;
-      }
-      const sameExtension = tracks.filter((name) => extensionOf(name) === extensionOf(slot.name));
-      const pool = sameExtension.length === slots.length ? sameExtension : tracks.length === slots.length ? tracks : null;
-      if (pool === null) return null;
-      out.push(pool[index]);
-    }
-    return out;
-  }
-  function repairSheet(name, bytes, siblings) {
-    const kind = sheetKind(name);
-    if (kind === null || bytes.length > SHEET_REPAIR_MAX_BYTES) return [];
-    const { lines, endings } = splitLines(latin13(bytes));
-    const slots = slotsOf(kind, lines);
-    const names2 = targetNames(slots, siblings);
-    if (names2 === null) return [];
-    const quote = (target) => kind === "gdi" && !/\s/.test(target) ? target : `"${target}"`;
-    const lineBytes = lines.map((text4) => latin1Bytes(text4));
-    slots.forEach((slot, index) => {
-      const text4 = lines[slot.line];
-      lineBytes[slot.line] = concat2([
-        latin1Bytes(text4.slice(0, slot.start)),
-        utf8Encode(quote(names2[index])),
-        latin1Bytes(text4.slice(slot.end))
-      ]);
-    });
-    const variants = [];
-    const seen = /* @__PURE__ */ new Set();
-    const finalEnding = endings[endings.length - 1] ?? "";
-    for (const style of ["asFound", "\r\n", "\n"]) {
-      const parts = [];
-      lineBytes.forEach((line, index) => {
-        parts.push(line);
-        const ending = endings[index];
-        const use = style === "asFound" || index === lineBytes.length - 1 && finalEnding === "" ? ending : style;
-        parts.push(latin1Bytes(use));
-      });
-      const out = concat2(parts);
-      const key = latin13(out);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      variants.push(out);
-    }
-    return variants;
-  }
-  function latin1Bytes(text4) {
-    const out = new Uint8Array(text4.length);
-    for (let index = 0; index < text4.length; index += 1) out[index] = text4.charCodeAt(index) & 255;
-    return out;
-  }
-  function concat2(parts) {
-    const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-    let at = 0;
-    for (const part of parts) {
-      out.set(part, at);
-      at += part.length;
-    }
-    return out;
-  }
-
-  // src/sources/verify.ts
-  var UNDECODABLE = /unsupported [0-9a-z]+ coder|not sequentially decodable|compression method cannot|unsupported compression|unsupported method/i;
-  function matches(expected, actual) {
-    const sha1s = acceptedSha1s(expected);
-    if (sha1s.length > 0) return sha1s.includes(actual.sha1.toLowerCase());
-    const crc323 = expected.crc32.trim().toLowerCase();
-    if (!crc323) return false;
-    if (actual.crc32.toLowerCase() !== crc323) return false;
-    return expected.size !== null && expected.size === actual.size;
-  }
-  function unverifiable(expected) {
-    if (expected.sha1.trim() !== "") return null;
-    if (expected.crc32.trim() === "") return "the catalogue record carries no digest to verify against";
-    if (expected.size === null) return "the catalogue record has a CRC32 but no size to corroborate it";
-    return null;
-  }
-  async function acquire(blobs, expected, url, options) {
-    const reason = unverifiable(expected);
-    if (reason) return { ok: false, reason };
-    let digests;
-    try {
-      digests = await blobs.fetch(url, options.name);
-    } catch (caught) {
-      return { ok: false, reason: caught instanceof Error ? caught.message : String(caught) };
-    }
-    if (!matches(expected, digests)) {
-      const wanted = expected.sha1 ? `sha1 ${expected.sha1}` : `crc32 ${expected.crc32} (${expected.size} bytes)`;
-      const got = `sha1 ${digests.sha1}, crc32 ${digests.crc32}, ${digests.size} bytes`;
-      return { ok: false, reason: `the download is not the catalogued file: expected ${wanted}; got ${got}`, digests };
-    }
-    return {
-      ok: true,
-      digests,
-      source: {
-        id: options.id ?? `verified:${digests.sha1}`,
-        origin: "verified",
-        pattern: "download",
-        mime: options.mime ?? "application/octet-stream",
-        size: digests.size,
-        blobRef: digests.blob,
-        // The label is what an owner sees in the item drawer when a client asks why
-        // this source was chosen, so it names the evidence rather than the pattern.
-        label: options.label ?? `verified by sha1 ${digests.sha1.slice(0, 12)}`
-      }
-    };
-  }
-  async function verifyZipMember(blobs, expected, zipUrl, member, options) {
-    const reason = unverifiable(expected);
-    if (reason) return { ok: false, reason };
-    let digests;
-    try {
-      digests = await blobs.fetch(zipUrl, options.name, { member });
-    } catch (caught) {
-      return { ok: false, reason: `${member} alone out of its ZIP: ${caught instanceof Error ? caught.message : String(caught)}` };
-    }
-    if (!matches(expected, digests)) {
-      await blobs.discard([digests.blob], "a ZIP member that did not match");
-      const wanted = acceptedSha1s(expected).length > 0 ? `sha1 ${acceptedSha1s(expected).join(" or ")}` : `crc32 ${expected.crc32} (${expected.size} bytes)`;
-      return { ok: false, reason: `${member} is not the catalogued file: expected ${wanted}; got sha1 ${digests.sha1}, crc32 ${digests.crc32}, ${digests.size} bytes`, digests };
-    }
-    return {
-      ok: true,
-      member,
-      memberIndex: -1,
-      size: digests.size,
-      crc32: digests.crc32,
-      blob: digests.blob,
-      source: memberBlobSource(digests.blob, member, digests.size, { ...options, label: options.label ?? `${member} taken alone out of ${options.name}, verified` })
-    };
-  }
-  async function hashRemote(host, url, expected, headers) {
-    const accepted = acceptedSha1s(expected);
-    if (accepted.length === 0) return { kind: "unavailable" };
-    if (expected.size !== null && expected.size > ONE_HASH_BYTES) return { kind: "unavailable" };
-    let answer;
-    try {
-      answer = await host.http.hash({
-        url,
-        algo: "sha1",
-        ...expected.size === null ? {} : { expectSize: expected.size },
-        ...headers !== void 0 && Object.keys(headers).length > 0 ? { headers } : {}
-      });
-    } catch (caught) {
-      return { kind: "unavailable" };
-    }
-    if (answer === void 0 || answer.pending || !answer.sha1) return { kind: "unavailable" };
-    if (expected.size !== null && answer.size !== expected.size) {
-      return { kind: "mismatch", reason: `the remote file is ${answer.size} bytes, not ${expected.size}` };
-    }
-    const got = answer.sha1.trim().toLowerCase();
-    if (!accepted.includes(got)) {
-      return {
-        kind: "mismatch",
-        reason: `the remote file's sha1 is ${got.slice(0, 12)}\u2026, not the catalogued one`
-      };
-    }
-    return { kind: "match", size: answer.size, digest: got };
-  }
-  function namedFirst(members, wanted) {
-    if (wanted === void 0 || wanted === "") return [...members];
-    const base2 = (name) => name.slice(name.lastIndexOf("/") + 1).toLowerCase();
-    const target = base2(wanted);
-    const named2 = members.filter((member) => base2(member.name) === target);
-    return named2.length === 0 ? [...members] : [...named2, ...members.filter((member) => base2(member.name) !== target)];
-  }
-  async function verifyInArchive(blobs, expected, url, options) {
-    const stepMs = options.stepMs ?? 0;
-    const outOfTime = () => options.deadlineAt !== void 0 && Date.now() + stepMs >= options.deadlineAt;
-    if (expected.sha1.trim() === "" && (expected.crc32.trim() === "" || expected.size === null)) {
-      return { ok: false, reason: "this record has no CRC32 and size, so a member extracted from an archive cannot be verified" };
-    }
-    if (outOfTime()) {
-      return {
-        ok: false,
-        deferred: true,
-        reason: "skipped: this call has no time left to download the archive and check a member inside it"
-      };
-    }
-    let archive;
-    try {
-      archive = await blobs.archiveForChecking(url, options.name, Date.now, { cachedOnly: options.cachedOnly === true, mayBeGone: true, ...options.fetch === void 0 ? {} : { fetch: options.fetch } });
-    } catch (caught) {
-      if (caught instanceof NotCachedError) return { ok: false, deferred: true, reason: `skipped: ${caught.message}` };
-      const reason = caught instanceof Error ? caught.message : String(caught);
-      if (!(caught instanceof UnreadableArchive)) return { ok: false, reason };
-      const failure = archiveFailure(caught);
-      if (failure === "limit") return { ok: false, absent: true, reason };
-      return { ok: false, unread: true, reason: failure === "damaged" ? damageWords(reason) : reason };
-    }
-    const wanted = expected.crc32.trim().toLowerCase();
-    const wantedSha1 = expected.sha1.trim().toLowerCase();
-    const accepted = acceptedSha1s(expected);
-    const rejections = [];
-    let undecodable = 0;
-    let damaged = 0;
-    let unread = 0;
-    let tried = 0;
-    const members = namedFirst(archive.members, options.member);
-    for (const member of members) {
-      if (expected.size !== null && member.size !== expected.size) continue;
-      if (outOfTime()) {
-        return { ok: false, deferred: true, reason: "skipped: this call has no time left to finish checking members" };
-      }
-      tried += 1;
-      let extracted;
-      try {
-        extracted = await blobs.extract(archive.blob, member);
-      } catch (caught) {
-        const message = caught instanceof Error ? caught.message : String(caught);
-        if (/blob not found/.test(message)) {
-          if (options.refetched !== true) await blobs.forgetArchive(url);
-          if (options.cachedOnly === true) return { ok: false, deferred: true, reason: `skipped: ${options.name} is no longer in the cache` };
-          if (options.refetched !== true) return await verifyInArchive(blobs, expected, url, { ...options, refetched: true });
-        }
-        const failure = UNDECODABLE.test(message) ? "undecodable" : archiveFailure(caught);
-        if (failure === "undecodable") undecodable += 1;
-        else if (failure === "damaged") damaged += 1;
-        else if (failure !== "limit") unread += 1;
-        rejections.push(`${member.name}: ${failure === "damaged" ? damageWords(message) : message}`);
-        continue;
-      }
-      if (accepted.length > 0 ? !accepted.includes(extracted.sha1.toLowerCase()) : extracted.crc32.toLowerCase().padStart(8, "0") !== wanted.padStart(8, "0")) {
-        await blobs.discard([extracted.ref], "a member that did not match");
-        rejections.push(
-          accepted.length > 0 ? `${member.name}: sha1 ${extracted.sha1} is not ${accepted.join(" or ")}` : `${member.name}: crc32 ${extracted.crc32} is not ${wanted}`
-        );
-        continue;
-      }
-      return {
-        ok: true,
-        member: member.name,
-        memberIndex: member.index,
-        size: extracted.size,
-        crc32: extracted.crc32,
-        // **The member's own blob, not the archive's.** `archive.extract` writes the member into
-        // the cache and answers `ref: blob:<sha256>`, so this is the file. Recording
-        // `archive.blob` here instead — with the member's size beside it — is what made every
-        // archive-verified item unplayable: the remembered verdict was replayed as a `download`
-        // source naming the ZIP and declaring the member's length, and Ether refused it with
-        // `kindstream: blobRef size 11422 != declared 34128`. Measured on a live install: the
-        // resolve succeeded, the blob existed, and the client got a 503.
-        blob: extracted.ref,
-        source: memberBlobSource(extracted.ref, member.name, extracted.size, options)
-      };
-    }
-    const repaired = await repairedSheet(blobs, archive, expected, options, outOfTime);
-    if (repaired !== null) return repaired;
-    if (tried > 0 && undecodable === tried) {
-      return {
-        ok: false,
-        absent: true,
-        reason: `${options.label ?? options.name} uses a compression Ether cannot decode, so its copy cannot be served: ${rejections[0] ?? ""}`.slice(0, 400)
-      };
-    }
-    if (unread > 0) {
-      return { ok: false, unread: true, reason: `${unread} file${unread === 1 ? "" : "s"} in it could not be read, so it was not checked: ${rejections.slice(0, 3).join("; ")}`.slice(0, 400) };
-    }
-    if (damaged > 0) {
-      return { ok: false, absent: true, reason: `${options.label ?? options.name} is damaged, so the file cannot be taken out of it: ${rejections.slice(0, 3).join("; ")}`.slice(0, 400) };
-    }
-    if (wantedSha1 === "") return { ...crcMiss(options.name, expected.size, rejections), archive: archiveFacts(archive) };
-    return {
-      ok: false,
-      absent: true,
-      archive: archiveFacts(archive),
-      reason: `no member of ${options.label ?? options.name} matches sha1 ${accepted.join(" or ")}${rejections.length > 0 ? `: ${rejections.slice(0, 3).join("; ")}` : ""}`
-    };
-  }
-  async function repairedSheet(blobs, archive, expected, options, outOfTime) {
-    const wanted = options.member ?? "";
-    const kind = sheetKind(wanted);
-    const siblings = options.siblings ?? [];
-    if (kind === null || siblings.length === 0) return null;
-    const accepted = acceptedSha1s(expected);
-    const wantedCrc = expected.crc32.trim().toLowerCase();
-    if (accepted.length === 0 && (wantedCrc === "" || expected.size === null)) return null;
-    for (const member of namedFirst(archive.members.filter((each) => sheetKind(each.name) === kind), wanted)) {
-      if (member.size > SHEET_REPAIR_MAX_BYTES) continue;
-      if (outOfTime()) return null;
-      let bytes;
-      try {
-        bytes = await archive.bytes(member);
-      } catch {
-        continue;
-      }
-      for (const candidate of repairSheet(member.name, bytes, siblings)) {
-        if (expected.size !== null && candidate.length !== expected.size) continue;
-        const digest = crc32(candidate);
-        if (accepted.length > 0 ? !accepted.includes(sha1Hex(candidate)) : digest.padStart(8, "0") !== wantedCrc.padStart(8, "0")) continue;
-        const repairedName = wanted.slice(wanted.lastIndexOf("/") + 1);
-        const blob = await blobs.put(repairedName, candidate);
-        return {
-          ok: true,
-          member: member.name,
-          memberIndex: member.index,
-          size: candidate.length,
-          crc32: digest,
-          blob,
-          source: memberBlobSource(blob, repairedName, candidate.length, {
-            ...options,
-            label: `${options.label ?? options.name}: ${member.name}, track names restored to the catalogue's and verified`
-          })
-        };
-      }
-    }
-    return null;
-  }
-  function archiveFacts(archive) {
-    return { blob: archive.blob, size: archive.size, members: archive.members.map((member) => ({ name: member.name, size: member.size, index: member.index })) };
-  }
-  function crcMiss(name, size, rejections) {
-    return {
-      ok: false,
-      absent: true,
-      reason: rejections.length > 0 ? `nothing inside ${name} matched: ${rejections.slice(0, 3).join("; ")}` : `${name} holds no member of ${size} bytes, so nothing could be the catalogued file`
-    };
-  }
-  function remoteArchiveSource(archive, wanted, options) {
-    return {
-      id: options.id,
-      origin: "stream",
-      pattern: "container",
-      // Supplied by the caller: `romMime` lives in `intake/resolve.ts`, which imports this module, so
-      // reading it here would be a cycle for one switch statement.
-      mime: options.mime,
-      container: {
-        // **The real format, not `"zip"`.** Ether detects the format by signature and refuses on a
-        // mismatch (`kindstream/container.go`, `resolveFormat`), so guessing ZIP for a `.7z` would
-        // turn a streamable member into a hard error. It also decides whether the member can be read
-        // at all: a compressed member of a non-ZIP container cannot be decoded for a client, while a
-        // ZIP, or a stored member of any format, streams by range.
-        format: containerFormat(archive.name) ?? "",
-        // `size` is the archive's own length, which Ether uses as the known size of the volume.
-        volumes: [{ url: archive.url, size: archive.size }]
-        // **No `member` hint, deliberately.** The catalogue names a file by its DAT entry
-        // (`combat - tank-plus (tank) (1977) … .bin`) and the archive names it by its set's
-        // convention (`Combat ~ Tank-Plus (USA).bin`), so the two never agree — measured, Ether
-        // answered `container: archive member "…" not found` for an archive that held the game.
-        //
-        // Omitting it makes `selectArchiveMember` take `nonDir[0]` (`kindstream/container.go`),
-        // which is exactly right for a set that ships one game per archive — the shape every
-        // No-Intro-style collection uses, and the only shape the index lists per game.
-        //
-        // The member is therefore chosen by position rather than by name. That is consistent with
-        // this tier's label: the bytes were already matched by name, not hashed, and the caller
-        // says so.
-      },
-      label: `streaming ${wanted.rom} from ${archive.label} \xB7 read from the archive by range; the member was matched by name and was not hashed`
-    };
-  }
-  function memberBlobSource(blobRef, memberName, size, options) {
-    return {
-      id: `verified:${blobRef.slice(-16)}:${memberName}`,
-      origin: "verified",
-      pattern: "download",
-      mime: options.mime ?? "application/octet-stream",
-      size,
-      blobRef,
-      label: options.label ?? `${memberName} in ${options.name}`
-    };
-  }
-
-  // src/sources/debrid-offers.ts
-  var DEBRID_OFFERS_KEY = "debrid-offers:v1";
-  var OFFER_RETRY_MS = 10 * 60 * 1e3;
-  var OFFER_FAILED_MS = 6 * 60 * 60 * 1e3;
-  var OFFERS_KEPT = 40;
-  var RUNTIME_OPENED_KEY = "runtime:v1:opened";
-  async function noteRuntimeOpened(host, now = Date.now()) {
-    await host.kv.put(RUNTIME_OPENED_KEY, String(now));
-  }
-  async function runtimeOpenedAt(host) {
-    try {
-      const at = Number(await host.kv.get(RUNTIME_OPENED_KEY) ?? NaN);
-      return Number.isFinite(at) ? at : 0;
-    } catch {
-      return 0;
-    }
-  }
-  async function readOffers(host) {
-    try {
-      const parsed2 = JSON.parse(await host.kv.get(DEBRID_OFFERS_KEY) ?? "{}");
-      const out = {};
-      for (const [key, value] of Object.entries(parsed2 ?? {})) {
-        const offer = value;
-        if (typeof offer?.at === "number") out[key] = { at: offer.at, ...typeof offer.failed === "number" ? { failed: offer.failed } : {} };
-      }
-      return out;
-    } catch {
-      return {};
-    }
-  }
-  async function writeOffers(host, offers) {
-    const latest = (offer) => Math.max(offer.at, offer.failed ?? 0);
-    const kept3 = Object.entries(offers).sort((a, b) => latest(b[1]) - latest(a[1])).slice(0, OFFERS_KEPT);
-    await host.kv.put(DEBRID_OFFERS_KEY, JSON.stringify(Object.fromEntries(kept3)));
-  }
-  async function debridPassedBy(host, key, now = Date.now(), about = { platform: "", sample: "" }) {
-    const offers = await readOffers(host);
-    const offer = offers[key];
-    if (offer === void 0) return null;
-    if (offer.failed !== void 0 && now - offer.failed < OFFER_FAILED_MS) {
-      return `the debrid's copy failed to open at ${new Date(offer.failed).toISOString()}, so it is passed by until ${new Date(offer.failed + OFFER_FAILED_MS).toISOString()}`;
-    }
-    if (now - offer.at < OFFER_RETRY_MS && offer.at >= await runtimeOpenedAt(host)) {
-      offers[key] = { ...offer, failed: now };
-      await writeOffers(host, offers).catch(() => void 0);
-      await noteFailure(host.kv, { platform: about.platform, source: "the debrid", reason: "offer failed to open", sample: about.sample, until: now + OFFER_FAILED_MS }, now);
-      return "asked again soon after the debrid's copy was offered, so its open failed and it is passed by";
-    }
-    return null;
-  }
-  async function noteDebridOffered(host, key, now = Date.now()) {
-    const offers = await readOffers(host);
-    offers[key] = { at: now };
-    await writeOffers(host, offers).catch(() => void 0);
-  }
-
-  // src/intake/listed-copy.ts
-  var QUICKER_TRUSTED_RATIO = 0.8;
-  var NEVER_WHOLE_ARCHIVE = /* @__PURE__ */ new Set(["xbox"]);
-  function decisionFor(host, game, mayRead) {
-    let made;
-    return () => made ??= decide(host, game, mayRead ?? (() => true));
-  }
-  async function decideCopy(host, game) {
-    const listed = await decide(host, game, () => true);
-    return listed === "out-of-time" ? { kind: "unproven" } : listed;
-  }
-  async function decide(host, game, mayRead) {
-    const { platformSlug, title, part } = game;
-    if (platformSlug === "" || !/^[0-9a-f]{40}$/i.test(part.sha1.trim())) return { kind: "unproven" };
-    const { enabled } = await providerOptions(host);
-    if (enabled !== void 0 && !enabled.includes("archive_org")) return { kind: "unproven" };
-    if (!mayRead()) return "out-of-time";
-    const blobs = new BlobStore(host, LIBRARY_KEY);
-    const proven = await new CollectionIndexer(host.kv, { blobs }).lookupDigest(platformSlug, part.sha1, blobs).catch(() => null);
-    const otherwise = proven === null ? { kind: "unproven" } : { kind: "proven" };
-    if (LOOSE_FIRST.has(platformSlug)) {
-      if (!mayRead()) return "out-of-time";
-      const loose = await minervaWhole(host, platformSlug, (index, sets) => wholeArchiveFor(index, { title, rom: part.rom, platformSlug }, sets, { looseOnly: true }));
-      if (loose !== null) return { kind: "debrid", copy: loose };
-    }
-    if (zipGames(platformSlug)) return otherwise;
-    if (NEVER_WHOLE_ARCHIVE.has(platformSlug)) {
-      if (!XISO_SETS[platformSlug]?.length) return otherwise;
-      if (!mayRead()) return "out-of-time";
-      const xiso = await xisoCopy(host, game, proven);
-      if (xiso !== null && "why" in xiso) return { ...otherwise, passed: xiso.why };
-      return xiso === null ? otherwise : { kind: "quicker", archive: xiso };
-    }
-    if (proven === null) {
-      if (!isDiscPlatform(platformSlug)) return otherwise;
-    } else if (!await jobFetches(host, proven.size)) {
-      return otherwise;
-    }
-    const orMinerva = async (archived) => {
-      if (proven !== null) return otherwise;
-      if (!mayRead()) return "out-of-time";
-      const copy = await minervaWhole(host, platformSlug, (index, sets) => wholeArchiveFor(index, { title, rom: part.rom, platformSlug }, sets));
-      if (copy === null) return otherwise;
-      if (isZip(copy.name)) return { kind: "debrid", copy };
-      if (!looseWhole(platformSlug, copy.name) || archived && !LOOSE_FIRST.has(platformSlug)) return otherwise;
-      return { kind: "debrid", copy };
-    };
-    const trusted = await trustedSets(host, platformSlug);
-    if (!mayRead()) return "out-of-time";
-    if (proven !== null && trusted.size === 0) return otherwise;
-    const named2 = await indexedArchive(host, platformSlug, title, part.rom, mayRead, false, part.kind ?? null).catch(() => null);
-    if (named2 === "out-of-time") return "out-of-time";
-    if (named2 === null) return await orMinerva(false);
-    const candidate = trusted.has(named2.identifier) ? named2 : await trustedArchiveOf(host, game, trusted) ?? named2;
-    if (!isZip(candidate.name)) return await orMinerva(true);
-    if (proven !== null) {
-      if (candidate.identifier === proven.identifier && candidate.name === proven.name) return otherwise;
-      if (!(candidate.size > 0 && candidate.size <= proven.size * QUICKER_TRUSTED_RATIO)) return otherwise;
-    } else if (!(candidate.size > 0 && await jobFetches(host, candidate.size))) {
-      return otherwise;
-    }
-    if (trustedArchive({ title, rom: part.rom, platformSlug }, candidate.name) !== null) return await orMinerva(false);
-    if (!trusted.has(candidate.identifier)) return await orMinerva(true);
-    const passed = await passedBy(host.kv, part.sha1, candidate.url);
-    if (passed !== null) return { ...otherwise, passed: `${archiveOrigin(candidate)}: ${passed}` };
-    if (await beyondAccount(host, candidate.identifier)) return otherwise;
-    const provenFile = proven === null ? null : { identifier: proven.identifier, name: proven.name, size: proven.size };
-    const name = baseOf(candidate.name);
-    if (!mayRead()) return "out-of-time";
-    const debrid = await minervaWhole(host, platformSlug, (index, sets) => sameArchiveIn(index, name, candidate.size, sets));
-    return { kind: "quicker", archive: { kind: "zip", ...candidate, proven: provenFile, debrid } };
-  }
-  async function trustedArchiveOf(host, game, trusted) {
-    if (trusted.size === 0) return null;
-    const names2 = { title: game.title, rom: game.part.rom, platformSlug: game.platformSlug };
-    let chosen = null;
-    for (const archive of await underGameKeys(host, game, (indexer, key, blobs) => indexer.candidates(game.platformSlug, key, blobs))) {
-      if (!trusted.has(archive.identifier) || !isZip(archive.name) || !(archive.size > 0)) continue;
-      if (trustedArchive(names2, archive.name) !== null) continue;
-      if (chosen === null || archive.size < chosen.size) chosen = archive;
-    }
-    return chosen === null ? null : { identifier: chosen.identifier, name: chosen.name, url: archiveUrl(chosen), size: chosen.size };
-  }
-  async function xisoCopy(host, game, proven) {
-    const { platformSlug, title, part } = game;
-    const sets = new Set(XISO_SETS[platformSlug] ?? []);
-    const stem2 = part.rom.replace(/\.[^.]+$/, "").toLowerCase();
-    const fits2 = [];
-    for (const image of await underGameKeys(host, game, (indexer, key, blobs) => indexer.discImages(platformSlug, key, blobs))) {
-      if (!sets.has(image.identifier) || !(image.size > 0) || typeof image.sha1 !== "string") continue;
-      if (trustedMatch({ title, rom: part.rom, platformSlug }, `${xisoStem(baseOf(image.name))}.iso`) === null) fits2.push({ ...image, sha1: image.sha1 });
-    }
-    const exact = (image) => xisoStem(baseOf(image.name)).toLowerCase() === stem2 ? 1 : 0;
-    fits2.sort((a, b) => exact(b) - exact(a) || b.published.localeCompare(a.published));
-    const refused = fits2.length > 0 ? await refusedXisos(host.kv) : /* @__PURE__ */ new Set();
-    for (const image of fits2) {
-      const url = itemFileUrl(image.identifier, image.name);
-      if (refused.has(image.sha1.toLowerCase()) || await knownAbsent(host.kv, part.sha1, url) || await beyondAccount(host, image.identifier)) continue;
-      if (proven !== null ? !(image.size <= proven.size * QUICKER_TRUSTED_RATIO) : !await jobFetches(host, image.size)) continue;
-      const waiting = await passedBy(host.kv, part.sha1, url);
-      if (waiting !== null) return { why: `${archiveOrigin(image)}: ${waiting}` };
-      return { kind: "xiso", identifier: image.identifier, name: image.name, url, size: image.size, imageSha1: image.sha1, proven, debrid: null };
-    }
-    return null;
-  }
-  async function underGameKeys(host, game, read2) {
-    const blobs = new BlobStore(host, LIBRARY_KEY);
-    const indexer = new CollectionIndexer(host.kv, { blobs });
-    const seen = /* @__PURE__ */ new Set();
-    const out = [];
-    for (const key of wantedKeys(game.title, game.part.rom)) {
-      for (const entry2 of await read2(indexer, key, blobs).catch(() => [])) {
-        const origin = archiveOrigin(entry2);
-        if (seen.has(origin)) continue;
-        seen.add(origin);
-        out.push(entry2);
-      }
-    }
-    return out;
-  }
-  var minervaPaths = /* @__PURE__ */ new WeakMap();
-  async function minervaWhole(host, platformSlug, pick2) {
-    const { enabled } = await providerOptions(host);
-    if (enabled === void 0 || !enabled.includes(KEY2) || !enabled.includes(KEY)) return null;
-    const index = await storedIndex(host, platformSlug).catch(() => null);
-    if (index === null) return null;
-    const named2 = await new RRomsIndexer(host).setsFor(platformSlug, "minerva").catch(() => []);
-    let sets = minervaPaths.get(named2);
-    if (sets === void 0) {
-      sets = new Set(named2.map((set) => cleanSetPath(set.id)).filter((path) => path !== null));
-      minervaPaths.set(named2, sets);
-    }
-    return sets.size === 0 ? null : pick2(index, sets);
-  }
-  function servesCopy(listed, copy, rom2) {
-    if (listed.kind === "quicker") return copiedFrom(copy, listed.archive);
-    if (listed.kind === "proven") return false;
-    return extensionOf(copy.name) === extensionOf(rom2);
-  }
-  function servesWhole(listed, archive) {
-    return listed.kind === "quicker" && archiveOrigin(listed.archive) === archiveOrigin(archive);
-  }
-  function provenWords(archive) {
-    return archive.proven === null ? "as the only copy: the index holds no checksum-proven file (#5)" : `before ${archive.proven.identifier}/${archive.proven.name} (${archive.proven.size} bytes, checksum-proven): same host, smaller download`;
-  }
-  function archiveOrigin(archive) {
-    return `${archive.identifier}/${archive.name}`;
-  }
-  function copiedFrom(copy, archive) {
-    const origin = archiveOrigin(archive);
-    return copy.origin === origin || copy.origin.startsWith(`${origin} (`);
-  }
-  function archiveMime(name) {
-    const extension = extensionOf(name);
-    return extension === "7z" ? "application/x-7z-compressed" : extension === "rar" ? "application/vnd.rar" : extension === "zip" ? "application/zip" : "application/octet-stream";
-  }
-  function asFolderFor(argosy, archive) {
-    if (archive === void 0 || argosy || !isZip(archive.name)) return archive;
-    return { ...archive, folder: true };
-  }
-  function listedAs(listed) {
-    if (listed.kind === "quicker") return { name: baseOf(listed.archive.name), size: listed.archive.size };
-    if (listed.kind === "debrid") return { name: listed.copy.name, size: listed.copy.size };
-    return null;
-  }
-  async function listedArchives2(host, games, options = {}) {
-    const out = /* @__PURE__ */ new Map();
-    const view = readOnce(host);
-    for (const game of games) {
-      if (game.parts.length > 1) {
-        const files = game.parts.map((part2) => ({ rom: part2.romName, sha1: part2.sha1 }));
-        const chd = await discChd(view, { platformSlug: game.platformSlug, title: game.title, files }).catch(() => null);
-        if (chd !== null) {
-          out.set(game.id, listedChd(chd));
-          continue;
-        }
-        const set = await publishedChdSet(view, game.platformSlug, game.id).catch(() => null);
-        if (set !== null) out.set(game.id, { name: `${game.fsName ?? game.title}.zip`, size: set.size, folder: true, chdSet: true });
-        continue;
-      }
-      if (game.parts.length !== 1) continue;
-      const part = game.parts[0];
-      if (options.argosy === true && IMAGE_CHD_PLATFORMS.has(game.platformSlug)) {
-        const chd = await discChd(view, { platformSlug: game.platformSlug, title: game.title, files: [{ rom: part.romName, sha1: part.sha1 }] }).catch(() => null);
-        if (chd !== null) {
-          out.set(game.id, listedChd(chd));
-          continue;
-        }
-      }
-      const listed = await decideCopy(view, { platformSlug: game.platformSlug, title: game.title, part: { rom: part.romName, sha1: part.sha1 } }).catch(() => null);
-      const archive = listed === null ? null : listedAs(listed);
-      if (archive !== null) out.set(game.id, archive);
-    }
-    return out;
-  }
-  async function wholeSizes(host, games, served) {
-    const out = /* @__PURE__ */ new Map();
-    const view = readOnce(host);
-    let refused;
-    for (const game of games) {
-      const roms2 = game.parts.map((part) => part.romName);
-      if (served.has(game.id) || wholeSheet(game.platformSlug, roms2) === null) continue;
-      const candidate = await wholeCandidate(view, { platformSlug: game.platformSlug, title: game.title, roms: roms2 }).catch(() => null);
-      if (candidate === null) continue;
-      const setName = setArchive(game.platformSlug, game.title, game.setName).name;
-      refused ??= Promise.resolve(host.kv.list(REFUSED_PREFIX)).then((keys) => new Set(keys), () => /* @__PURE__ */ new Set());
-      if ((await refused).has(refusedKey(game.platformSlug, setName)) && await refusedWhole(view, game.platformSlug, setName) !== null) continue;
-      out.set(game.id, candidate.size);
-    }
-    return out;
-  }
-  function readOnce(host) {
-    const opens = /* @__PURE__ */ new Map();
-    const cache4 = Object.assign(Object.create(host.cache), {
-      open: (blobRef) => {
-        let opened2 = opens.get(blobRef);
-        if (opened2 === void 0) {
-          opened2 = Promise.resolve(host.cache.open(blobRef));
-          opens.set(blobRef, opened2);
-        }
-        return opened2;
-      }
-    });
-    return Object.assign(readRecordsOnce(host), { cache: cache4 });
-  }
-  function readRecordsOnce(host) {
-    const gets = /* @__PURE__ */ new Map();
-    let settings;
-    const kv = Object.assign(Object.create(host.kv), {
-      get: (key) => {
-        let got = gets.get(key);
-        if (got === void 0) {
-          got = Promise.resolve(host.kv.get(key));
-          gets.set(key, got);
-        }
-        return got;
-      },
-      put: async (key, value) => {
-        gets.delete(key);
-        await host.kv.put(key, value);
-        gets.delete(key);
-      },
-      delete: async (key) => {
-        gets.delete(key);
-        await host.kv.delete(key);
-        gets.delete(key);
-      }
-    });
-    const view = Object.assign(Object.create(host), { kv });
-    if (host.settings !== void 0) {
-      const read2 = host.settings;
-      view.settings = { get: () => settings ??= Promise.resolve(read2.get()) };
-    }
-    return view;
-  }
-  function quickerKey(sha1) {
-    return `${trustedKey("")}quick:${sha1.trim().toLowerCase()}`;
-  }
-  async function heldQuicker(host, sha1, chosen) {
-    return await ownRecord(host, sha1, chosen) ?? await wholeTrustedCopy(host, sha1, chosen);
-  }
-  async function wholeTrustedCopy(host, sha1, chosen) {
-    const copy = await checkTrusted(host, sha1);
-    if (copy === null || !copiedFrom(copy, chosen)) return null;
-    return copy.name === baseOf(chosen.name) && copy.size === chosen.size ? copy : null;
-  }
-  async function ownRecord(host, sha1, chosen) {
-    let copy = null;
-    try {
-      const raw = await host.kv.get(quickerKey(sha1));
-      copy = raw === null ? null : JSON.parse(raw);
-    } catch {
-      copy = null;
-    }
-    if (copy === null || typeof copy.blob !== "string" || typeof copy.size !== "number") return null;
-    if (copy.origin !== archiveOrigin(chosen) || copy.size !== chosen.size) return null;
-    try {
-      if (toBytes(await host.cache.read(copy.blob, { offset: 0, length: 1 })).length > 0) return copy;
-    } catch {
-    }
-    await host.kv.delete(quickerKey(sha1));
-    return null;
-  }
-  async function listedCopySource(host, game, size = null) {
-    const id = scopeSource({ kind: "quicker", size });
-    const listed = await decideCopy(host, game);
-    const refuse = (why) => ({ sources: [], reasons: [`${game.part.rom}: ${why}; sync the library to download it`] });
-    if (listed.kind !== "quicker" && listed.kind !== "debrid") {
-      return refuse(`${listed.passed ?? "no trusted archive is the quicker copy of this game now"}, so it is listed as its own file again`);
-    }
-    const now = listedAs(listed);
-    if (size !== null && now.size !== size) return refuse(`it is listed as ${now.name} (${now.size} bytes) now, not the ${size} bytes this download was told`);
-    if (listed.kind === "debrid") return await debridOnly(host, game, listed.copy, id);
-    const chosen = listed.archive;
-    const held2 = await heldQuicker(host, game.part.sha1, chosen);
-    if (held2 !== null) {
-      return {
-        sources: [
-          {
-            id,
-            origin: "listed",
-            pattern: "download",
-            mime: held2.mime,
-            size: held2.size,
-            blobRef: held2.blob,
-            label: chosen.kind !== "xiso" ? `from a trusted r-Roms set, ${held2.origin}, whole: the quicker load, matched by name, not by the catalogue's checksum` : `from the owner's XISO set, ${held2.origin}: the quicker load, matched by name and its header, not by the catalogue's checksum`
-          }
-        ],
-        reasons: [`${held2.origin} is served whole as listed, ${provenWords(chosen)} (ADR-0070)`]
-      };
-    }
-    const offer = await debridOffer(host, game, chosen.debrid, id);
-    return pendingFetch(game, chosen, offer);
-  }
-  async function debridAnswer(host, game, decided) {
-    const listed = await decided().catch(() => null);
-    if (listed === null || listed === "out-of-time") return null;
-    if (listed.kind === "debrid") {
-      const answer = await debridOnly(host, game, listed.copy, wholeId(listed.copy));
-      return answer.sources.length > 0 ? answer : null;
-    }
-    if (listed.kind !== "quicker" || listed.archive.debrid === null) return null;
-    if (await heldQuicker(host, game.part.sha1, listed.archive) !== null) return null;
-    const offer = await debridOffer(host, game, listed.archive.debrid, wholeId(listed.archive.debrid));
-    return offer.source === null ? null : pendingFetch(game, listed.archive, offer);
-  }
-  function wholeId(copy) {
-    return `minerva:${copy.infoHash}:${copy.name}:whole`;
-  }
-  function pendingFetch(game, chosen, offer) {
-    const fetch = `${archiveOrigin(chosen)} (${chosen.size} bytes)`;
-    return {
-      // **Beside `pending`, only a torrent** (ether#853): Ether tries it, and starts the job only when
-      // the debrid turns out not to hold it (cached-only); any other failure ends this request, and the
-      // next is read as that failure (`debridPassedBy`) and answered by archive.org's copy.
-      sources: offer.source === null ? [] : [offer.source],
-      pending: true,
-      retryInMs: 5e3,
-      job: "/ether/job/prepare-item",
-      label: jobLabel(`Downloading ${baseOf(chosen.name)}, the listed copy of ${game.title}`),
-      platformSlug: game.platformSlug,
-      item: game.part.rom,
-      reasons: [...offer.reasons, offer.source === null ? `${fetch} is being fetched to serve whole` : `${fetch} is fetched to serve whole if the debrid's copy does not open`]
-    };
-  }
-  var logged = /* @__PURE__ */ new Set();
-  function logOnce(line) {
-    if (logged.has(line)) return;
-    if (logged.size >= 500) logged.clear();
-    logged.add(line);
-    console.log(line);
-  }
-  async function debridLacks(host, copy) {
-    const check = await releaseHolds(host, { infoHash: copy.infoHash, magnet: copy.magnet, file: copy.name, fileCount: copy.fileCount });
-    if (check.checked && check.cached && check.listed) return null;
-    return !check.checked ? "the operator's debrid could not be asked whether it holds it" : !check.cached ? "the operator's debrid does not hold its torrent" : "the operator's debrid holds its torrent without this file";
-  }
-  async function debridOffer(host, game, copy, id) {
-    if (copy === null) return { source: null, reasons: [] };
-    const key = `quicker:${game.part.sha1.toLowerCase()}`;
-    const passed = await debridPassedBy(host, key, Date.now(), { platform: game.platformSlug, sample: game.title });
-    const lacks = passed === null ? await debridLacks(host, copy) : null;
-    const why = passed ?? lacks;
-    if (why !== null) {
-      logOnce(`[quickest] ${game.title}: Minerva's ${copy.name} not offered (${why})`);
-      return { source: null, reasons: [`Minerva's ${copy.name}: ${why}`] };
-    }
-    await noteDebridOffered(host, key);
-    logOnce(`[quickest] ${game.title}: Minerva's ${copy.name} (${copy.size} bytes) offered from the debrid before archive.org's`);
-    return {
-      source: debridWholeSource(copy, id, `${copy.name} from Minerva's ${copy.set.replace(/\/$/, "")}, whole, through the operator's debrid: the listed archive, by name and size`),
-      reasons: [`Minerva's ${copy.name} is the listed archive at its listed ${copy.size} bytes, and the operator's debrid holds it (ADR-0071)`]
-    };
-  }
-  async function debridOnly(host, game, listedCopy, id) {
-    const lacks = await debridLacks(host, listedCopy);
-    if (lacks !== null) {
-      logOnce(`[quickest] ${game.title}: Minerva's ${listedCopy.name} is the only copy and is not served (${lacks})`);
-      return { sources: [], reasons: [`${listedCopy.name}: only Minerva holds this game, and ${lacks}, so it cannot be served (ADR-0071)`] };
-    }
-    const copy = await withFileDigest(host, listedCopy, DIGEST_READ_MS);
-    if (copy === null) {
-      logOnce(`[quickest] ${game.title}: Minerva's page for ${listedCopy.name} names another file or size, so it is not served`);
-      return { sources: [], reasons: [`${listedCopy.name}: Minerva's own page names another file or size than its listing, so it is not served`] };
-    }
-    const checked = copy.sha1 === void 0 ? "its size checked" : copy.sha1 === game.part.sha1.toLowerCase() ? "the catalogue's SHA-1 checked" : "Minerva's SHA-1 of it and its size checked";
-    return {
-      sources: [debridWholeSource(copy, id, `${copy.name} from Minerva's ${copy.set.replace(/\/$/, "")}, whole, through the operator's debrid: the only copy`)],
-      reasons: [`${copy.name} is served whole from Minerva through the operator's debrid, as listed, ${checked}: no copy is on archive.org (ADR-0071)`]
-    };
-  }
-  var DIGEST_READ_MS = 3e3;
-  async function prepareListedCopy(host, game) {
-    const listed = await decideCopy(host, game);
-    if (listed.kind === "debrid") return { ready: true, note: `${listed.copy.name}: served by the debrid alone, so nothing is fetched` };
-    if (listed.kind !== "quicker") return { ready: false, note: `${game.part.rom}: ${listed.passed ?? "no trusted archive is the quicker copy now"}` };
-    const chosen = listed.archive;
-    const origin = archiveOrigin(chosen);
-    if (await heldQuicker(host, game.part.sha1, chosen) !== null) return { ready: true, note: `${origin}: already held` };
-    const blobs = new BlobStore(host, LIBRARY_KEY);
-    const unfetched = async (caught) => {
-      await noteRefusal(host.kv, chosen.url, caught);
-      await noteUnfetched(host.kv, game.part.sha1, chosen.url, caught);
-      const note3 = `${origin}: ${caught instanceof Error ? caught.message : String(caught)}`;
-      console.log(`[quickest] ${game.title}: ${note3}`);
-      return { ready: false, note: note3 };
-    };
-    if (chosen.kind === "xiso") {
-      const header = await checkXiso((offset, length) => readRange2(host, chosen.url, offset, length), { title: game.title, rom: game.part.rom, size: game.part.size ?? null }, chosen.size).catch(
-        (caught) => ({ ok: "unread", why: caught instanceof Error ? caught.message : String(caught) })
-      );
-      if (header.ok === "unread") return await unfetched(`its header could not be read by range (${header.why})`);
-      if (!header.ok) {
-        await noteAbsent(host.kv, game.part.sha1, chosen.url);
-        const note3 = `${origin}: ${header.why}; noted absent, so ${game.part.rom} is listed as its own image again`;
-        console.log(`[quickest] ${game.title}: ${note3}`);
-        return { ready: false, note: note3 };
-      }
-      console.log(`[quickest] ${game.title}: ${origin}'s header is an XISO of "${header.facts.titleName}" (${header.facts.titleId}), fetching ${chosen.size} bytes`);
-    }
-    let fetched;
-    let why;
-    try {
-      fetched = await blobs.fetch(chosen.url, baseOf(chosen.name));
-      why = chosen.kind === "xiso" ? await notThisImage(host, fetched, chosen) : await notThisGame(host, fetched, chosen, game);
-    } catch (caught) {
-      return await unfetched(caught);
-    }
-    if (why !== null) {
-      await noteAbsent(host.kv, game.part.sha1, chosen.url);
-      await blobs.discard([fetched.blob], "a quicker archive that is not this game").catch(() => []);
-      const instead = chosen.proven === null ? `listed as ${game.part.rom} again, with no proven file to serve` : `listed and served as ${chosen.proven.identifier}/${chosen.proven.name}`;
-      const note3 = `${origin}: ${why}; noted absent, so ${game.part.rom} is ${instead}`;
-      console.log(`[quickest] ${game.title}: ${note3}`);
-      return { ready: false, note: note3 };
-    }
-    const copy = { blob: fetched.blob, size: fetched.size, name: baseOf(chosen.name), mime: archiveMime(chosen.name), origin, at: (/* @__PURE__ */ new Date()).toISOString() };
-    await host.kv.put(quickerKey(game.part.sha1), JSON.stringify(copy));
-    await forgetUnfetched(host.kv, game.part.sha1, chosen.url);
-    noteKept(copy.blob);
-    const note2 = `${origin}: ${fetched.size} bytes, served whole as listed`;
-    console.log(`[quickest] ${game.title}: ${note2}`);
-    return { ready: true, note: note2 };
-  }
-  async function notThisImage(host, fetched, chosen) {
-    if (fetched.size !== chosen.size) return `its ${fetched.size} bytes are not the ${chosen.size} the index lists`;
-    if (typeof fetched.sha1 === "string" && fetched.sha1 !== "" && fetched.sha1.toLowerCase() !== chosen.imageSha1.toLowerCase()) {
-      return `its SHA-1 ${fetched.sha1} is not the ${chosen.imageSha1} its set publishes`;
-    }
-    const descriptor = toBytes(await host.cache.read(fetched.blob, { offset: XISO_DESCRIPTOR, length: 32 }));
-    return startsAsXiso(descriptor) ? null : "it has no Xbox volume descriptor";
-  }
-  async function notThisGame(host, fetched, chosen, game) {
-    if (fetched.size !== chosen.size) return `its ${fetched.size} bytes are not the ${chosen.size} the index lists`;
-    const members = await membersOf(host, fetched, chosen.name);
-    if (members === null) return null;
-    const catalogue = { title: game.title, rom: game.part.rom, platformSlug: game.platformSlug };
-    const fits2 = members.filter((member) => member.size > 0 && trustedMatch(catalogue, baseOf(member.name)) === null);
-    if (fits2.length === 1) return null;
-    return fits2.length === 0 ? "no member is confidently this game" : `${fits2.length} members match by name, so none is this game`;
-  }
-  async function membersOf(host, fetched, name) {
-    if (isZip(name)) {
-      const listed = await zipDirectory(host, fetched.blob, fetched.size).catch(() => null);
-      if (listed !== null) return listed;
-    }
-    try {
-      return (await host.archive.list(fetched.blob)).map((member) => ({ name: member.name, size: member.size }));
-    } catch {
-      return null;
-    }
-  }
-
-  // src/sources/executable.ts
-  var EXTENSIONS = "exe|scr|bat|cmd|com|msi|lnk|vbs|js|jar|apk|ps1|pif|hta";
-  var VOLUME = String.raw`(?:par2?|vol(?:ume)?[ ._-]*\d+(?:[+-]\d+)?|part[ ._-]*\d+|\d{3,4})`;
-  var PASSWORD = String.raw`[ ._\t-]+(?:password(?:[ ._-]*protected|ed)?|pass|pwd)(?:\s*[:=]\s*\S+)?` + String.raw`|\s*(?:\{\{[^{}]+\}\}|\((?:password(?:ed)?|pass|pwd)\b[^()]*\)|\[(?:password(?:ed)?|pass|pwd)\b[^\[\]]*\])`;
-  var TAIL = new RegExp(String.raw`\.(${EXTENSIONS})(?:[ ._\t-]+${VOLUME}|\s*\((?:${VOLUME}|\d+/\d+)\)|${PASSWORD})*$`, "i");
-  var MEDIA = /\.(?:mkv|mp4|m4v|avi|mov|wmv|ts|m2ts|mts|webm|mpg|mpeg|vob|divx|flv|ogm|asf|3gp|iso|rar|zip|7z|flac|mp3|m4a|m4b|aac|ogg|opus|wav|epub|mobi|azw3|cbz|cbr|pdf)$/i;
-  var BRACKET = /\s*\[[^\]]{1,24}\]\s*$/;
-  var YENC = /\s*(?:-\s*)?yenc\b.*$/i;
-  function trimmed(name) {
-    let out = name.trim().replace(YENC, "").trim().replace(/^["']+|["']+$/g, "");
-    for (; ; ) {
-      if (!BRACKET.test(out)) break;
-      const next = out.replace(BRACKET, "").trim();
-      if (next === "" || next === out) break;
-      out = next.replace(/^["']+|["']+$/g, "");
-    }
-    return out.trim().replace(/[ ._\t-]+$/, "");
-  }
-  function executableFile(name) {
-    return name.includes(".") && TAIL.test(trimmed(name));
-  }
-  function executableTitle(name) {
-    if (!name.includes(".")) return false;
-    const text4 = trimmed(name);
-    const match = TAIL.exec(text4);
-    if (match === null) return false;
-    return !["com", "js", "jar"].includes(match[1].toLowerCase()) || MEDIA.test(text4.slice(0, match.index));
-  }
-  function urlPath(url) {
-    const path = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*([^?#]*)/i.exec(url)?.[1] ?? "";
-    try {
-      return decodeURIComponent(path);
-    } catch {
-      return path;
-    }
-  }
-  function releaseNames2(source) {
-    const release = source.release;
-    if (source.pattern !== "release" || release === void 0 || (release.fileIndex ?? 0) < 0) {
-      return { title: source.label, files: [source.container?.member ?? (source.url !== void 0 ? urlPath(source.url) : void 0)] };
-    }
-    const file = release.file?.trim() ?? "";
-    const hint = release.fileHint?.trim() ?? "";
-    const video = source.mime.split(";")[0].trim().toLowerCase().startsWith("video/");
-    const member = video ? void 0 : source.container === void 0 || file === "" && hint !== "" ? hint : source.container.member;
-    return {
-      title: release.candidate?.title || source.label,
-      files: [file || hint, file || release.candidate?.file, member]
-    };
-  }
-  function refusedAsExecutable(source) {
-    const { title, files } = releaseNames2(source);
-    return title !== void 0 && executableTitle(title) || files.some((name) => name !== void 0 && executableFile(name));
-  }
-
-  // src/intake/early-pack.ts
-  var EARLY_PACK_MAX_BYTES = 8 * 1024 * 1024;
-  function badPackKey(sha1) {
-    return `packbad:v1:${sha1.trim().toLowerCase()}`;
-  }
-  function packOrigin(entry2) {
-    return `${entry2.identifier}/${entry2.name}`;
-  }
-  async function badPackMembers(kv, proof) {
-    if (proof.trim() === "") return /* @__PURE__ */ new Set();
-    try {
-      const raw = await kv.get(badPackKey(proof));
-      const parsed2 = raw === null ? [] : JSON.parse(raw);
-      return new Set(Array.isArray(parsed2) ? parsed2.filter((each) => typeof each === "string") : []);
-    } catch {
-      return /* @__PURE__ */ new Set();
-    }
-  }
-  async function rememberBadPackMember(kv, proof, origin) {
-    if (proof.trim() === "") return;
-    const bad = await badPackMembers(kv, proof);
-    if (bad.has(origin)) return;
-    bad.add(origin);
-    await kv.put(badPackKey(proof), JSON.stringify([...bad]));
-  }
-  function identityOf(part) {
-    const sha1 = part.sha1.trim().toLowerCase();
-    const crc323 = part.crc32.trim().toLowerCase().replace(/^0x/, "");
-    if (!/^[0-9a-f]{40}$/.test(sha1) || !/^[0-9a-f]{1,8}$/.test(crc323)) return null;
-    if (part.size === null || !Number.isInteger(part.size) || part.size <= 0) return null;
-    return { sha1, crc32: crc323.padStart(8, "0"), size: part.size };
-  }
-  function choosePackMember(catalogue, part, entries, facts) {
-    const identity = identityOf(part);
-    if (identity === null) return { refused: `${part.rom}: the catalogue gives no SHA-1, CRC-32 and size to hold a pack member to` };
-    if (identity.size > EARLY_PACK_MAX_BYTES) return { refused: `${part.rom}: ${identity.size} bytes, more than Ether checks inside a play's open` };
-    if (executableFile(part.rom)) return { refused: `${part.rom}: an executable name, which Ether refuses` };
-    const why = [];
-    for (const entry2 of entries) {
-      const origin = packOrigin(entry2);
-      const crc323 = entry2.crc32.trim().toLowerCase().padStart(8, "0");
-      if (crc323 !== identity.crc32 || entry2.size !== identity.size) {
-        why.push(`${origin}: its directory gives another CRC-32 or size`);
-        continue;
-      }
-      const pack = packZipMember(entry2.name);
-      if (pack === null) {
-        why.push(`${origin}: not a member of a ZIP pack`);
-        continue;
-      }
-      if (facts.bad.has(origin)) {
-        why.push(`${origin}: read before and found not to be ${part.rom}`);
-        continue;
-      }
-      const base2 = memberBase(entry2.name);
-      if (executableFile(base2)) {
-        why.push(`${origin}: an executable name, which Ether refuses`);
-        continue;
-      }
-      const mismatch = confidentMatch({ title: catalogue.title, rom: part.rom, platformSlug: catalogue.platformSlug }, base2);
-      if (mismatch !== null) {
-        why.push(`${origin}: ${mismatch}`);
-        continue;
-      }
-      return { entry: entry2, zip: pack.zip, member: pack.member };
-    }
-    return { refused: why.length === 0 ? `${part.rom}: no pack member has its CRC-32 and size` : why.slice(0, 3).join("; ") };
-  }
-  function earlyPackSource(part, choice, mime) {
-    const identity = identityOf(part);
-    return {
-      id: `pack:${identity.sha1}`,
-      origin: "stream",
-      pattern: "container",
-      mime,
-      container: { format: "zip", volumes: [{ url: itemFileUrl(choice.entry.identifier, choice.zip), size: 0 }], member: choice.member },
-      ...matchedDigests({ sha1: identity.sha1, crc32: identity.crc32 }, identity.sha1),
-      size: identity.size,
-      label: `from a pack, ${choice.entry.identifier}/${choice.zip}: its directory's CRC-32 and size are the catalogue's, and Ether checks the catalogue's SHA-1, CRC-32 and size before serving it`
-    };
-  }
-
-  // src/sources/source-label.ts
-  var HOSTS = [
-    ["archive.org", "Internet Archive"],
-    ["playstation.net", "PlayStation Network"],
-    ["tic80.com", "TIC-80"]
-  ];
-  var INTERNET_ARCHIVE = HOSTS[0][1];
-  function placeOf2(url) {
-    const host = /^https?:\/\/(?:[^/@]*@)?([^/:?#]+)/i.exec(url)?.[1]?.toLowerCase();
-    if (host === void 0) return void 0;
-    return HOSTS.find(([suffix]) => host === suffix || host.endsWith(`.${suffix}`))?.[1] ?? host;
-  }
-  function sourceLabel(source, debrid) {
-    if (source.origin === "structure") return source.label;
-    const extra = source.origin === "extra" ? /^update/i.test(source.label ?? "") ? "Update" : "DLC" : void 0;
-    const disc2 = /^(?:archive|chd|chd-set):(\d+)$/.exec(source.id)?.[1];
-    return [extra, whereFrom(source, debrid), disc2 === void 0 ? void 0 : `disc ${disc2}`, extra === void 0 ? howChecked(source) : void 0].filter((part) => part !== void 0).join(" \xB7 ");
-  }
-  function whereFrom(source, debrid) {
-    if (source.release !== void 0) {
-      const indexer = source.release.candidate?.indexer;
-      if (source.origin === "usenet") return indexer === void 0 ? "Usenet" : `${indexer} (Usenet)`;
-      return `${source.origin === "torrent" ? indexer ?? "Torrent" : "Minerva"} via ${debrid ?? "debrid"}`;
-    }
-    const url = source.url ?? source.container?.volumes[0]?.url;
-    if (url !== void 0) return placeOf2(url) ?? "Unknown source";
-    return source.from ?? (source.origin === "verified" ? "Saved copy" : INTERNET_ARCHIVE);
-  }
-  function howChecked(source) {
-    if (source.origin === "listed" || source.origin === "whole" || source.origin === "trusted") return "matched by name";
-    if (source.origin === "verified" && source.url === void 0) return "checksum verified";
-    if ((source.sha1s?.length ?? 0) > 0 || (source.crc32s?.length ?? 0) > 0) return "checksum matched";
-    return source.origin === "verified" ? "checksum verified" : "matched by name";
-  }
-  async function wireSource(host, source) {
-    const { origin: _origin, from: _from, ...wire } = source;
-    const label = sourceLabel(source, await debridOf(host, source.release?.infoHash));
-    if (label === void 0) return wire;
-    if (wire.release === void 0 || wire.release.candidate !== void 0) return { ...wire, label };
-    return { ...wire, label, release: { ...wire.release, candidate: { title: label } } };
-  }
-
-  // src/intake/resolve.ts
-  var INDEX_RESERVE_MS = 250;
-  var VIEWER_INDEX_READ_MS = 2e3;
-  var VIEWER_ARCHIVE_STEP_MS = 1e3;
-  var VIEWER_FETCH_MS = 2500;
-  var CANDIDATE_LIMIT = 12;
-  function verifiedKey(sha1) {
-    return `verified:v2:${sha1.toLowerCase()}`;
-  }
-  function proofKey(part) {
-    if (part.sha1) return part.sha1;
-    return part.crc32 && part.size !== null && part.size > 0 ? `crc32:${part.crc32.toLowerCase()}:${part.size}` : "";
-  }
-  function fromUrl(url) {
-    const from = placeOf2(url);
-    return from === void 0 ? {} : { from };
-  }
-  async function rememberVerified(kv, sha1, blob) {
-    await kv.put(verifiedKey(sha1), JSON.stringify(blob));
-    noteKept(blob.blob);
-  }
-  async function recallVerified(kv, sha1) {
-    const raw = await kv.get(verifiedKey(sha1));
-    if (!raw) return null;
-    try {
-      const parsed2 = JSON.parse(raw);
-      if (typeof parsed2.blob !== "string" || typeof parsed2.size !== "number") return null;
-      return {
-        blob: parsed2.blob,
-        size: parsed2.size,
-        at: typeof parsed2.at === "string" ? parsed2.at : "",
-        ...typeof parsed2.from === "string" ? { from: parsed2.from } : {}
-      };
-    } catch {
-      return null;
-    }
-  }
-  async function checkVerified(host, sha1) {
-    const blob = await recallVerified(host.kv, sha1);
-    if (blob === null) return { blob: null, evicted: false };
-    if (blob.size <= 0) return { blob, evicted: false };
-    try {
-      const first = toBytes(await host.cache.read(blob.blob, { offset: 0, length: 1 }));
-      if (first.length > 0) return { blob, evicted: false };
-    } catch {
-    }
-    await host.kv.delete(verifiedKey(sha1));
-    await noteEvicted(host, blob.at);
-    return { blob: null, evicted: true };
-  }
-  function altMatch(part, sha1) {
-    const got = (sha1 ?? "").trim().toLowerCase();
-    return got !== "" && got !== part.sha1.trim().toLowerCase() && (part.alt ?? []).includes(got);
-  }
-  function withListed(host, request, part, mayRead) {
-    if (request.listed !== void 0) return request;
-    return { ...request, listed: decisionFor(host, { platformSlug: request.platformSlug ?? "", title: request.title, part }, mayRead) };
-  }
-  function preflight(request) {
-    if (request.parts.length === 0) return { refused: { sources: [], reasons: ["the catalogue lists no files for this item"] } };
-    if (request.parts.length > 1) {
-      return {
-        refused: {
-          sources: [],
-          reasons: [
-            `a ${request.parts.length}-part set was asked for as a whole: each part is resolved on its own (Ether v0.3.15 asks by partIndex), and serving one part alone would hand over an incomplete game`
-          ]
-        }
-      };
-    }
-    const part = request.parts[0];
-    if (!part.sha1 && !part.crc32) {
-      return { refused: { sources: [], reasons: ["the catalogue record has no digest, so nothing could verify a download"] } };
-    }
-    return { part, expected: { sha1: part.sha1, crc32: part.crc32, size: part.size, ...part.alt === void 0 ? {} : { alt: part.alt } } };
-  }
-  async function fromVerified(host, request, part) {
-    const cached = proofKey(part) ? (await checkVerified(host, proofKey(part))).blob : null;
-    if (!cached) {
-      const trusted = await checkTrusted(host, part.sha1);
-      if (trusted === null) return null;
-      const onePart = (request.siblings?.length ?? 0) <= 1;
-      if (onePart) {
-        const listed = await request.listed();
-        if (listed === "out-of-time") {
-          return request.platformSlug ? { sources: [], reasons: [`${part.rom}: no time was left to decide which copy is listed, so the item is being prepared`], pending: { platformSlug: request.platformSlug } } : null;
-        }
-        if (!servesCopy(listed, trusted, part.rom)) return null;
-      }
-      return {
-        sources: [
-          {
-            id: `trusted:${part.sha1}`,
-            origin: "trusted",
-            pattern: "download",
-            mime: trusted.mime,
-            size: trusted.size,
-            blobRef: trusted.blob,
-            label: `from a trusted r-Roms set, ${trusted.origin}; matched by name, not by the catalogue's checksum`
-          }
-        ],
-        reasons: [`${trusted.origin} is served on a confident name match: r-Roms names its set (ADR-0049)`]
-      };
-    }
-    return {
-      sources: [
-        {
-          id: `verified:${proofKey(part)}`,
-          origin: "verified",
-          pattern: "download",
-          mime: romMime(part.rom),
-          size: cached.size,
-          blobRef: cached.blob,
-          ...cached.from === void 0 ? {} : { from: cached.from },
-          label: part.sha1 ? `verified by sha1 ${part.sha1.slice(0, 12)}` : `verified by CRC-32 ${part.crc32} and size`
-        }
-      ],
-      reasons: []
-    };
-  }
-  async function answerFromVerified(host, request) {
-    const checked = preflight(request);
-    if ("refused" in checked) return null;
-    return await fromVerified(host, withListed(host, request, checked.part), checked.part);
-  }
-  async function answerFromLocal(host, blobs, asked, options) {
-    const checked = preflight(asked);
-    if ("refused" in checked) return checked.refused;
-    const { part, expected } = checked;
-    const startedAt = Date.now();
-    const decideBy = startedAt + Math.max(0, options.budgetMs - INDEX_RESERVE_MS);
-    const request = withListed(host, asked, part, () => Date.now() + VIEWER_INDEX_READ_MS < decideBy);
-    const cached = await fromVerified(host, request, part);
-    if (cached) return cached;
-    const nowMs = () => (options.now?.() ?? /* @__PURE__ */ new Date()).getTime();
-    const gate3 = part.sha1 ? await streamGate(host.kv, part.sha1, nowMs(), { platform: request.platformSlug ?? "", sample: request.title || part.rom }) : null;
-    const streamNotes = gate3?.kind === "held" ? [gate3.reason] : [];
-    if (gate3?.kind === "open" && gate3.record !== null && gate3.record.streamOnly !== true && await jobFetches(host, gate3.record.size) && request.platformSlug) {
-      return {
-        sources: [],
-        reasons: [
-          `${gate3.record.identifier}/${gate3.record.name} is downloaded and verified by a job: Ether reads a range source in 4 MiB windows, far slower than one download`
-        ],
-        pending: { platformSlug: request.platformSlug }
-      };
-    }
-    if (gate3?.kind === "open" && gate3.record !== null) {
-      const offered = await offerStream(host, part.sha1, [remoteRangeSource(part, gate3.record)], {
-        identifier: gate3.record.identifier,
-        url: gate3.record.url,
-        now: nowMs(),
-        record: gate3.record
-      });
-      if ("sources" in offered) return { sources: offered.sources, reasons: [streamReason(gate3.record)] };
-      if (offered.job && request.platformSlug) {
-        return { sources: [], reasons: [offered.reason], pending: { platformSlug: request.platformSlug } };
-      }
-      streamNotes.push(offered.reason);
-    }
-    const budgetMs = Math.max(0, options.budgetMs - (Date.now() - startedAt));
-    const indexed = await lookupIndex(host, blobs, request, part, expected, {
-      limit: viewerDownloadBytes(budgetMs),
-      now: () => (options.now?.() ?? /* @__PURE__ */ new Date()).toISOString(),
-      mayDefer: true,
-      deadlineAt: Date.now() + Math.max(0, budgetMs - INDEX_RESERVE_MS),
-      // Streams only when the gate allows one, and members only on a host that checks them.
-      ...gate3?.kind === "open" ? { stream: { now: nowMs, members: true } } : {}
-    });
-    if (indexed.kind === "verified") return { sources: [indexed.source], reasons: [] };
-    if (indexed.kind === "stream") return { sources: indexed.sources, reasons: [indexed.reason] };
-    if (indexed.kind === "pending") {
-      return { sources: [], reasons: [...streamNotes, indexed.reason], pending: { platformSlug: indexed.platformSlug } };
-    }
-    return {
-      sources: [],
-      reasons: [
-        ...streamNotes,
-        indexed.reason ?? `${part.rom} is not in ${request.platformSlug ?? "this platform"}'s indexed sets under any spelling of the title`,
-        "a playback request cannot fall back to a live search"
-      ]
-    };
-  }
-  var RANGE_CONNECTIONS = 6;
-  function remoteRangeSource(part, record) {
-    return {
-      id: `stream:${part.sha1.toLowerCase()}`,
-      origin: "stream",
-      pattern: "range",
-      connections: RANGE_CONNECTIONS,
-      mime: romMime(part.rom),
-      size: record.size,
-      url: record.url,
-      ...matchedDigests(part, record.sha1),
-      ...streamedRange(),
-      label: `${record.identifier}/${record.name} (${proofWords(record.how)}; streamed from archive.org, not downloaded)`
-    };
-  }
-  function proofWords(how) {
-    return how === "hashed" ? "verified by Ether hashing the remote file" : `verified by archive.org's published ${how}`;
-  }
-  function streamReason(record) {
-    return `streamed from archive.org: ${record.identifier}/${record.name} was proved the catalogued file (${proofWords(record.how)}) on ${new Date(record.at).toISOString().slice(0, 10)}; Ether reads it by range and does not hash it`;
-  }
-  async function offerStream(host, sha1, sources, options) {
-    const restricted = (await restrictedItems(host.kv)).has(options.identifier);
-    const signed = await signWithHeldSession(host, sources, () => options.now);
-    if (restricted && signed === null) {
-      const job = await accountConfigured(host);
-      return {
-        job,
-        reason: job ? `${options.identifier} is limited to signed-in users and this instance holds no archive.org session, which a playback request does not have the time to start, so the job signs in first` : `${options.identifier} is limited to signed-in users and no archive.org account is saved`
-      };
-    }
-    await noteOffered(host.kv, sha1, options.now, options.url, options.record);
-    return { sources: signed ?? sources };
-  }
-  async function prepare(host, blobs, providers, request, options = {}) {
-    return resolveItem(host, blobs, providers, request, { ...options, downloadLimit: (await ownerLimits(host)).download });
-  }
-  async function resolveItem(host, blobs, provider, request, options = {}) {
-    const answer = await resolveTiers(host, blobs, provider, request, options);
-    if (answer.sources.length === 0) return answer;
-    return { ...answer, sources: await signSources(host, answer.sources) };
-  }
-  function accountAccess(host, options) {
-    let answer = null;
-    const reachable = () => answer ??= (options.signIn ? sessionForSources(host, Date.now, { insist: true }).then((session2) => session2 !== null) : accountConfigured(host)).catch(() => false);
-    const reason = async (label) => {
-      const saved = await accountConfigured(host).catch(() => false);
-      return needsAccountReason(label, saved ? accountNote() ?? "the sign-in did not succeed" : null);
-    };
-    return { reachable, reason };
-  }
-  async function resolveTiers(host, blobs, provider, asked, options) {
-    const limit = options.downloadLimit ?? Number.POSITIVE_INFINITY;
-    const reasons = [];
-    const now = () => (options.now?.() ?? /* @__PURE__ */ new Date()).toISOString();
-    const checked = preflight(asked);
-    if ("refused" in checked) return checked.refused;
-    const { part, expected } = checked;
-    const providers = Array.isArray(provider) ? provider : [provider];
-    const request = withListed(host, asked, part);
-    const cached = await fromVerified(host, request, part);
-    if (cached) return cached;
-    const indexed = options.index === false ? { kind: "none" } : await lookupIndex(host, blobs, request, part, expected, {
-      limit,
-      now,
-      deadlineAt: Number.POSITIVE_INFINITY,
-      // A job remembers what the digest buckets prove, for the next play (ADR-0032); it never offers a
-      // container itself — that is playback's answer on a host that checks members.
-      ...options.streams === true ? { stream: { now: () => Date.parse(now()), members: false } } : {}
-    });
-    if (indexed.kind === "verified") {
-      return { sources: [indexed.source], reasons, ...indexed.archive === void 0 ? {} : { archive: indexed.archive } };
-    }
-    if (indexed.kind === "stream") return { sources: indexed.sources, reasons: [...reasons, indexed.reason] };
-    if (indexed.kind === "pending") return { sources: [], reasons: [...reasons, indexed.reason], pending: { platformSlug: indexed.platformSlug } };
-    if (indexed.reason !== void 0) reasons.push(indexed.reason);
-    const restricted = await restrictedItems(host.kv);
-    const account = accountAccess(host, { signIn: true });
-    const isRestricted = (candidate) => restricted.has(candidate.identifier);
-    const unreachable = async (candidate) => isRestricted(candidate) && !await account.reachable();
-    let verified;
-    for (const candidate of providers) {
-      if (candidate.verified === void 0) continue;
-      try {
-        verified = await candidate.verified(request.title, { sha1: part.sha1, crc32: part.crc32, size: part.size, ...part.alt === void 0 ? {} : { alt: part.alt } }, {
-          optical: request.optical ?? false,
-          wanted: part.rom
-        });
-      } catch (caught) {
-        reasons.push(
-          `${candidate.key}: search failed: ${caught instanceof Error ? caught.message : String(caught)}`
-        );
-        continue;
-      }
-      if (verified && await unreachable(verified)) {
-        reasons.push(await account.reason(`${verified.identifier}/${verified.name}`));
-        verified = null;
-        continue;
-      }
-      if (verified) break;
-    }
-    const serveVerified = async (found) => {
-      let verified2 = found;
-      let fetchFailed = false;
-      if (isRestricted(verified2) || await jobFetches(host, verified2.size ?? part.size)) {
-        const size = verified2.size ?? part.size;
-        if (size !== null && size <= limit) {
-          fetchFailed = true;
-          const verdict = await acquire(blobs, expected, verified2.url, {
-            name: verified2.name,
-            mime: romMime(part.rom),
-            label: `${verified2.identifier}/${verified2.name} (${isRestricted(verified2) ? "signed in; " : ""}verified by downloading it)`
-          });
-          if (verdict.ok) {
-            if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict.digests.blob, size: verdict.digests.size, at: now(), ...fromUrl(verified2.url) });
-            return { sources: [verdict.source], reasons };
-          }
-          reasons.push(`${verified2.identifier}/${verified2.name}: ${verdict.reason}`);
-          if (verdict.digests !== void 0) verified2 = null;
-        }
-      }
-      const failedUrl = verified2 && part.sha1 ? await failedStreamUrl(host.kv, part.sha1, Date.parse(now())) : null;
-      if (verified2 && failedUrl !== null && verified2.url === failedUrl) {
-        reasons.push(`${verified2.identifier}/${verified2.name}: matched by digest, but streaming it failed moments ago, so it is not offered again yet`);
-        verified2 = null;
-      }
-      if (verified2) {
-        if (part.sha1 && verified2.size !== null) {
-          await rememberRemote(host.kv, part.sha1, {
-            url: verified2.url,
-            size: verified2.size,
-            identifier: verified2.identifier,
-            name: verified2.name,
-            how: verified2.sha1 ? "sha1" : "crc32",
-            at: Date.parse(now()),
-            ...fetchFailed ? { streamOnly: true } : {},
-            ...altMatch(part, verified2.sha1) ? { sha1: verified2.sha1.toLowerCase() } : {}
-          });
-        }
-        return {
-          sources: [{
-            id: `verified:${verified2.sha1 || verified2.crc32}`,
-            origin: "verified",
-            pattern: "range",
-            connections: RANGE_CONNECTIONS,
-            mime: romMime(part.rom),
-            ...verified2.size === null ? {} : { size: verified2.size },
-            url: verified2.url,
-            // The provider's digest matched; the bytes at the URL were not hashed here. Declared for
-            // Ether, which checks them as it streams (`streamedRange`): the matched dump's, when that was
-            // another trusted source's checksum (`Part.alt`).
-            ...matchedDigests(part, verified2.sha1),
-            ...streamedRange(),
-            label: `${verified2.identifier}/${verified2.name} (verified by the provider's ${verified2.sha1 ? "sha1" : "crc32"})`
-          }],
-          reasons
-        };
-      }
-      return null;
-    };
-    const byDigest = verified ? await serveVerified(verified) : null;
-    if (byDigest !== null) return byDigest;
-    const candidates = [];
-    for (const source of providers) {
-      if (source.candidates === void 0) continue;
-      try {
-        appendAll(
-          candidates,
-          await source.candidates(request.title, part.rom, {
-            optical: request.optical ?? false
-          })
-        );
-      } catch (caught) {
-        reasons.push(`${source.key}: search failed: ${caught instanceof Error ? caught.message : String(caught)}`);
-      }
-      if (candidates.length >= CANDIDATE_LIMIT) break;
-    }
-    if (candidates.length === 0) {
-      reasons.push(`no provider publishes a digest matching ${part.rom}, and none holds a file of that name`);
-    }
-    for (const candidate of candidates) {
-      if (digestMatches(part, candidate)) {
-        if (candidate.url === verified?.url) continue;
-        if (await unreachable(candidate)) {
-          reasons.push(await account.reason(`${candidate.identifier}/${candidate.name}`));
-          continue;
-        }
-        const answer = await serveVerified(candidate);
-        if (answer !== null) return answer;
-        continue;
-      }
-      if (candidate.sha1 || candidate.crc32) {
-        reasons.push(`${candidate.identifier}/${candidate.name}: the published digest is not the catalogued file`);
-        continue;
-      }
-      if (isRestricted(candidate)) {
-        if (await unreachable(candidate)) {
-          reasons.push(await account.reason(`${candidate.identifier}/${candidate.name}`));
-          continue;
-        }
-      }
-      const hashed = isRestricted(candidate) ? await withArchiveAccount(host, candidate.url, async (auth) => await hashRemote(host, candidate.url, expected, auth)).catch(
-        () => ({ kind: "unavailable" })
-      ) : await hashRemote(host, candidate.url, expected);
-      const fetchedNow = hashed.kind === "match" && await jobFetches(host, hashed.size) && hashed.size <= limit;
-      if (hashed.kind === "match" && fetchedNow) {
-        const verdict2 = await acquire(blobs, expected, candidate.url, {
-          name: candidate.name,
-          mime: romMime(part.rom),
-          label: `${candidate.identifier}/${candidate.name} (verified by downloading it)`
-        });
-        if (verdict2.ok) {
-          if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict2.digests.blob, size: verdict2.digests.size, at: now(), ...fromUrl(candidate.url) });
-          return { sources: [verdict2.source], reasons };
-        }
-        reasons.push(`${candidate.identifier}/${candidate.name}: ${verdict2.reason}; offered as a stream instead`);
-      }
-      if (hashed.kind === "match") {
-        if (part.sha1) {
-          await rememberRemote(host.kv, part.sha1, {
-            url: candidate.url,
-            size: hashed.size,
-            identifier: candidate.identifier,
-            name: candidate.name,
-            how: "hashed",
-            at: Date.parse(now()),
-            // One the job may download reaches here only when its download above failed.
-            ...fetchedNow ? { streamOnly: true } : {},
-            ...altMatch(part, hashed.digest) ? { sha1: hashed.digest } : {}
-          });
-        }
-        return {
-          sources: [{
-            id: `verified:${hashed.digest}`,
-            origin: "verified",
-            // Verified, and Ether fetches it: no blob on our side.
-            pattern: "range",
-            connections: RANGE_CONNECTIONS,
-            mime: romMime(part.rom),
-            size: hashed.size,
-            url: candidate.url,
-            label: `${candidate.identifier}/${candidate.name} (verified by hashing the remote file)`
-          }],
-          reasons
-        };
-      }
-      if (hashed.kind === "mismatch") {
-        reasons.push(`${candidate.identifier}/${candidate.name}: ${hashed.reason}`);
-        continue;
-      }
-      if (part.size !== null && part.size > limit) {
-        reasons.push(
-          `${candidate.identifier}/${candidate.name}: publishes no digest, and ${sizeWords(part.size)} is above the ${sizeWords(limit)} your Download setting allows`
-        );
-        continue;
-      }
-      const verdict = await acquire(blobs, expected, candidate.url, {
-        name: candidate.name,
-        label: `${candidate.identifier}/${candidate.name}`
-      });
-      if (verdict.ok) {
-        if (proofKey(part)) {
-          await rememberVerified(host.kv, proofKey(part), {
-            blob: verdict.digests.blob,
-            size: verdict.digests.size,
-            at: now(),
-            ...fromUrl(candidate.url)
-          });
-        }
-        return { sources: [verdict.source], reasons };
-      }
-      reasons.push(`${candidate.identifier}/${candidate.name}: ${verdict.reason}`);
-    }
-    const archives = [];
-    for (const source of providers) {
-      if (source.wrappers === void 0) continue;
-      try {
-        appendAll(
-          archives,
-          await source.wrappers(request.title, {
-            optical: request.optical ?? false,
-            wanted: part.rom,
-            ...request.platformSlug === void 0 ? {} : { platformSlug: request.platformSlug }
-          })
-        );
-      } catch (caught) {
-        reasons.push(`${source.key}: archive search failed: ${caught instanceof Error ? caught.message : String(caught)}`);
-      }
-      if (archives.length >= CANDIDATE_LIMIT) break;
-    }
-    for (const candidate of archives) {
-      if (await unreachable(candidate)) {
-        reasons.push(await account.reason(`${candidate.identifier}/${candidate.name}`));
-        continue;
-      }
-      if (candidate.size !== null && candidate.size > limit) {
-        reasons.push(
-          overOwnerLimits(`${candidate.identifier}/${candidate.name}`, candidate.size, null, await ownerLimits(host)) ?? `${candidate.identifier}/${candidate.name}: the archive itself is above the inline limit (${sizeWords(candidate.size)}, over the ${sizeWords(limit)} this call may download)`
-        );
-        continue;
-      }
-      const zipMember = candidate.zipMember;
-      if (zipMember !== void 0) {
-        const label = `${candidate.identifier}/${candidate.name}`;
-        const verdict2 = await verifyZipMember(blobs, expected, zipMember.zip, zipMember.member, {
-          name: candidate.name,
-          mime: romMime(part.rom),
-          label: `${label} (taken alone out of its ZIP, verified)`
-        });
-        if (verdict2.ok) {
-          if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict2.blob, size: verdict2.size, at: now(), ...fromUrl(candidate.url) });
-          return { sources: [verdict2.source], reasons };
-        }
-        reasons.push(`${label}: ${verdict2.reason}`);
-        continue;
-      }
-      const inZip = candidate.inZip;
-      const verdict = await verifyInArchive(blobs, expected, candidate.url, {
-        name: candidate.name,
-        member: part.rom,
-        ...request.siblings === void 0 ? {} : { siblings: request.siblings },
-        label: `${candidate.identifier}/${candidate.name}`,
-        ...inZip === void 0 ? {} : { fetch: async () => await rangedZipMember(host, blobs, inZip.zip, inZip.member, candidate.name) }
-      });
-      if (verdict.ok) {
-        if (proofKey(part)) {
-          await rememberVerified(host.kv, proofKey(part), {
-            blob: verdict.blob,
-            size: verdict.size,
-            at: now(),
-            ...fromUrl(candidate.url)
-          });
-        }
-        return {
-          sources: [verdict.source],
-          reasons,
-          archive: { url: candidate.url, name: candidate.name, label: `${candidate.identifier}/${candidate.name}` }
-        };
-      }
-      reasons.push(`${candidate.identifier}/${candidate.name}: ${verdict.reason}`);
-    }
-    return { sources: [], reasons };
-  }
-  async function chooseTrusted(host, blobs, archive, indexed, catalogue, part, label, mayServeWhole) {
-    const fits2 = archive.members.filter((member2) => member2.size > 0 && trustedMatch(catalogue, baseOf(member2.name)) === null);
-    if (fits2.length === 0) {
-      const why = archive.members.slice(0, 2).map((member2) => trustedMatch(catalogue, baseOf(member2.name)) ?? member2.name);
-      return `no member is confidently this game (${why.join("; ")})`;
-    }
-    if (fits2.length > 1) return `${fits2.length} members match by name, so none is chosen`;
-    const member = fits2[0];
-    const sameFormat = extensionOf(member.name) === extensionOf(part.rom);
-    if (!sameFormat && !await mayServeWhole()) {
-      return { held: `it holds ${baseOf(member.name)}, which would be served as the whole archive, and is not served under a listing that names ${part.rom} (ADR-0070)` };
-    }
-    let blob = archive.blob;
-    let size = archive.size;
-    let name = indexed.name;
-    if (sameFormat) {
-      const extracted = await blobs.extract(archive.blob, member);
-      blob = extracted.ref;
-      size = extracted.size;
-      name = baseOf(member.name);
-    }
-    const served = sameFormat ? romMime(part.rom) : archiveMime(indexed.name);
-    const origin = `${archiveOrigin(indexed)}${sameFormat ? "" : ` (${baseOf(member.name)} inside)`}`;
-    await rememberTrusted(host, part.sha1, { blob, size, name, mime: served, origin, at: (/* @__PURE__ */ new Date()).toISOString() });
-    console.log(`[trusted] ${catalogue.title}: ${origin}, matched by name in a set r-Roms names (${label})`);
-    return {
-      id: `trusted:${part.sha1}`,
-      origin: "trusted",
-      pattern: "download",
-      mime: served,
-      size,
-      blobRef: blob,
-      label: `from a trusted r-Roms set, ${origin}; matched by name, not by the catalogue's checksum`
-    };
-  }
-  async function lookupIndex(host, blobs, request, part, expected, options) {
-    const platformSlug = request.platformSlug ?? "";
-    if (!platformSlug) return { kind: "none" };
-    const viewer = options.mayDefer === true;
-    const indexReadFits = () => !viewer || Date.now() + VIEWER_INDEX_READ_MS < options.deadlineAt;
-    const noTimeToRead = () => ({
-      kind: "pending",
-      platformSlug,
-      reason: `this playback request has too little time left to read the ${platformSlug} index, so the item is being prepared`
-    });
-    if (!indexReadFits()) return noTimeToRead();
-    const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
-    const readiness = await indexer.readiness(platformSlug);
-    if (options.mayDefer === true && readiness === "none") {
-      return {
-        kind: "pending",
-        platformSlug,
-        reason: `${platformSlug} has no per-key index yet, so it is being built for this item`
-      };
-    }
-    if (options.stream !== void 0 && part.sha1 && readiness !== "none" && indexReadFits()) {
-      const streamed = await streamFromDigest(host, platformSlug, part, expected, options.stream, viewer, request.title, request.listed);
-      if (streamed !== null) return streamed;
-    }
-    if (part.crc32.trim() !== "" && part.size !== null && readiness !== "none" && indexReadFits()) {
-      const packed = await fromPackedMember(host, blobs, { title: request.title, platformSlug, siblings: request.siblings }, part, expected, { ...options, viewer });
-      if (packed !== null) return packed;
-    }
-    const onePart = (request.siblings?.length ?? 0) <= 1;
-    const listed = onePart ? await request.listed() : null;
-    if (listed === "out-of-time") return noTimeToRead();
-    const indexed = listed?.kind === "quicker" && listed.archive.kind !== "xiso" ? { identifier: listed.archive.identifier, name: listed.archive.name, url: listed.archive.url, size: listed.archive.size } : await indexedArchive(host, platformSlug, request.title, part.rom, indexReadFits, !onePart, part.kind ?? null, part.sets ?? []);
-    if (indexed === "out-of-time") return noTimeToRead();
-    if (indexed === null) {
-      if (options.mayDefer === true && readiness === "partial") {
-        return {
-          kind: "pending",
-          platformSlug,
-          reason: `${platformSlug}'s index is still being built and has not reached ${part.rom} yet, so it is read on for this item`
-        };
-      }
-      if (options.mayDefer === true && readiness !== "none" && await indexer.readiness(platformSlug) === "none") {
-        return {
-          kind: "pending",
-          platformSlug,
-          reason: `${platformSlug}'s index was evicted from the cache, so it is being rebuilt for this item`
-        };
-      }
-      return { kind: "none", reason: `nothing in the ${platformSlug} index is named like ${part.rom}` };
-    }
-    const label = `${indexed.identifier}/${indexed.name}`;
-    if ((await restrictedItems(host.kv)).has(indexed.identifier)) {
-      const account = accountAccess(host, { signIn: !viewer });
-      if (!await account.reachable()) return { kind: "none", reason: await account.reason(label) };
-    }
-    const catalogueNames = { title: request.title, rom: part.rom, platformSlug };
-    let trustedAnswer;
-    const isTrusted = async () => trustedAnswer ??= trustedArchive(catalogueNames, indexed.name) === null && (await trustedSets(host, platformSlug)).has(indexed.identifier);
-    const passed = part.sha1 ? await passedBy(host.kv, part.sha1, indexed.url, Date.parse(options.now())) : null;
-    if (passed !== null) return { kind: "none", reason: `${label}: ${passed}` };
-    const overLimits = async () => {
-      const limits = await ownerLimits(host);
-      const known = part.size !== null && part.size !== void 0 && part.size > limits.member && !await isTrusted() ? part.size : null;
-      return overOwnerLimits(label, indexed.size, known, limits);
-    };
-    if (indexed.size > options.limit) {
-      if (options.mayDefer === true) {
-        const member = await streamMember(host, indexed, part, label, options.stream);
-        if (member !== null) return member;
-        const refusal = await overLimits();
-        if (refusal !== null) return { kind: "none", reason: refusal };
-        return {
-          kind: "pending",
-          platformSlug,
-          reason: `${label} is ${sizeWords(indexed.size)}, more than a playback request can check, so it is being downloaded and verified now`
-        };
-      }
-      return {
-        kind: "none",
-        reason: await overLimits() ?? `${label} is ${sizeWords(indexed.size)}, over the ${sizeWords(options.limit)} this call may download and hash`
-      };
-    }
-    const refusedFirst = await overLimits();
-    if (refusedFirst !== null) return { kind: "none", reason: refusedFirst };
-    if (!/\.(zip|cbz|7z|cb7|rar|cbr)$/i.test(indexed.name)) {
-      return {
-        kind: "none",
-        reason: `${label}: ${indexed.size} bytes of ${extensionOf(indexed.name) || "archive"}, which this adapter cannot open to check a member`
-      };
-    }
-    const pack = packZipMember(indexed.name);
-    const check = async (url, fetch) => await verifyInArchive(blobs, expected, url, {
-      name: indexed.name,
-      member: part.rom,
-      ...request.siblings === void 0 ? {} : { siblings: request.siblings },
-      label,
-      deadlineAt: options.deadlineAt,
-      // **A playback call checks only a copy already in the cache, one bounded step at a time.** A
-      // download's cost is the network's, so no remaining budget covers it: it is a job's work. The
-      // same pattern as a zipped set's file (`resolveKindsItem`) — measured live on v0.3.16, a
-      // playback call that fetched overran its five seconds every time, and Ether disabled the plugin.
-      ...viewer ? { cachedOnly: true, stepMs: VIEWER_ARCHIVE_STEP_MS } : {},
-      ...fetch === void 0 ? {} : { fetch }
-    });
-    const byRange = pack === null && !viewer && isZip(indexed.name) && indexed.size >= RANGED_ARCHIVE_MIN_BYTES && part.size !== null && part.crc32.trim() !== "";
-    let verdict = byRange ? await rangedMember(host, blobs, indexed.url, part, expected, { name: indexed.name, label, check }) : null;
-    if (verdict === null || !verdict.ok && verdict.deferred !== true) {
-      verdict = await check(indexed.url, pack === null ? void 0 : async () => await extractedOrRanged(host, blobs, indexed, pack));
-    }
-    if (!verdict.ok) {
-      if (viewer && verdict.deferred === true) {
-        const member = await streamMember(host, indexed, part, label, options.stream);
-        if (member !== null) return member;
-        return {
-          kind: "pending",
-          platformSlug,
-          reason: `${label} has to be downloaded or checked at more length than a playback request allows, so it is being verified now`
-        };
-      }
-      const absent = async () => {
-        if (verdict.absent === true && part.sha1) {
-          await noteAbsent(host.kv, part.sha1, indexed.url, Date.parse(options.now()), verdict.archive === void 0 ? verdict.reason.slice(0, 160) : `it was read in full and holds no member that is ${part.rom}`);
-        }
-      };
-      if (verdict.unread === true && !viewer) await noteUnread(host.kv, part.sha1, indexed.url, verdict.reason, Date.parse(options.now()));
-      if (verdict.absent === true && verdict.archive !== void 0 && part.sha1 && await isTrusted()) {
-        const mayServeWhole = async () => listed === null || servesWhole(listed, indexed);
-        const chosen = await chooseTrusted(host, blobs, verdict.archive, indexed, catalogueNames, part, label, mayServeWhole);
-        if (typeof chosen === "object" && "held" in chosen) return { kind: "none", reason: `${label}: ${chosen.held}` };
-        if (typeof chosen !== "string") return { kind: "verified", source: chosen };
-        await absent();
-        return { kind: "none", reason: `${label}: ${verdict.reason}; as a trusted set's copy: ${chosen}` };
-      }
-      await absent();
-      return { kind: "none", reason: `${label}: ${verdict.reason}` };
-    }
-    if (proofKey(part)) {
-      await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: options.now(), ...fromUrl(indexed.url) });
-    }
-    if (part.sha1 && !viewer) await forgetUnfetched(host.kv, part.sha1, indexed.url);
-    return { kind: "verified", source: verdict.source, archive: { url: indexed.url, name: indexed.name, label } };
-  }
-  async function fromPackedMember(host, blobs, game, part, expected, options) {
-    const { platformSlug } = game;
-    const library = new BlobStore(host, LIBRARY_KEY);
-    const held2 = async (ref2) => toBytes(await host.cache.read(ref2, { offset: 0, length: 1 })).length > 0;
-    const entries = await new CollectionIndexer(host.kv, { blobs: library }).lookupPackedAll(platformSlug, part.crc32, part.size, library, held2);
-    const bad = await badPackMembers(host.kv, proofKey(part));
-    const restricted = await restrictedItems(host.kv);
-    const usable2 = [];
-    for (const entry2 of entries) {
-      if (packZipMember(entry2.name) === null || bad.has(packOrigin(entry2))) continue;
-      if (restricted.has(entry2.identifier) && !await accountAccess(host, { signIn: !options.viewer }).reachable()) continue;
-      usable2.push(entry2);
-    }
-    if (usable2.length === 0) return null;
-    if (options.viewer) {
-      const early = await earlyPackAnswer(host, game, part, usable2, bad, options);
-      if (early !== null) return early;
-      return { kind: "pending", platformSlug, reason: `${packOrigin(usable2[0])} is read out of its pack by range and verified by a job` };
-    }
-    for (const entry2 of usable2) {
-      const pack = packZipMember(entry2.name);
-      const label = packOrigin(entry2);
-      const verdict = await rangedMember(host, blobs, itemFileUrl(entry2.identifier, pack.zip), part, expected, {
-        name: entry2.name,
-        label,
-        check: async (url, fetch) => await verifyInArchive(blobs, expected, url, {
-          name: entry2.name,
-          member: part.rom,
-          label,
-          deadlineAt: options.deadlineAt,
-          ...fetch === void 0 ? {} : { fetch }
-        })
-      });
-      if (!verdict.ok) {
-        console.log(`[packed] ${label}: ${verdict.reason}`);
-        if (verdict.deferred !== true && (verdict.digests !== void 0 || verdict.absent === true)) await rememberBadPackMember(host.kv, proofKey(part), label);
-        continue;
-      }
-      if (proofKey(part)) await rememberVerified(host.kv, proofKey(part), { blob: verdict.blob, size: verdict.size, at: options.now(), from: "Internet Archive" });
-      return { kind: "verified", source: verdict.source };
-    }
-    return null;
-  }
-  async function earlyPackAnswer(host, game, part, entries, bad, options) {
-    if (options.stream === void 0 || !options.stream.members) return null;
-    if ((game.siblings?.length ?? 0) > 1) return null;
-    const choice = choosePackMember(game, part, entries, { bad });
-    if ("refused" in choice) {
-      console.log(`[early-pack] ${game.title}: not served early (${choice.refused})`);
-      return null;
-    }
-    const source = earlyPackSource(part, choice, romMime(part.rom));
-    const url = source.container.volumes[0].url;
-    const offered = await offerStream(host, part.sha1, [source], { identifier: choice.entry.identifier, url, now: options.stream.now() });
-    if ("reason" in offered) return null;
-    console.log(`[early-pack] ${game.title}: ${packOrigin(choice.entry)} served at once, Ether checking its SHA-1, CRC-32 and size`);
-    return {
-      kind: "stream",
-      sources: offered.sources,
-      reason: `${packOrigin(choice.entry)}: a pack's member whose directory CRC-32 and size are the catalogue's, served out of the pack at once; Ether checks the catalogue's SHA-1, CRC-32 and size before serving it and refuses another file (ADR-0107)`
-    };
-  }
-  async function rangedMember(host, blobs, zipUrl, part, expected, options) {
-    let found;
-    try {
-      found = await rangedMemberArchive(host, blobs, zipUrl, { rom: part.rom, crc32: part.crc32, size: part.size }, options.name);
-    } catch (caught) {
-      return { ok: false, reason: `${options.label}: its directory could not be read by range: ${caught instanceof Error ? caught.message : String(caught)}` };
-    }
-    if (found === null) return { ok: false, reason: `no member of ${options.label} the guest can read has the catalogue's CRC-32 and size` };
-    if ("member" in found) {
-      const verdict = await verifyZipMember(blobs, expected, zipUrl, found.member, {
-        name: options.name,
-        label: `${options.label} (${found.member} taken alone out of it, verified)`
-      });
-      if (verdict.ok || verdict.digests !== void 0 || verdict.absent === true || verdict.deferred === true) return verdict;
-      const read3 = await found.fallback().catch(() => null);
-      if (read3 === null) return verdict;
-      return await options.check(`${zipUrl}#${encodeURIComponent(part.rom)}`, async () => read3);
-    }
-    const read2 = found;
-    return await options.check(`${zipUrl}#${encodeURIComponent(part.rom)}`, async () => read2);
-  }
-  async function extractedOrRanged(host, blobs, indexed, pack) {
-    try {
-      return await blobs.fetch(indexed.url, indexed.name, { temporary: true });
-    } catch (caught) {
-      if (!/\bHTTP 503\b/.test(caught instanceof Error ? caught.message : String(caught))) throw caught;
-      return await rangedZipMember(host, blobs, itemFileUrl(indexed.identifier, pack.zip), pack.member, indexed.name);
-    }
-  }
-  var STREAM_MEMBER_BYTES = 8 * 1024 * 1024;
-  async function streamFromDigest(host, platformSlug, part, expected, stream, viewer, title, decided) {
-    const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
-    let entry2 = null;
-    let matchedSha1 = part.sha1;
-    for (const sha1 of acceptedSha1s(expected)) {
-      entry2 = await indexer.lookupDigest(platformSlug, sha1, new BlobStore(host, LIBRARY_KEY));
-      if (entry2 !== null) {
-        matchedSha1 = sha1;
-        break;
-      }
-    }
-    if (entry2 === null) return null;
-    const byJob = await jobFetches(host, entry2.size);
-    if (byJob) {
-      const listed = await decided();
-      if (listed === "out-of-time") {
-        return viewer ? { kind: "pending", platformSlug, reason: `${part.rom}: no time was left to decide which copy is listed, so the item is being prepared` } : null;
-      }
-      if (listed.kind === "quicker") {
-        const quicker = listed.archive;
-        console.log(`[quickest] ${title}: ${quicker.identifier}/${quicker.name} (${quicker.size} bytes, trusted), ${provenWords(quicker)}`);
-        return null;
-      }
-    }
-    let streamOnly = false;
-    if (byJob) {
-      const label = `${entry2.identifier}/${entry2.name}`;
-      if (viewer) return { kind: "pending", platformSlug, reason: `${label} is downloaded and verified by a job, which is far faster than Ether's range read` };
-      const verdict = await acquire(new BlobStore(host, LIBRARY_KEY), expected, downloadUrl(entry2.identifier, entry2.name), {
-        name: entry2.name,
-        mime: romMime(part.rom),
-        label: `${label} (verified by downloading it)`
-      });
-      if (verdict.ok) {
-        await rememberVerified(host.kv, part.sha1, { blob: verdict.digests.blob, size: verdict.digests.size, at: new Date(stream.now()).toISOString(), ...fromUrl(downloadUrl(entry2.identifier, entry2.name)) });
-        return { kind: "verified", source: verdict.source };
-      }
-      if (verdict.digests !== void 0) return null;
-      streamOnly = true;
-    }
-    const at = stream.now();
-    const record = {
-      url: downloadUrl(entry2.identifier, entry2.name),
-      size: entry2.size,
-      identifier: entry2.identifier,
-      name: entry2.name,
-      how: "sha1",
-      at,
-      ...streamOnly ? { streamOnly: true } : {},
-      ...altMatch(part, matchedSha1) ? { sha1: matchedSha1 } : {}
-    };
-    const sources = [remoteRangeSource(part, record)];
-    if (!viewer) {
-      if ((await restrictedItems(host.kv)).has(entry2.identifier) && await sessionForSources(host, stream.now, { insist: true }) === null) return null;
-      if (!await rememberRemote(host.kv, part.sha1, record)) return null;
-      return { kind: "stream", sources, reason: streamReason(record) };
-    }
-    const offered = await offerStream(host, part.sha1, sources, { identifier: entry2.identifier, url: record.url, now: at, record });
-    if ("reason" in offered) return offered.job ? { kind: "pending", platformSlug, reason: offered.reason } : null;
-    return { kind: "stream", sources: offered.sources, reason: streamReason(record) };
-  }
-  var ONE_GAME_SLACK_BYTES = 64 * 1024;
-  function oneGameArchive(archiveSize, partSize2) {
-    return partSize2 !== null && archiveSize <= partSize2 + ONE_GAME_SLACK_BYTES;
-  }
-  async function streamMember(host, indexed, part, label, stream) {
-    if (stream === void 0 || !stream.members || !part.sha1) return null;
-    if (part.size === null || part.size > STREAM_MEMBER_BYTES) return null;
-    const format = containerFormat(indexed.name);
-    if (format === null) return null;
-    if (format === "7z" && indexed.size > STREAM_MEMBER_BYTES) return null;
-    const sha1 = part.sha1.toLowerCase();
-    const base2 = remoteArchiveSource(
-      { url: indexed.url, size: indexed.size, label, name: indexed.name },
-      { rom: part.rom },
-      { id: `stream:${sha1}:first`, mime: romMime(part.rom) }
-    );
-    const memberLabel2 = `streaming ${part.rom} out of ${label} \xB7 Ether checks it against the catalogue's digests and size before serving it`;
-    const first = { ...base2, ...declaredFor(part, base2), label: memberLabel2 };
-    const named2 = { ...first, id: `stream:${sha1}:named`, container: { ...base2.container, member: part.rom } };
-    const order = oneGameArchive(indexed.size, part.size) ? [first, named2] : [named2, first];
-    const offered = await offerStream(host, sha1, order, { identifier: indexed.identifier, url: indexed.url, now: stream.now() });
-    if ("reason" in offered) return null;
-    return {
-      kind: "stream",
-      sources: offered.sources,
-      reason: `${label}: the member is streamed out of the archive rather than the archive downloaded; Ether checks it against the catalogue's sha1/crc32 and size before serving it and refuses another file`
-    };
-  }
-  function romMime(name) {
-    const dot = name.lastIndexOf(".");
-    const extension = dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
-    return ROM_MIME[extension] ?? "application/octet-stream";
-  }
-  var ROM_MIME = {
-    bin: "application/octet-stream",
-    iso: "application/x-iso9660-image",
-    cue: "application/octet-stream",
-    gb: "application/octet-stream",
-    gbc: "application/octet-stream",
-    gba: "application/octet-stream",
-    nes: "application/octet-stream",
-    sfc: "application/octet-stream",
-    smc: "application/octet-stream",
-    n64: "application/octet-stream",
-    z64: "application/octet-stream",
-    md: "application/octet-stream",
-    zip: "application/zip",
-    chd: "application/octet-stream"
-  };
 
   // src/intake/health-view.ts
   function span(ms) {
@@ -28405,20 +28776,20 @@ ${zip}`;
   function censusTotals(census, kept3) {
     const done = kept3.map((slug) => census[slug]).filter((entry2) => entry2 !== void 0);
     const sum = (of) => done.reduce((total, entry2) => total + of(entry2), 0);
-    const listed = sum((entry2) => entry2.listed);
+    const listed2 = sum((entry2) => entry2.listed);
     const copies = sum((entry2) => entry2.playable);
     const by = {};
     for (const entry2 of done) byPlace(entry2, by);
     return {
       counted: done.length,
       waiting: kept3.length - done.length,
-      listed,
+      listed: listed2,
       copies,
       login: sum((entry2) => entry2.login),
       debrid: sum((entry2) => entry2.debrid),
       locked: sum((entry2) => entry2.locked),
       missing: sum(missingOf),
-      percent: percent(copies, listed),
+      percent: percent(copies, listed2),
       by,
       beforeDebrid: done.filter((entry2) => !entry2.hasDebrid && entry2.minerva !== null).length
     };
@@ -28427,10 +28798,10 @@ ${zip}`;
     return entry2.listed - entry2.playable - entry2.locked;
   }
   var SORTS = ["platform", "listed", "copies", "missing"];
-  function platformRows(census, kept3, published, ask2, indexers) {
-    const sort = SORTS.find((key) => key === ask2.sort) ?? "platform";
-    const dir = ask2.dir === "desc" ? "desc" : "asc";
-    const q = (ask2.q ?? "").trim().toLowerCase();
+  function platformRows(census, kept3, published, ask3, indexers) {
+    const sort = SORTS.find((key) => key === ask3.sort) ?? "platform";
+    const dir = ask3.dir === "desc" ? "desc" : "asc";
+    const q = (ask3.q ?? "").trim().toLowerCase();
     const value = (slug) => {
       const entry2 = census[slug];
       if (sort === "listed") return entry2?.listed ?? published[slug] ?? -1;
@@ -28496,28 +28867,28 @@ ${zip}`;
     if (status !== void 0) return { what: `${source} answered with an error (${status})`, next: retry };
     return { what: `${source}: ${group.reason}`, next: retry };
   }
-  var LISTS = /* @__PURE__ */ new Set(["set index", "Minerva index"]);
+  var LISTS2 = /* @__PURE__ */ new Set(["set index", "Minerva index"]);
   var HOLDS_GAME = /* @__PURE__ */ new Set(["every source", "zipped set"]);
   function problemRows(failures, now, indexers) {
     const rows = failures.map((group) => {
       const { what, next } = problemWords(group, indexers);
-      const held2 = HOLDS_GAME.has(group.source) && group.until !== null && group.until > now;
+      const held3 = HOLDS_GAME.has(group.source) && group.until !== null && group.until > now;
       return {
         id: `${group.platform}:${group.source}:${group.reason}`,
-        game: LISTS.has(group.source) ? "" : group.sample,
+        game: LISTS2.has(group.source) ? "" : group.sample,
         platform: group.platform === "" ? "" : labelOf(group.platform),
         what,
         last: `${span(now - group.last)} ago${group.count > 1 ? `, ${grouped(group.count)} times` : ""}`,
-        next: held2 ? next.replace(/^Download it again(?: later| to retry)?/, `Download it again after ${span(group.until - now)}`) : next
+        next: held3 ? next.replace(/^Download it again(?: later| to retry)?/, `Download it again after ${span(group.until - now)}`) : next
       };
     });
     return { rows, note: "Failed downloads and checks from the last two weeks, newest first." };
   }
   async function etherSources(host) {
     try {
-      const listed = await host.sources?.resolve({ kind: "indexers" });
-      if (listed === void 0) return null;
-      return { indexers: listed.indexers?.length ?? 0, debrid: (await accessOf(host)).debrid };
+      const listed2 = await host.sources?.resolve({ kind: "indexers" });
+      if (listed2 === void 0) return null;
+      return { indexers: listed2.indexers?.length ?? 0, debrid: (await accessOf(host)).debrid };
     } catch {
       return null;
     }
@@ -28662,9 +29033,9 @@ ${zip}`;
   }
   async function indexerOptions(host) {
     try {
-      const listed = await host.sources?.resolve({ kind: "indexers" });
+      const listed2 = await host.sources?.resolve({ kind: "indexers" });
       const options = [];
-      for (const indexer of listed?.indexers ?? []) {
+      for (const indexer of listed2?.indexers ?? []) {
         const value = indexer.indexerId || indexer.indexer;
         if (value) options.push({ value, label: indexer.indexer || value });
       }
@@ -28677,10 +29048,10 @@ ${zip}`;
     let indexers;
     let debrid;
     try {
-      const listed = await host.sources?.resolve({ kind: "indexers" });
+      const listed2 = await host.sources?.resolve({ kind: "indexers" });
       const policy = await host.sources?.resolve({ kind: "debrid" });
-      if (listed === void 0 || policy === void 0) throw new Error("no answer");
-      indexers = listed.indexers ?? [];
+      if (listed2 === void 0 || policy === void 0) throw new Error("no answer");
+      indexers = listed2.indexers ?? [];
       debrid = policy.enabled === true;
     } catch {
       return { ok: false, detail: "Ether did not say which sources it has. Checking again." };
@@ -28741,8 +29112,8 @@ ${zip}`;
     return names2;
   }
   function absentFromSet(sheet, have) {
-    const held2 = new Set(have.map((name) => name.toLowerCase()));
-    return sheetFiles(sheet).filter((name) => !held2.has(name.toLowerCase()));
+    const held3 = new Set(have.map((name) => name.toLowerCase()));
+    return sheetFiles(sheet).filter((name) => !held3.has(name.toLowerCase()));
   }
 
   // src/providers/indexers.ts
@@ -28834,8 +29205,8 @@ ${zip}`;
     return release.replace(/[._\-[\]()]+/g, " ");
   }
   function platformTags(platformSlug) {
-    const listed = RELEASE_TAGS[platformSlug];
-    if (listed !== void 0) return [...listed];
+    const listed2 = RELEASE_TAGS[platformSlug];
+    if (listed2 !== void 0) return [...listed2];
     const platform2 = resolvePlatform(platformSlug);
     return [platformSlug, ...platform2 === null ? [] : [platform2.name, ...platform2.aliases ?? []]];
   }
@@ -28955,8 +29326,8 @@ ${zip}`;
         unlisted += 1;
         continue;
       }
-      const ask2 = askOnce(host, resolve, candidate, now);
-      const checked = isTorrent(candidate) ? await torrentSource(ask2, candidate, size, choice?.uncached === true) : await usenetSource(ask2, candidate, size);
+      const ask3 = askOnce(host, resolve, candidate, now);
+      const checked = isTorrent(candidate) ? await torrentSource(ask3, candidate, size, choice?.uncached === true) : await usenetSource(ask3, candidate, size);
       if (checked === "retry") {
         unlisted += 1;
         continue;
@@ -29027,10 +29398,10 @@ ${zip}`;
       ...candidate.category ? { category: candidate.category } : {}
     };
   }
-  async function usenetSource(ask2, candidate, size) {
+  async function usenetSource(ask3, candidate, size) {
     let check;
     try {
-      const checked = await ask2("usenet_check");
+      const checked = await ask3("usenet_check");
       check = checked.candidates?.[0]?.usenetCheck;
     } catch {
       return "retry";
@@ -29038,7 +29409,7 @@ ${zip}`;
     if (check?.available !== true) return `incomplete on the provider (${check?.missing ?? "?"} missing${check?.reason ? `, ${check.reason}` : ""})`;
     let listing = {};
     try {
-      const answer = await ask2("release_files");
+      const answer = await ask3("release_files");
       listing = answer.candidates?.[0] ?? {};
     } catch {
       return "retry";
@@ -29060,17 +29431,17 @@ ${zip}`;
       }
     };
   }
-  async function torrentSource(ask2, candidate, size, uncached) {
+  async function torrentSource(ask3, candidate, size, uncached) {
     let listing = {};
     try {
-      const answer = await ask2("release_files");
+      const answer = await ask3("release_files");
       listing = answer.candidates?.[0] ?? {};
     } catch {
       return "retry";
     }
-    const held2 = listing.cached === true;
-    if (!held2 && !uncached) return `the debrid does not hold it and the owner allows only cached torrents (${candidate.seeders ?? "?"} seeders)`;
-    if (!held2 && (candidate.seeders ?? 0) <= 0) return "the debrid does not hold it and no one seeds it";
+    const held3 = listing.cached === true;
+    if (!held3 && !uncached) return `the debrid does not hold it and the owner allows only cached torrents (${candidate.seeders ?? "?"} seeders)`;
+    if (!held3 && (candidate.seeders ?? 0) <= 0) return "the debrid does not hold it and no one seeds it";
     const file = torrentFile2(listing, size);
     if (file === null) return listingSummary(listing, size);
     const infoHash = candidate.infoHash ?? listing.infoHash;
@@ -29081,14 +29452,14 @@ ${zip}`;
       mime: "application/octet-stream",
       size,
       ...size > STREAM_VERIFIED_ABOVE ? { maxBytes: STREAM_VERIFIED_ABOVE } : {},
-      label: `${candidate.indexer ?? "Torrent"}: ${(candidate.title ?? "").slice(0, 80)}; ${held2 ? "held by the debrid" : "fetched by the debrid when nothing ready plays"}, checked by the catalogue's SHA-1`,
+      label: `${candidate.indexer ?? "Torrent"}: ${(candidate.title ?? "").slice(0, 80)}; ${held3 ? "held by the debrid" : "fetched by the debrid when nothing ready plays"}, checked by the catalogue's SHA-1`,
       release: {
         ...infoHash ? { infoHash } : {},
         ...candidate.magnet ? { magnet: candidate.magnet } : {},
         ...candidate.torrentRef ? { torrentRef: candidate.torrentRef } : {},
         candidate: candidateHint(candidate),
         file,
-        cachedOnly: held2
+        cachedOnly: held3
       }
     };
   }
@@ -29101,7 +29472,8 @@ ${zip}`;
     if (candidate === null) return `no trusted set's archive of this disc is in the ${disc2.platformSlug} index`;
     const blobs = new BlobStore(ctx.host, LIBRARY_KEY);
     const origin = `${candidate.identifier}/${candidate.name}`;
-    const archive = await blobs.archiveForChecking(candidate.url, candidate.name.slice(candidate.name.lastIndexOf("/") + 1));
+    const archive = LISTING ? await archiveFromSources(ctx.host, disc2) : await blobs.archiveForChecking(candidate.url, candidate.name.slice(candidate.name.lastIndexOf("/") + 1));
+    if (typeof archive === "string") return `${origin}: ${archive}`;
     const byName = new Map(archive.members.map((member) => [member.name.slice(member.name.lastIndexOf("/") + 1).toLowerCase(), member]));
     const lacking = disc2.absent.filter((name) => !byName.has(name.toLowerCase()));
     if (lacking.length > 0) return `${origin} lacks ${lacking.length} of them too (${lacking[0]})`;
@@ -29133,6 +29505,13 @@ ${zip}`;
       note: `${disc2.sheet}: ${parts.length} file${parts.length === 1 ? "" : "s"} its sheet names taken from ${origin}, trusted by set and name; the game's files now include them`
     };
   }
+  async function archiveFromSources(host, disc2) {
+    const part = disc2.files.find((file) => file.rom === disc2.sheet);
+    if (part === void 0) return "the disc has no such sheet";
+    const got = await fetchFromSources(host, { platformSlug: disc2.platformSlug, title: disc2.title, part, what: "whole" }, Date.now() + SOURCE_ARCHIVE_MS);
+    return "reason" in got ? got.reason : { blob: got.ref, members: await host.archive.list(got.ref) };
+  }
+  var SOURCE_ARCHIVE_MS = 4 * 6e4;
   async function wholeSource(host, body, hints, deadlineAt = Date.now() + 5e3, setTitle) {
     const scoped = await wholeAnswer(host, body, hints, deadlineAt, setTitle);
     const id = body?.source;
@@ -29148,7 +29527,7 @@ ${zip}`;
     const setName = hints.zipName ?? title;
     const state2 = await wholeState(host, { platformSlug: hints.platformSlug, setName, title, roms: hints.files.map((file) => file.rom) });
     if (state2.kind === "held") {
-      const held2 = state2.copy;
+      const held3 = state2.copy;
       return {
         sources: [
           {
@@ -29156,15 +29535,26 @@ ${zip}`;
             origin: "whole",
             pattern: "download",
             mime: "application/zip",
-            size: held2.size,
-            blobRef: held2.blob,
-            label: `from a trusted r-Roms set, ${held2.origin}; the disc's own archive, matched by name, not by the catalogue's checksums`
+            size: held3.size,
+            blobRef: held3.blob,
+            label: `from a trusted r-Roms set, ${held3.origin}; the disc's own archive, matched by name, not by the catalogue's checksums`
           }
         ],
-        reasons: [`${held2.origin} is served whole on a confident name match: r-Roms names its set (ADR-0059)`]
+        reasons: [`${held3.origin} is served whole on a confident name match: r-Roms names its set (ADR-0059)`]
       };
     }
     if (state2.kind === "refused") return { sources: [], reasons: [`${setName}: its own archive was refused (${state2.why})`] };
+    if (LISTING) {
+      const sheet = wholeSheet(hints.platformSlug, hints.files.map((file) => file.rom));
+      const part = hints.files.find((file) => file.rom === sheet);
+      if (state2.kind !== "candidate" || part === void 0) return { sources: [], reasons: [`${setName}: no archive of this disc is listed now`] };
+      const size = setTitle === void 0 ? {} : { size: state2.candidate.size };
+      return await listedFromSources(host, { platformSlug: hints.platformSlug, title, part, what: "whole", ...size }, WHOLE_SOURCE, state2.candidate.name.replace(/^.*\//, ""), deadlineAt, async (why) => {
+        await rememberRefused(host, hints.platformSlug, setName, why, true);
+        const gameId = setTitle === void 0 ? null : gameIdOf(body);
+        if (gameId !== null) await host.kv.delete(discPlanKeyOf(hints.platformSlug, gameId));
+      });
+    }
     const fromDebrid = setTitle !== void 0 ? null : await debridWhole(host, hints, title, setName, deadlineAt).catch(() => null);
     const candidate = state2.kind === "candidate" ? state2.candidate : null;
     if (candidate === null) {
@@ -29240,13 +29630,13 @@ ${zip}`;
     return `setprep:v5:${platformSlug}:${setName}`;
   }
   var SET_PREPARED_MS = 6 * 60 * 60 * 1e3;
-  async function setState(host, hints, now = Date.now, held2) {
+  async function setState(host, hints, now = Date.now, held3) {
     const markKey = setPreparedKey(hints.platformSlug, hints.zipName ?? "");
     const mark = readSetMark(await host.kv.get(markKey));
     const fresh = mark !== null && now() < mark.until;
     if (fresh && absentTracks(mark, hints.files).length > 0) return "incomplete";
     const missing = fresh ? mark.missing : [];
-    const served = async (part) => (await checkVerified(host, proofKey(part))).blob !== null || held2 !== void 0 && await held2(part);
+    const served = async (part) => (await checkVerified(host, proofKey(part))).blob !== null || held3 !== void 0 && await held3(part);
     for (const part of hints.files) {
       if (missing.includes(proofKey(part)) && !await served(part)) return "unprovable";
     }
@@ -29494,10 +29884,37 @@ ${zip}`;
       await noteFailure(host.kv, { platform: hints.platformSlug, source: "every source", reason: "no playable source", sample: title });
       return { kind: "settled", sources: reply.sources, reasons: [...reply.reasons, refused] };
     };
+    if (LISTING && hints.zipRun === 0) {
+      const own = await setState(host, hints);
+      if (own === "ready") return await zipRunAnswer(host, hints);
+      const state2 = await setReadiness(host, hints.platformSlug, title, hints.zipName ?? title, hints.files, deadlineAt - 1e3);
+      if (state2 === "ready") return await zipRunAnswer(host, hints);
+      if (state2 === "started") return { kind: "pending", wait: "download", elsewhere: true, sources: [], platformSlug: hints.platformSlug, item: hints.zipName ?? title, reasons: ["a source plugin is getting the set's files"] };
+      let completing = false;
+      for (const { rom: rom2 } of own === "prepare" ? hints.files.filter((file) => /\.cue$/i.test(file.rom)) : []) completing ||= await discArchive(host, { platformSlug: hints.platformSlug, title, sheet: rom2 }) !== null;
+      if (completing) {
+        return await pending("download", { sources: [], platformSlug: hints.platformSlug, item: hints.zipName ?? title, reasons: ["the set's files are being completed from the disc's own archive"] });
+      }
+      return settled2({ sources: [], reasons: [await anySourcePlugin(host) ? "no installed source has every file of this set" : NO_SOURCE_PLUGIN] });
+    }
+    if (LISTING && hints.platformSlug !== "tic-80" && hints.parts.length === 1 && (await checkVerified(host, proofKey(hints.parts[0]))).blob === null) {
+      if (hints.zipName === void 0) {
+        const game = { platformSlug: hints.platformSlug, title, part: hints.parts[0] };
+        const listed3 = await decideCopy(host, game);
+        if (listed3.kind === "quicker" || listed3.kind === "debrid") {
+          const named2 = await listedCopySource(host, game, null, deadlineAt);
+          if (named2.pending === true) return { kind: "pending", wait: "download", elsewhere: true, sources: named2.sources, platformSlug: hints.platformSlug, item: hints.parts[0].rom, reasons: named2.reasons };
+          if (named2.sources.length > 0) return settled2(named2);
+        }
+      }
+      const found = await sourcePluginSources(host, { title, platformSlug: hints.platformSlug, part: hints.parts[0], ...hints.zipName === void 0 ? {} : { set: { name: hints.zipName, of: hints.files.length } } }, deadlineAt - 1e3);
+      if (found.sources.length > 0 && !found.started) return settled2(found);
+      if (found.started) return { kind: "pending", wait: "download", elsewhere: true, sources: found.sources, platformSlug: hints.platformSlug, item: hints.parts[0].rom, reasons: found.reasons };
+    }
     const debrid = await debridFor(host, deadlineAt);
     if (hints.zipRun !== void 0) {
-      const held2 = debrid === null ? void 0 : async (part2) => await debrid({ platformSlug: hints.platformSlug, parts: [part2] }, hints.zipName ?? "") !== null;
-      const state2 = hints.zipRun === 0 ? await setState(host, hints, Date.now, held2) : "ready";
+      const held3 = debrid === null ? void 0 : async (part2) => await debrid({ platformSlug: hints.platformSlug, parts: [part2] }, hints.zipName ?? "") !== null;
+      const state2 = hints.zipRun === 0 ? await setState(host, hints, Date.now, held3) : "ready";
       if (state2 === "incomplete" || state2 === "unprovable") {
         await noteFailure(host.kv, {
           platform: hints.platformSlug,
@@ -29573,8 +29990,8 @@ ${zip}`;
       });
     }
     const optical = isDiscPlatform(hints.platformSlug);
-    const listed = hints.parts.length === 1 ? decisionFor(host, { platformSlug: hints.platformSlug, title: title || hints.platformSlug, part: hints.parts[0] }, () => Date.now() + VIEWER_INDEX_READ_MS < deadlineAt - INDEX_RESERVE_MS) : void 0;
-    const localRequest = { title: title || hints.platformSlug, parts: hints.parts, optical, platformSlug: hints.platformSlug, ...listed === void 0 ? {} : { listed } };
+    const listed2 = hints.parts.length === 1 ? decisionFor(host, { platformSlug: hints.platformSlug, title: title || hints.platformSlug, part: hints.parts[0] }, () => Date.now() + VIEWER_INDEX_READ_MS < deadlineAt - INDEX_RESERVE_MS) : void 0;
+    const localRequest = { title: title || hints.platformSlug, parts: hints.parts, optical, platformSlug: hints.platformSlug, ...listed2 === void 0 ? {} : { listed: listed2 } };
     const archiveOn = searchable.some(isArchiveOrgProvider);
     const jobCanSearch = hints.platformSlug !== "" && searchable.some((candidate) => candidate.covers?.(hints.platformSlug) ?? true);
     const nothingHeld = archiveOn && minerva !== void 0 && await answerFromVerified(host, localRequest) === null;
@@ -29697,17 +30114,17 @@ ${zip}`;
           reasons: [...reasons, ...release.reasons]
         });
       }
-      const listed2 = await withoutUnlisted(host, release.sources, deadlineAt);
+      const listed3 = await withoutUnlisted(host, release.sources, deadlineAt);
       appendAll(reasons, release.reasons);
-      appendAll(reasons, listed2.reasons);
-      if (listed2.sources.length > 0) {
+      appendAll(reasons, listed3.reasons);
+      if (listed3.sources.length > 0) {
         if (Date.now() + VIEWER_FETCH_MS >= deadlineAt) {
           return settled2({
-            sources: listed2.sources,
+            sources: listed3.sources,
             reasons: [...reasons, "there was no time left to ask the operator's debrid which of these it already holds"]
           });
         }
-        const ranked = await rankByDebridCache(host, listed2.sources);
+        const ranked = await rankByDebridCache(host, listed3.sources);
         return settled2({ sources: ranked.sources, reasons: [...reasons, ...ranked.reasons] });
       }
       if (release.sources.length > 0 && jobCanSearch) {
@@ -29775,12 +30192,12 @@ ${zip}`;
     const hashOf = (source) => (source.release?.infoHash ?? magnetInfoHash(source.release?.magnet ?? "")).toUpperCase();
     const availability = await cachedHashes(host, sources.map(hashOf));
     if (!availability.checked) return { sources, reasons: [availability.reason] };
-    const held2 = sources.filter((source) => availability.cached.has(hashOf(source)));
+    const held3 = sources.filter((source) => availability.cached.has(hashOf(source)));
     const uncached = sources.filter((source) => !availability.cached.has(hashOf(source)));
     return {
-      sources: [...held2, ...uncached],
+      sources: [...held3, ...uncached],
       reasons: [
-        held2.length === 0 ? `${sources.length === 1 ? "this torrent is not" : `none of these ${sources.length} torrents is`} known to be cached by the operator's debrid; Ether tries at play` : `${held2.length} of ${sources.length} are known to be cached by the operator's debrid and come first`
+        held3.length === 0 ? `${sources.length === 1 ? "this torrent is not" : `none of these ${sources.length} torrents is`} known to be cached by the operator's debrid; Ether tries at play` : `${held3.length} of ${sources.length} are known to be cached by the operator's debrid and come first`
       ]
     };
   }
@@ -29830,7 +30247,7 @@ ${zip}`;
       },
       { deadlineAt: deadlineAt - VIEWER_FETCH_MS, fetch: false }
     ).catch(() => null);
-    const held2 = [];
+    const held3 = [];
     const verdicts2 = [];
     for (const source of release?.sources ?? []) {
       const named2 = source.release;
@@ -29839,10 +30256,10 @@ ${zip}`;
       const check = await releaseHolds(host, { infoHash: named2.infoHash, magnet: named2.magnet, file: named2.file, ...named2.fileCount !== void 0 ? { fileCount: named2.fileCount } : {} });
       verdicts2.push(!check.checked ? "unchecked" : !check.cached ? "not held" : check.listed ? "held" : check.zipped ? "held, inside the debrid's zip" : "held, file not listed");
       if (check.checked && check.cached && (check.listed || check.zipped)) {
-        held2.push(part.size > STREAM_VERIFIED_ABOVE && source.container === void 0 ? { ...source, maxBytes: STREAM_VERIFIED_ABOVE } : source);
+        held3.push(part.size > STREAM_VERIFIED_ABOVE && source.container === void 0 ? { ...source, maxBytes: STREAM_VERIFIED_ABOVE } : source);
       }
     }
-    if (held2.length === 0) {
+    if (held3.length === 0) {
       const why = verdicts2.length > 0 ? verdicts2.join(", ") : (release?.reasons[0] ?? "no release").slice(0, 160);
       const line = `[debrid] ${part.rom ?? title}: not first (${why})`;
       if (!debridLogged.has(line)) {
@@ -29853,9 +30270,9 @@ ${zip}`;
       return null;
     }
     return {
-      sources: held2,
+      sources: held3,
       reasons: [
-        `${held2.length} Minerva release(s) first: the operator's debrid holds the torrent and lists the file, which measured several times faster to play than archive.org (ADR-0034)`
+        `${held3.length} Minerva release(s) first: the operator's debrid holds the torrent and lists the file, which measured several times faster to play than archive.org (ADR-0034)`
       ]
     };
   }
@@ -29882,8 +30299,8 @@ ${zip}`;
       }
     }
     const done = /* @__PURE__ */ new Set();
-    for (const [url, held2] of [...byZip].sort(([, a], [, b]) => b.length - a.length)) {
-      const wanted = held2.filter(({ part }) => !done.has(proofKey(part)));
+    for (const [url, held3] of [...byZip].sort(([, a], [, b]) => b.length - a.length)) {
+      const wanted = held3.filter(({ part }) => !done.has(proofKey(part)));
       if (wanted.length < 2) continue;
       try {
         const zips = await rangedMembersTogether(host, url, wanted.map(({ part }) => ({ rom: part.rom, crc32: part.crc32, size: part.size })));
@@ -29971,6 +30388,10 @@ ${zip}`;
   }
   async function prepareFile(ctx, part, title, platformSlug, hint, prepareOptions = {}, siblings = []) {
     await ctx.keepAlive?.(prepareLeaseMs(part.size, (await budgetFor(ctx)).ms));
+    if (LISTING && platformSlug !== "tic-80") {
+      const got = await prepareFromSources(ctx.host, platformSlug, title, part, (await budgetFor(ctx)).deadlineAt - 5e3);
+      if (got.found) return got;
+    }
     const sheet = writtenCueSheet(part.rom, siblings, { sha1: part.sha1, size: part.size });
     if (sheet !== null && part.sha1) {
       const blob = await new BlobStore(ctx.host, LIBRARY_KEY).put(`sheet:${part.sha1}`, sheet);
@@ -30098,19 +30519,19 @@ ${zip}`;
     let others = false;
     const searchIndexers = async () => {
       if (indexerPart === void 0 || indexers === null) return;
-      const listed = await indexerSources(
+      const listed2 = await indexerSources(
         ctx.host,
         { title, platformSlug, part: indexerPart },
         Date.now() + 25e3,
         { list: true, indexers }
       ).catch(() => null);
-      if (listed !== null) appendAll(notes, listed.reasons);
-      if (listed !== null && listed.sources.length > 0) others = true;
+      if (listed2 !== null) appendAll(notes, listed2.reasons);
+      if (listed2 !== null && listed2.sources.length > 0) others = true;
       await ctx.keepAlive?.();
     };
     const downloadFirst = indexerPart !== void 0 && wholeScope === null && downloadsBeforeSearch(indexerPart.size);
     if (!downloadFirst) await searchIndexers();
-    if (platformSlug !== "") {
+    if (platformSlug !== "" && !LISTING) {
       const indexer = new CollectionIndexer(ctx.host.kv, { blobs: new BlobStore(ctx.host, LIBRARY_KEY) });
       if (await indexer.readiness(platformSlug) !== "complete") {
         const want = new Set(wantedKeys(title, ""));
@@ -30293,7 +30714,7 @@ ${zip}`;
     }
     if (!hints) return await wireReply(ctx.host, { sources: [], reasons: ["the item carries no file hints"] });
     if (hints.chdSet !== void 0) {
-      const answer2 = await chdSetAnswer(ctx.host, { ...hints.chdSet, title: requestTitle(body) || hints.chdSet.zipName });
+      const answer2 = await chdSetAnswer(ctx.host, { ...hints.chdSet, title: requestTitle(body) || hints.chdSet.zipName }, budget.deadlineAt);
       await noteSources(ctx, body, answer2);
       return await wireReply(ctx.host, answer2);
     }
@@ -30313,7 +30734,7 @@ ${zip}`;
       sources: answer.sources,
       pending: true,
       retryInMs: PENDING_RETRY_MS[answer.wait],
-      job: "/ether/job/prepare-item",
+      ...answer.elsewhere === true ? {} : { job: "/ether/job/prepare-item" },
       label: jobLabel(answer.wait === "download" ? `Downloading ${answer.item} to play` : `Finding a copy of ${answer.item} to play`),
       platformSlug: answer.platformSlug,
       item: answer.item,
@@ -30337,13 +30758,24 @@ ${zip}`;
         const part = hints !== null && hints.zipName === void 0 && hints.parts.length === 1 ? hints.parts[0] : null;
         if (hints === null) return { sources: [], reasons: ["the item carries no file hints"] };
         if (part === null) return { sources: [], reasons: ["only a one-file game is served as a trusted set's archive"] };
-        return await listedCopySource(host, { platformSlug: hints.platformSlug, title: requestTitle(body), part }, scope.size);
+        return await listedCopySource(host, { platformSlug: hints.platformSlug, title: requestTitle(body), part }, scope.size, deadlineAt);
       }
       // **A disc game's listed CHD, whole, as the RomM listing named it** (ADR-0070, amended 2026-12-17).
       case "chd": {
         if (hints === null) return { sources: [], reasons: ["the item carries no file hints"] };
         const disc2 = chdDisc(scope.disc, requestTitle(body), hints.files);
         if (disc2 === null) return { sources: [], reasons: [`this game has no disc ${scope.disc} with one sheet`] };
+        if (LISTING) {
+          const standIn = chdStandIn(hints.platformSlug, disc2.files);
+          if (standIn === null) return { sources: [], reasons: ["this disc has no one sheet"] };
+          const chosen = await discChd(host, { platformSlug: hints.platformSlug, ...disc2 });
+          if (chosen === null) return { sources: [], reasons: [`${disc2.title}: it is listed as its files again; sync the library to download it`] };
+          const gameId = gameIdOf(body);
+          return await listedFromSources(host, { platformSlug: hints.platformSlug, title: disc2.title, part: standIn, what: "chd", size: chosen.size }, scopeSource(scope), baseOf(chosen.name), deadlineAt, async (why) => {
+            await noteUnfetched(host.kv, standIn.sha1, chosen.url, why);
+            if (gameId !== null) await host.kv.delete(discPlanKeyOf(hints.platformSlug, gameId));
+          });
+        }
         return await chdSource(host, { platformSlug: hints.platformSlug, ...disc2 }, scopeSource(scope));
       }
       // **The set's own trusted archive, or one disc's** (`archive`, `archive:<disc>`; ADR-0059, ADR-0062).
@@ -30670,13 +31102,13 @@ ${zip}`;
     }
   }
   async function gameExtended(host, key, raGameId) {
-    return await ask(host, key, `${GAME_EXTENDED_URL}?i=${raGameId}`);
+    return await ask2(host, key, `${GAME_EXTENDED_URL}?i=${raGameId}`);
   }
   async function askRa(host, url) {
     const key = await keyOf3(host);
-    return key === null ? { kind: "refused" } : await ask(host, key, url);
+    return key === null ? { kind: "refused" } : await ask2(host, key, url);
   }
-  async function ask(host, key, url) {
+  async function ask2(host, key, url) {
     const turn = await gate2.claim(host.kv);
     if (turn === null) return { kind: "failed" };
     spinWait(turn - Date.now());
@@ -30712,8 +31144,8 @@ ${zip}`;
     return answer;
   }
   function achievementsOf(body) {
-    const listed = body?.Achievements;
-    const entries = listed !== null && typeof listed === "object" ? Object.values(listed) : [];
+    const listed2 = body?.Achievements;
+    const entries = listed2 !== null && typeof listed2 === "object" ? Object.values(listed2) : [];
     const out = [];
     for (const entry2 of entries) {
       const id = Number(entry2?.ID);
@@ -30938,9 +31370,9 @@ ${zip}`;
     const ingest = await tools.ingest.status();
     const kept3 = ingestable(leftOutPlatforms(settings)).map((source) => source.slug);
     const failed = kept3.filter((slug) => ingest.platforms[slug]?.state === "failed");
-    const { games, listed } = await tools.publisher.status();
+    const { games, listed: listed2 } = await tools.publisher.status();
     const read2 = kept3.filter((slug) => ingest.platforms[slug]?.state === "ingested");
-    const imported = read2.filter((slug) => listed[slug] !== void 0);
+    const imported = read2.filter((slug) => listed2[slug] !== void 0);
     const running = await activeRun(ctx.host.kv, now) !== null;
     const fresh = read2.length === 0 && failed.length === 0 && !await buildStarted(ctx.host.kv);
     const phase = fresh ? "new" : failed.length > 0 ? "failed" : imported.length < kept3.length ? "building" : running ? "updating" : "ready";
@@ -30951,7 +31383,7 @@ ${zip}`;
       failed,
       reason: failed[0] === void 0 ? "" : ingest.platforms[failed[0]]?.detail ?? "No reason was recorded",
       games,
-      listed,
+      listed: listed2,
       running
     };
   }
@@ -31128,11 +31560,11 @@ ${zip}`;
     if ((ctx.query.get("type") ?? "") !== SERIES_TYPE) return json(200, []);
     const slugs = (await ctx.catalogue.platforms()).map((platform2) => platform2.slug);
     const { series, at } = await everySeries(ctx.host, new IndexStore(ctx.host.kv, ctx.host), slugs);
-    const listed = /* @__PURE__ */ new Map();
-    for (const slug of slugs) listed.set(slug, await ctx.catalogue.listedIds?.(slug) ?? null);
+    const listed2 = /* @__PURE__ */ new Map();
+    for (const slug of slugs) listed2.set(slug, await ctx.catalogue.listedIds?.(slug) ?? null);
     const shown = series.map(({ name, games }) => ({
       name,
-      ids: games.filter(({ slug, id }) => listed.get(slug)?.has(gameExternalId(slug, id)) ?? true).map(({ id }) => id)
+      ids: games.filter(({ slug, id }) => listed2.get(slug)?.has(gameExternalId(slug, id)) ?? true).map(({ id }) => id)
     }));
     return json(200, shown.filter(({ ids }) => ids.length > 1).map(({ name, ids }) => seriesPayload(name, ids, at)));
   }
@@ -31521,7 +31953,7 @@ ${zip}`;
     const folderSet = multi && !kept3 || servedFolder;
     const zipBytes2 = multi ? zipSizeOf(game) : null;
     const totalSize = served !== void 0 ? served.size : (zipBytes2 === null ? null : options.wholeSize) ?? zipBytes2 ?? game.parts.reduce((sum, part) => sum + Math.max(part.size, 0), 0);
-    const listed = multi ? [{ romName: downloadNames(game)[0], size: totalSize, crc32: "", md5: "", sha1: "" }] : served !== void 0 ? [{ romName: fileSafe2(served.name), size: served.size, crc32: "", md5: "", sha1: "" }] : game.parts;
+    const listed2 = multi ? [{ romName: downloadNames(game)[0], size: totalSize, crc32: "", md5: "", sha1: "" }] : served !== void 0 ? [{ romName: fileSafe2(served.name), size: served.size, crc32: "", md5: "", sha1: "" }] : game.parts;
     const single = !multi && served === void 0 ? game.parts[0] : void 0;
     const payload = {
       id: game.id,
@@ -31599,7 +32031,7 @@ ${zip}`;
       // `rom_id` was a library sync that imported nothing. The id is unique across the library
       // (`romFileId`), because Argosy stores files by it and two games sharing one take each
       // other's rows.
-      files: listed.map((part, index) => {
+      files: listed2.map((part, index) => {
         const filePath = folderSet ? `roms/${game.platformSlug}/${servedFolder ? fsName : game.fsName}` : `roms/${game.platformSlug}`;
         const renamed = !multi && served === void 0 && clientFileName(game.platformSlug, game.title, part.romName) !== part.romName;
         const fileName = renamed ? game.fsName : part.romName;
@@ -31755,7 +32187,7 @@ ${zip}`;
   function tagsIn(title, kind) {
     const out = [];
     const add = (tag) => {
-      if (!out.some((held2) => held2.toLowerCase() === tag.toLowerCase())) out.push(tag);
+      if (!out.some((held3) => held3.toLowerCase() === tag.toLowerCase())) out.push(tag);
     };
     for (const match of title.matchAll(/\(([^()]*)\)|\[([^[\]]*)\]/g)) {
       const group = (match[1] ?? match[2] ?? "").trim();
@@ -32375,7 +32807,12 @@ ${zip}`;
   // src/sources/bios-file.ts
   var BIOS_FILE_KEY = "bios:v2:file:";
   var FETCH_TIMEOUT_MS2 = 25e3;
+  var held2 = /* @__PURE__ */ new Map();
+  async function loadHeldBios(host) {
+    if (LISTING) held2 = await heldBySources(host, "bios");
+  }
   function biosAvailable(entry2) {
+    if (LISTING) return held2.has(entry2.sha1.toLowerCase());
     return BIOS_PATHS[entry2.sha1.toLowerCase()] !== void 0;
   }
   function biosUrl(entry2) {
@@ -32386,15 +32823,22 @@ ${zip}`;
   async function biosBlob(host, fileName, entry2) {
     const sha1 = entry2.sha1.toLowerCase();
     const url = biosUrl(entry2);
-    if (sha1 === "" || url === null) return { reason: "The BIOS repository holds no file with the manifest's SHA-1." };
+    if (sha1 === "" || url === null && !LISTING) return { reason: "The BIOS repository holds no file with the manifest's SHA-1." };
     const key = `${BIOS_FILE_KEY}${sha1}`;
-    const held2 = await host.kv.get(key);
-    if (held2 !== null) {
+    const held3 = await host.kv.get(key);
+    if (held3 !== null) {
       try {
-        if (toBytes(await host.cache.read(held2, { offset: 0, length: 1 })).length > 0) return { ref: held2 };
+        if (toBytes(await host.cache.read(held3, { offset: 0, length: 1 })).length > 0) return { ref: held3 };
       } catch {
       }
     }
+    if (LISTING) {
+      const got = await fetchFromSources(host, { platformSlug: "bios", title: fileName, what: "bios", part: { rom: fileName, sha1, crc32: "", size: Number(entry2.size) > 0 ? Number(entry2.size) : null } }, Date.now() + FETCH_TIMEOUT_MS2).catch((caught) => ({ reason: String(caught?.message ?? caught) }));
+      if ("reason" in got) return got;
+      await host.kv.put(key, got.ref);
+      return { ref: got.ref };
+    }
+    if (url === null) return { reason: "The BIOS repository holds no file with the manifest's SHA-1." };
     let result;
     try {
       result = await guardedCacheWrite(
@@ -32444,6 +32888,7 @@ ${zip}`;
     return rows;
   }
   async function firmware(host, platformIdParam) {
+    await loadHeldBios(host);
     const store = await firmwareStore(host);
     let rows = await firmwareRows(store);
     const wanted = platformIdParam === null ? 0 : Number.parseInt(platformIdParam, 10) || 0;
@@ -32451,6 +32896,7 @@ ${zip}`;
     return json(200, rows);
   }
   async function firmwareByPlatform(host) {
+    await loadHeldBios(host);
     const store = await firmwareStore(host);
     const rows = await firmwareRows(store);
     const bySlug2 = /* @__PURE__ */ new Map();
@@ -32464,12 +32910,14 @@ ${zip}`;
     return bySlug2;
   }
   async function firmwareIdentifiers(host) {
+    await loadHeldBios(host);
     const store = await firmwareStore(host);
     const ids = (await firmwareRows(store)).map((row) => row.id);
     ids.sort((a, b) => a - b);
     return json(200, ids);
   }
   async function firmwareContent(host, id, filename) {
+    await loadHeldBios(host);
     const store = await firmwareStore(host);
     const found = store.identify(id);
     if (found === null) return error(404, `no firmware with id ${id}`);
@@ -32797,8 +33245,8 @@ ${zip}`;
     return json(200, Array.from(Float64Array.from(ids).sort()));
   }
   async function platform(ctx, id) {
-    const listed = JSON.parse((await platforms(ctx)).body);
-    const found = listed.find((entry2) => entry2.id === id);
+    const listed2 = JSON.parse((await platforms(ctx)).body);
+    const found = listed2.find((entry2) => entry2.id === id);
     if (!found) {
       const lost = (await ctx.catalogue.unavailable?.() ?? []).filter((slug) => platformId(slug) === id);
       if (lost.length > 0) throw new CatalogueUnavailable(lost);
@@ -32908,8 +33356,8 @@ ${zip}`;
     const discEntries = wantsDiscEntries(ctx.headers);
     const extras = /* @__PURE__ */ new Map();
     for (const game of page.items) {
-      const listed = await listedExtras(ctx, game);
-      if (listed.length > 0) extras.set(game.id, listed);
+      const listed2 = await listedExtras(ctx, game);
+      if (listed2.length > 0) extras.set(game.id, listed2);
     }
     const romUsers = ctx.signedIn === null ? /* @__PURE__ */ new Map() : await new RomUserStore(ctx.host.kv, ctx.signedIn).many(page.items.map((game) => game.id));
     const served = await listedArchives2(ctx.host, page.items, { argosy: discEntries });
@@ -34030,8 +34478,8 @@ ${zip}`;
     if (!Array.isArray(ids) || !ids.every((id) => Number.isSafeInteger(id))) return error(422, "states must be a list of state ids");
     if (ids.length === 0) return error(400, "No states were provided");
     const store = stateStore(ctx.host, ctx.viewer);
-    const held2 = new Set(await store.ids());
-    const missing = ids.find((id) => !held2.has(id));
+    const held3 = new Set(await store.ids());
+    const missing = ids.find((id) => !held3.has(id));
     if (missing !== void 0) return error(404, `State with ID ${missing} not found`);
     for (const id of new Set(ids)) await store.remove(id);
     return json(200, ids);
@@ -34142,8 +34590,8 @@ ${zip}`;
       if (input.emulators !== void 0 && !input.emulators.includes(save2.emulator)) continue;
       const key = pairKey(save2.romId, save2.slot);
       versions.set(key, [...versions.get(key) ?? [], save2]);
-      const held2 = current.get(key);
-      if (held2 === void 0 || timeOf(save2.updatedAt) > timeOf(held2.updatedAt)) current.set(key, save2);
+      const held3 = current.get(key);
+      if (held3 === void 0 || timeOf(save2.updatedAt) > timeOf(held3.updatedAt)) current.set(key, save2);
     }
     const markOf = (server) => {
       return (versions.get(pairKey(server.romId, server.slot)) ?? []).flatMap((version) => input.marks.get(version.id) ?? []).sort((a, b) => timeOf(b.lastSynced) - timeOf(a.lastSynced))[0];
@@ -34269,7 +34717,7 @@ ${zip}`;
     async open(deviceId, operationsPlanned, now = /* @__PURE__ */ new Date()) {
       const at = now.toISOString();
       const everyones2 = await this.kv.list(SESSION_PREFIX);
-      const held2 = everyones2.filter((key) => key.startsWith(this.own));
+      const held3 = everyones2.filter((key) => key.startsWith(this.own));
       const session2 = {
         id: unusedId(everyones2),
         deviceId,
@@ -34284,7 +34732,7 @@ ${zip}`;
         updatedAt: at
       };
       await this.write(`${this.own}${String(now.getTime()).padStart(TIME_DIGITS, "0")}:${session2.id}`, session2);
-      for (const key of held2.slice(0, Math.max(0, held2.length + 1 - MAX_SESSIONS))) await this.kv.delete(key);
+      for (const key of held3.slice(0, Math.max(0, held3.length + 1 - MAX_SESSIONS))) await this.kv.delete(key);
       return session2;
     }
     async get(id) {
@@ -34542,8 +34990,8 @@ ${zip}`;
      * that ends too far in the future. Validation of the entries' shapes is the route's.
      */
     async ingest(deviceId, entries, now) {
-      const held2 = await this.read(deviceId);
-      const known = new Set(held2.map((session2) => session2.id));
+      const held3 = await this.read(deviceId);
+      const known = new Set(held3.map((session2) => session2.id));
       const results = [];
       const added = [];
       entries.forEach((entry2, index) => {
@@ -34561,7 +35009,7 @@ ${zip}`;
         results.push({ index, status: "created", id });
       });
       if (added.length > 0) {
-        const all = [...held2, ...added].sort((a, b) => a.start - b.start);
+        const all = [...held3, ...added].sort((a, b) => a.start - b.start);
         await this.write(deviceId, all.slice(-MAX_SESSIONS_PER_DEVICE));
       }
       return results;
@@ -34584,9 +35032,9 @@ ${zip}`;
     /** Remove one session by id, whichever device holds it. */
     async remove(id) {
       for (const deviceId of await this.devices()) {
-        const held2 = await this.read(deviceId);
-        const kept3 = held2.filter((session2) => session2.id !== id);
-        if (kept3.length === held2.length) continue;
+        const held3 = await this.read(deviceId);
+        const kept3 = held3.filter((session2) => session2.id !== id);
+        if (kept3.length === held3.length) continue;
         await this.write(deviceId, kept3);
         return true;
       }

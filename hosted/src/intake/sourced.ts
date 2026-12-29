@@ -16,14 +16,14 @@ import { minervaOn } from "../settings.ts";
 import { BlobStore } from "../sources/blob.ts";
 import type { StoredGame } from "../sources/store.ts";
 import { confidentArchive } from "../sources/trusted.ts";
-import { providerOptions } from "./provider-options.ts";
+import { decidingSources } from "./provider-options.ts";
 
 /**
  * The set index's build time when a publish may consult it (complete, and archive.org on), else null:
  * part of what a platform was published from, so a new index republishes it (`publishedSelection`).
  */
 export async function sourcesBuiltAt(host: Host, slug: string): Promise<number | null> {
-  const { enabled } = await providerOptions(host);
+  const enabled = await decidingSources(host);
   if (enabled !== undefined && !enabled.includes("archive_org")) return null;
   return await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(slug);
 }
@@ -75,7 +75,7 @@ export async function heldExactly<K>(
   if (matches === null) return null;
   const held = [...matches.sha1.flatMap((sha1) => bySha1.get(sha1)!), ...matches.packed.flatMap((key) => byPacked.get(key)!)];
   if (at === 0) {
-    const { enabled } = await providerOptions(host);
+    const enabled = await decidingSources(host);
     const minerva = enabled !== undefined && !minervaOn(enabled) ? null : await storedIndex(host, slug).catch(() => null);
     for (const { sha1 } of minerva?.files ?? []) for (const key of bySha1.get(sha1 ?? "") ?? []) held.push(key);
   }

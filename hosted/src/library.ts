@@ -15,7 +15,8 @@
 // against the manifest, so the pair cannot drift quietly.
 
 /** The plugin id exactly as `manifest.json` declares it. */
-export const PLUGIN_ID = "community.fizzwhirl.retro-games";
+declare const __PLUGIN_ID__: string | undefined;
+export const PLUGIN_ID: string = typeof __PLUGIN_ID__ === "string" ? __PLUGIN_ID__ : "community.fizzwhirl.retro-games";
 
 /** The media kind this plugin stores: one container level and one playable one. */
 export const KIND_KEY = "platform";

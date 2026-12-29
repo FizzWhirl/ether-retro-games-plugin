@@ -12,6 +12,7 @@
 // `oneGameOneRomLanguages`) whose value is an array. Each name in them is checked against the
 // title parser's tokens (`settingsErrors`), because an unknown one is otherwise silently ignored.
 
+import { LISTING } from "./edition.ts";
 import { BEST_SELLING_PLATFORMS } from "./sources/platform-order.ts";
 import { PSN_PLATFORM } from "./sources/psn.ts";
 import { RA_PLAYERS, RA_USERNAME, raPlayersProblem, raUsernameProblem } from "./sources/ra-players.ts";
@@ -167,6 +168,7 @@ export const LANGUAGE_CODES: readonly string[] = [...LANGUAGE_TOKENS];
  * everything. A source for one platform is off while that platform is left out (`idleSources`).
  */
 export function enabledSources(document: SettingsDocument): string[] {
+  if (LISTING) return SOURCE_TOGGLES.filter((toggle) => toggle.key === "tic80").map((toggle) => toggle.key);
   const idle = idleSources(document);
   return SOURCE_TOGGLES.filter((toggle) => booleanOr(document, toggle.flat, true) && !idle.has(toggle.key)).map((toggle) => toggle.key);
 }

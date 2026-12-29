@@ -9,6 +9,8 @@
 // Served one file at a time (the addendum to ADR-0042): Argosy downloads an extra by its file id and
 // unpacks the zip, so an extra never enters the game's own download.
 
+import { LISTING } from "../edition.ts";
+import { heldRows } from "./source-plugins.ts";
 import type { Host } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { BlobStore } from "./blob.ts";
@@ -114,13 +116,16 @@ async function readJson<T>(host: Host, key: string): Promise<T | null> {
   }
 }
 
+/** How long a source plugin is given to read a platform's sets before it is asked again. */
+const SOURCE_READING_MS = 2 * 60_000;
+
 /** Whether a platform's extras are missing, built from an older catalogue, or a week old, and no failed step is waited on. */
 export async function extrasStale(host: Host, slug: string, built: string, now: number = Date.now()): Promise<boolean> {
   if (EXTRAS_SETS[slug] === undefined) return false;
   const record = await readJson<ExtrasRecord>(host, extrasRecordKey(slug));
   if (record === null || record.built !== built || now - record.at >= EXTRAS_REFRESH_MS) {
     const progress = await readJson<Progress>(host, progressKey(slug));
-    return progress === null || progress.built !== built || now >= (progress.waitUntil ?? 0);
+    return progress === null || progress.built !== built || now >= (progress.waitUntil ?? 0) || (LISTING && progress.waitUntil! > now + SOURCE_READING_MS);
   }
   return record.unasked === true && !askedLately(record, now) && now - record.at >= EXTRAS_UNASKED_RETRY_MS;
 }
@@ -129,11 +134,24 @@ export async function extrasStale(host: Host, slug: string, built: string, now: 
 export async function postponeExtras(host: Host, slug: string, built: string, now: number): Promise<void> {
   const stored = await readJson<Progress>(host, progressKey(slug));
   const progress: Progress = stored !== null && stored.built === built ? stored : { built, sets: [], ref: "" };
-  progress.waitUntil = now + EXTRAS_FAILED_RETRY_MS;
+  progress.waitUntil = now + (LISTING ? SOURCE_READING_MS : EXTRAS_FAILED_RETRY_MS);
   await host.kv.put(progressKey(slug), JSON.stringify(progress));
 }
 
 const MAGNET = /magnet:\?xt=urn:btih:([0-9A-Fa-f]{40})/;
+
+/** One set's files and info hash, for the plugin that asks for them. */
+export async function readExtrasSet(host: Host, slug: string, at: number): Promise<{ infoHash: string; files: Array<{ path: string; size: number }> }> {
+  const path = EXTRAS_SETS[slug]![at]!;
+  const head = await host.http.fetch({ url: setListingUrl(path), headers: { Range: "bytes=0-65535" }, timeoutMs: 15_000 });
+  let infoHash = MAGNET.exec(head.body)?.[1]?.toLowerCase() ?? "";
+  const romId = /href="\/rom\?id=(\d+)"/.exec(head.body)?.[1];
+  if (infoHash === "" && romId !== undefined) infoHash = MAGNET.exec((await readFilePage(host, MINERVA_SITE, Number(romId))).magnet)?.[1]?.toLowerCase() ?? "";
+  if (infoHash === "") throw new Error("the set's listing names no magnet");
+  const blobs = new BlobStore(host, LIBRARY_KEY);
+  const fetched = await blobs.fetch(setTorrentUrl(path), `ask-extras-${slug}-${at}.torrent`, { temporary: true });
+  return { infoHash, files: torrentFiles(await blobs.read(fetched.blob)) };
+}
 
 /**
  * One step of a platform's extras: a set fetched, then parsed; the debrid asked; the games read and the
@@ -164,7 +182,22 @@ export async function buildExtrasStep(
     }
   }
 
-  const next = progress.sets.length;
+  if (LISTING && progress.sets.length === 0) {
+    // The sets' files come from a source plugin: `<set>|<info hash>|<files in the set>|<name>`.
+    const rows = await heldRows(host, "extras", slug);
+    if (rows === null) return "skip";
+    for (const { path, size } of rows) {
+      const [set = "", infoHash = "", count = "", ...name] = path.split("|");
+      progress.sets[Number(set)] ??= { path: "source plugin", infoHash, files: Number(count) };
+      files.push([Number(set), name.join("|"), size ?? 0]);
+    }
+    if (progress.sets.length === 0) return "done";
+    progress.sets = Array.from(progress.sets, (set) => set ?? { path: "", infoHash: "", files: 0 });
+    progress.ref = await blobs.putText(`extras-${slug}-files.json`, JSON.stringify(files));
+    await host.kv.put(progressKey(slug), JSON.stringify(progress));
+    return "more";
+  }
+  const next = LISTING ? paths.length : progress.sets.length;
   if (next < paths.length) {
     const path = paths[next]!;
     let torrent: Uint8Array;

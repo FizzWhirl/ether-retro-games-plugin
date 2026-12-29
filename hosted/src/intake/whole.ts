@@ -4,13 +4,16 @@
 // resolve route calls: the answer for a whole-archive ticket, the job that fetches it, the debrid's
 // copy offered ahead of it, and a disc's missing tracks taken from it.
 
+import { fetchFromSources } from "../sources/source-plugins.ts";
+import { listedFromSources } from "./source-copies.ts";
+import { LISTING } from "../edition.ts";
 import type { Prepared } from "./listed-copy.ts";
 import { debridPassedBy, noteDebridOffered } from "../sources/debrid-offers.ts";
 import type { Host } from "../host.ts";
 import { KIND_KEY, LIBRARY_KEY } from "../library.ts";
 import { isMinerva } from "../providers/minerva.ts";
 import { loadProviders } from "../providers/registry.ts";
-import { BlobStore } from "../sources/blob.ts";
+import { BlobStore, type CachedArchive } from "../sources/blob.ts";
 import { releaseHolds } from "../sources/release-files.ts";
 import { refusalInError } from "../sources/archive-account.ts";
 import { noteRefusal } from "../sources/restricted.ts";
@@ -58,7 +61,10 @@ export async function completeDisc(
   if (candidate === null) return `no trusted set's archive of this disc is in the ${disc.platformSlug} index`;
   const blobs = new BlobStore(ctx.host, LIBRARY_KEY);
   const origin = `${candidate.identifier}/${candidate.name}`;
-  const archive = await blobs.archiveForChecking(candidate.url, candidate.name.slice(candidate.name.lastIndexOf("/") + 1));
+  const archive = LISTING
+    ? await archiveFromSources(ctx.host, disc)
+    : await blobs.archiveForChecking(candidate.url, candidate.name.slice(candidate.name.lastIndexOf("/") + 1));
+  if (typeof archive === "string") return `${origin}: ${archive}`;
   const byName = new Map(archive.members.map((member) => [member.name.slice(member.name.lastIndexOf("/") + 1).toLowerCase(), member]));
   const lacking = disc.absent.filter((name) => !byName.has(name.toLowerCase()));
   if (lacking.length > 0) return `${origin} lacks ${lacking.length} of them too (${lacking[0]})`;
@@ -96,6 +102,17 @@ export async function completeDisc(
       "trusted by set and name; the game's files now include them",
   };
 }
+
+/** The disc's own archive, put in this plugin's cache by a source plugin, with its members; or why not. */
+async function archiveFromSources(host: Host, disc: { platformSlug: string; title: string; sheet: string; files: readonly Part[] }): Promise<Pick<CachedArchive, "blob" | "members"> | string> {
+  const part = disc.files.find((file) => file.rom === disc.sheet);
+  if (part === undefined) return "the disc has no such sheet";
+  const got = await fetchFromSources(host, { platformSlug: disc.platformSlug, title: disc.title, part, what: "whole" }, Date.now() + SOURCE_ARCHIVE_MS);
+  return "reason" in got ? got.reason : { blob: got.ref, members: await host.archive.list(got.ref) };
+}
+
+/** How long a job waits for a source plugin to have a disc's archive. */
+const SOURCE_ARCHIVE_MS = 4 * 60_000;
 
 /**
  * A set's whole archive from a trusted set, by a source-scoped ticket (ADR-0059): the remembered copy
@@ -152,6 +169,17 @@ async function wholeAnswer(
   // sets as torrents, and one the debrid holds streams at once, where archive.org's copy is fetched
   // first at its rate (1.4 MB/s, measured 2026-11-29).
   if (state.kind === "refused") return { sources: [], reasons: [`${setName}: its own archive was refused (${state.why})`] };
+  if (LISTING) {
+    const sheet = wholeSheet(hints.platformSlug, hints.files.map((file) => file.rom));
+    const part = hints.files.find((file) => file.rom === sheet);
+    if (state.kind !== "candidate" || part === undefined) return { sources: [], reasons: [`${setName}: no archive of this disc is listed now`] };
+    const size = setTitle === undefined ? {} : { size: state.candidate.size };
+    return await listedFromSources(host, { platformSlug: hints.platformSlug, title, part, what: "whole", ...size }, WHOLE_SOURCE, state.candidate.name.replace(/^.*\//, ""), deadlineAt, async (why) => {
+      await rememberRefused(host, hints.platformSlug, setName, why, true);
+      const gameId = setTitle === undefined ? null : gameIdOf(body);
+      if (gameId !== null) await host.kv.delete(discPlanKeyOf(hints.platformSlug, gameId));
+    });
+  }
   // Not for one disc of a game (`setTitle`): its entry declares archive.org's size, Argosy refuses a
   // ZIP smaller than declared, and nothing says Minerva's copy is the same size.
   const fromDebrid = setTitle !== undefined ? null : await debridWhole(host, hints, title, setName, deadlineAt).catch(() => null);

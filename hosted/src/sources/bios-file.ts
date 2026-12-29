@@ -15,6 +15,8 @@
 // redirect on Ether's own origin (`frontendadapter/headers.go`, `copyRedirect`), so the bytes pass
 // through the cache on the way.
 
+import { LISTING } from "../edition.ts";
+import { fetchFromSources, heldBySources } from "./source-plugins.ts";
 import type { Host } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { guardedCacheWrite } from "./blob.ts";
@@ -29,7 +31,10 @@ export const BIOS_FILE_KEY = "bios:v2:file:";
 const FETCH_TIMEOUT_MS = 25_000;
 
 /** Whether the repository holds this manifest entry, so the listing can offer it. */
+let held: Map<string, number> = new Map();
+export async function loadHeldBios(host: Host): Promise<void> { if (LISTING) held = await heldBySources(host, "bios"); }
 export function biosAvailable(entry: BiosEntry): boolean {
+  if (LISTING) return held.has(entry.sha1.toLowerCase());
   return BIOS_PATHS[entry.sha1.toLowerCase()] !== undefined;
 }
 
@@ -48,7 +53,7 @@ export function biosUrl(entry: BiosEntry): string | null {
 export async function biosBlob(host: Host, fileName: string, entry: BiosEntry): Promise<{ ref: string } | { reason: string }> {
   const sha1 = entry.sha1.toLowerCase();
   const url = biosUrl(entry);
-  if (sha1 === "" || url === null) return { reason: "The BIOS repository holds no file with the manifest's SHA-1." };
+  if (sha1 === "" || (url === null && !LISTING)) return { reason: "The BIOS repository holds no file with the manifest's SHA-1." };
   const key = `${BIOS_FILE_KEY}${sha1}`;
   const held = await host.kv.get(key);
   if (held !== null) {
@@ -58,6 +63,13 @@ export async function biosBlob(host: Host, fileName: string, entry: BiosEntry): 
       // Evicted: fetched again below.
     }
   }
+  if (LISTING) {
+    const got = await fetchFromSources(host, { platformSlug: "bios", title: fileName, what: "bios", part: { rom: fileName, sha1, crc32: "", size: Number(entry.size) > 0 ? Number(entry.size) : null } }, Date.now() + FETCH_TIMEOUT_MS).catch((caught: unknown) => ({ reason: String((caught as { message?: unknown })?.message ?? caught) }));
+    if ("reason" in got) return got;
+    await host.kv.put(key, got.ref);
+    return { ref: got.ref };
+  }
+  if (url === null) return { reason: "The BIOS repository holds no file with the manifest's SHA-1." };
   let result;
   try {
     result = await guardedCacheWrite(host, async () =>

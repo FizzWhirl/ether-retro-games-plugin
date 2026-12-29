@@ -22,7 +22,6 @@
 
 import type { Host } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
-import { jobFetches } from "../limits.ts";
 import { CollectionIndexer, itemFileUrl, wantedKeys } from "../providers/collections.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { toBytes, utf8Decode } from "../sources/bytes.ts";
@@ -33,7 +32,7 @@ import { beyondAccount, noteRefusal } from "../sources/restricted.ts";
 import { CHD_SOURCE } from "../sources/ticket-scope.ts";
 import { trustedKey, trustedSets, type TrustedCopy } from "../sources/trusted.ts";
 import { wholeSheet } from "../sources/whole-archive.ts";
-import { providerOptions } from "./provider-options.ts";
+import { decidingFetches, decidingSources } from "./provider-options.ts";
 import { jobLabel } from "./request.ts";
 import { baseOf } from "../sources/names.ts";
 
@@ -97,7 +96,7 @@ async function chooseChd(host: Host, game: DiscGame): Promise<DiscChd | { why: s
   // Without the sheet's checksum a CHD found wrong could not be noted absent, and would be chosen again.
   if (sheet === null || !/^[0-9a-f]{40}$/.test(sheetSha1)) return null;
   // The set index is archive.org's: with that source off it is not consulted.
-  const { enabled } = await providerOptions(host);
+  const enabled = await decidingSources(host);
   if (enabled !== undefined && !enabled.includes("archive_org")) return null;
   // The sheet's name, or the ISO's, without its extension.
   const stem = (IMAGE_CHD_PLATFORMS.has(game.platformSlug) ? sheet.replace(/\.iso$/i, "") : sheetStem(sheet)).toLowerCase();
@@ -125,7 +124,7 @@ async function chooseChd(host: Host, game: DiscGame): Promise<DiscChd | { why: s
   const passed = await passedBy(host.kv, sheetSha1, url);
   if (passed !== null) return { why: `${originOf(chosen)}: ${passed}` };
   // Over the owner's download limit no job fetches it, so it is not listed.
-  if (!(await jobFetches(host, chosen.size))) return null;
+  if (!(await decidingFetches(host, game.platformSlug, chosen.size))) return null;
   return { identifier: chosen.identifier, name: chosen.name, url, size: chosen.size };
 }
 
