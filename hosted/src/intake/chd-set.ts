@@ -25,6 +25,9 @@
 
 import { listedFromSources } from "./source-copies.ts";
 import { LISTING } from "../edition.ts";
+import { readShelf } from "../sources/source-plugins.ts";
+import { sha1Hex } from "../sources/sha1.ts";
+import { utf8Encode } from "../sources/bytes.ts";
 import { jobLine } from "./job-line.ts";
 import type { Host } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
@@ -207,7 +210,9 @@ export async function chdSetsToken(host: Host, platformSlug: string): Promise<st
   if (enabled !== undefined && !enabled.includes("archive_org")) return "off";
   const builtAt = await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(platformSlug).catch(() => null);
   const absent = (await host.kv.get(chdSetAbsentKey(platformSlug))) ?? "0";
-  return `${builtAt ?? "none"}/${absent}/${(await ownerLimits(host)).download}`;
+  // The sets a source plugin can fetch from now: a sign-in added there, or missing, changes which CHDs are listed.
+  const reachable = LISTING ? `/${sha1Hex(utf8Encode(((await readShelf(host, platformSlug))?.trusted ?? []).join("|"))).slice(0, 8)}` : "";
+  return `${builtAt ?? "none"}/${absent}/${(await ownerLimits(host)).download}${reachable}`;
 }
 
 // ---------------------------------------------------------------------------------------------------

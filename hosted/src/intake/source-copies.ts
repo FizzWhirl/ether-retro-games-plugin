@@ -1,13 +1,14 @@
 // PROTOTYPE. The copies the source plugins offer of one file (`sources/source-plugins.ts`), as a play's sources.
 
 import type { Host } from "../host.ts";
+import { noteWanted } from "./wanted.ts";
 import type { PlayableSource } from "../sources/verify.ts";
 import { rememberVerified, romMime, proofKey, type Part } from "./resolve.ts";
 import { archiveMime } from "./listed-copy.ts";
 import { declaredDigests } from "../sources/declared.ts";
 import { containerFormat } from "../sources/containers.ts";
 import { releaseHolds } from "../sources/release-files.ts";
-import { NO_SOURCE_PLUGIN, anySourcePlugin, candidatesOf, fetchFromSources, listed, resolver, splitMember, type Asked, type Candidate } from "../sources/source-plugins.ts";
+import { NO_SOURCE_PLUGIN, anySourcePlugin, candidatesOf, fetchFromSources, listed, readShelf, resolver, splitMember, writeShelf, type Asked, type Candidate } from "../sources/source-plugins.ts";
 
 /** Digests are checked before a byte is served up to this size, and as the stream passes above it. */
 const CHECK_FIRST_BYTES = 64 * 1024 * 1024;
@@ -62,7 +63,13 @@ export async function listedFromSources(host: Host, asked: Asked & { what: "chd"
   if (!(await anySourcePlugin(host))) return { sources: [], reasons: [NO_SOURCE_PLUGIN] };
   const got = await sourcePluginSources(host, asked, deadlineAt - 1_000, id, name);
   if (got.started) return { sources: got.sources.filter((source) => source.release?.infoHash !== undefined), pending: true, retryInMs: 3_000, label: `Downloading ${name}`.slice(0, 200), platformSlug: asked.platformSlug, item: name, reasons: got.reasons };
-  if (got.sources.length === 0) await gone(got.reasons.join("; "));
+  if (got.sources.length === 0) {
+    await gone(got.reasons.join("; "));
+    // What was listed is not to be had: the platform's index is copied again and the platform listed anew, first.
+    const shelf = await readShelf(host, asked.platformSlug);
+    if (shelf !== null) await writeShelf(host, asked.platformSlug, { ...shelf, at: 0 });
+    await noteWanted(host.kv, [asked.platformSlug]);
+  }
   return { sources: got.sources, reasons: got.reasons };
 }
 

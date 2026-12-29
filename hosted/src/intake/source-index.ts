@@ -16,6 +16,7 @@ import { RRomsIndexer } from "../sources/rroms.ts";
 import { trustedSets } from "../sources/trusted.ts";
 import { utf8Decode } from "../sources/bytes.ts";
 import { noteKept } from "../sources/discard.ts";
+import { wantedSlugs } from "./wanted.ts";
 import { heldRelease, readShelf, writeShelf } from "../sources/source-plugins.ts";
 
 /** How long a copied index stands before the source plugin is asked for a newer one; and one still being read. */
@@ -50,6 +51,12 @@ export async function mirrorDue(host: Host, slug: string, now: number = Date.now
   const shelf = await readShelf(host, slug);
   const held = shelf !== null && Object.keys(shelf.files).length > 0;
   return shelf === null || now - shelf.at > (held && shelf.reading !== true ? COPIED_FOR_MS : READING_FOR_MS);
+}
+
+/** These platforms, those a client asked for first. */
+export async function askedFirst(host: Host, slugs: readonly string[]): Promise<string[]> {
+  const asked = await wantedSlugs(host.kv);
+  return [...asked.filter((slug) => slugs.includes(slug)), ...slugs.filter((slug) => !asked.includes(slug))];
 }
 
 /** Copy the index of each of these platforms, in order, while there is time: how many were copied, are still being read, and were not reached. */

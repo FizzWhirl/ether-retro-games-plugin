@@ -204,7 +204,8 @@ async function route(request: { method?: string; path?: string; headers?: never;
     const id = sha1Hex(utf8Encode(text)).slice(0, 24);
     await host.kv.put(`${ASK}${id}`, text);
     if (set) await host.kv.put(setKey(ask), JSON.stringify({ ...((await stored<Record<string, Part>>(host, setKey(ask))) ?? {}), [part.rom]: part }));
-    if (what !== "bios") await want(host, platform);
+    // A game someone asks for: its platform's sets are read before the rest.
+    if (what !== "bios") await want(host, platform, true);
     const lazy = { name: "Retro Games Sources", ether: { lazy: true, id, releaseName: part.rom.replace(/\//g, "›"), ...(part.size === null ? {} : { size: part.size }) } };
     if (what === "chd" || what === "bios" || set) return answer(200, { streams: [lazy] });
     const got = await settle(host, id, ask, Math.min(deadlineAt - 1_000, started + 6_000)).catch((caught: unknown): Settled => ({ state: "pending", torrents: [], reasons: [String(caught)] }));
@@ -248,14 +249,16 @@ async function route(request: { method?: string; path?: string; headers?: never;
       if ("reason" in got) return answer(200, { files: [], reason: got.reason });
       offer = { path: ask.part.rom, blob: got.ref, ...(ask.part.size === null ? {} : { size: ask.part.size }) };
     } else {
+      // Before the platform's sets are read, another copy than the listed one could be chosen, or none.
+      if (await awaitsIndex(host, ask)) {
+        await want(host, ask.platform, true);
+        return answer(200, await readingReply(host, ask.platform));
+      }
       const got = await settle(host, id, ask, deadlineAt - 1_000);
       console.log(`[files] ${ask.part.rom}: ${got.state} in ${Date.now() - started} ms ${"reasons" in got ? got.reasons.join("; ").slice(0, 400) : JSON.stringify(got.offer).slice(0, 200)}`);
       if (got.state === "ready") offer = got.offer;
       else if (got.state === "pending") return answer(200, pendingReply(`Getting ${ask.set ?? ask.part.rom}`));
-      else if (await awaitsIndex(host, ask)) {
-        await want(host, ask.platform, true);
-        return answer(200, await readingReply(host, ask.platform));
-      } else if (got.torrents.length > 0) return answer(200, pendingReply(`Getting ${ask.part.rom}`));
+      else if (got.torrents.length > 0) return answer(200, pendingReply(`Getting ${ask.part.rom}`));
       else return answer(200, { files: [], reason: got.reasons.join("; ").slice(0, 300) });
     }
     await host.kv.put(`${OFFER}${id}`, JSON.stringify(offer));

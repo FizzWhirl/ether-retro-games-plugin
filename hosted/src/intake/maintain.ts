@@ -27,8 +27,9 @@
 // There is deliberately no new storage layer. The 24 h window is one timestamp per
 // platform, and the other two keys already existed for the same reasons.
 
-import { mirrorDue, mirrorEach } from "./source-index.ts";
+import { askedFirst, mirrorDue, mirrorEach } from "./source-index.ts";
 import { LISTING } from "../edition.ts";
+import { readShelf } from "../sources/source-plugins.ts";
 import { refreshCloneList } from "./clone-list.ts";
 import { keptBytes } from "./keepsakes.ts";
 import { aiBudget, aiCallsToday, countedHost } from "./ai.ts";
@@ -753,7 +754,7 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
       const imported = (await ingest.status()).platforms;
       const due: string[] = [];
       for (const { slug } of sources) if (imported[slug]?.state === "ingested" && (await mirrorDue(host, slug, now()))) due.push(slug);
-      const { copied, left } = await mirrorEach(host, due, () => budget.canStart(MIRROR_ESTIMATE_MS), recordFailure);
+      const { copied, left } = await mirrorEach(host, await askedFirst(host, due), () => budget.canStart(MIRROR_ESTIMATE_MS), recordFailure);
       reindexed += copied.length;
       deferred += left;
       return reindexed + indexAdvanced > advancedBefore;
@@ -1002,7 +1003,16 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         // ---------------------------------------------------------------------------
         // A platform listed for the first time goes before one only written again.
         const unlisted = (source: MaintainSource): number => (stateFor(source.slug).publish === null ? 0 : 1);
-        for (const source of [...sources].sort((left, right) => unlisted(left) - unlisted(right))) {
+        const asked = LISTING ? await wantedSlugs(host.kv) : [];
+        if (LISTING) {
+          // A platform a client was refused a listed copy on: its index first, so that it is listed right.
+          const stale: string[] = [];
+          for (const slug of asked) if (sources.some((source) => source.slug === slug) && (await readShelf(host, slug))?.at === 0) stale.push(slug);
+          const { copied } = await mirrorEach(host, stale, () => budget.canStart(MIRROR_ESTIMATE_MS), recordFailure);
+          reindexed += copied.length;
+        }
+        const waited = (source: MaintainSource): number => (asked.includes(source.slug) ? 0 : 1);
+        for (const source of [...sources].sort((left, right) => waited(left) - waited(right) || unlisted(left) - unlisted(right))) {
           if (publishTried.has(source.slug)) continue;
           // A lost platform has no index to publish from; phase 0 restores it, or a later tick does.
           if (stateFor(source.slug).meta?.lost === true) continue;

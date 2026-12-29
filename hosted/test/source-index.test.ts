@@ -16,10 +16,10 @@ import type { Part } from "../src/intake/resolve.ts";
 (globalThis as { __LISTING__?: boolean }).__LISTING__ = true;
 const { MemoryHost } = await import("../src/testing/memory-host.ts");
 const { indexSets, trustSets } = await import("../src/testing/platform-state.ts");
-const { indexFiles, mirrorDue, mirrorEach, mirrorIndex } = await import("../src/intake/source-index.ts");
+const { askedFirst, indexFiles, mirrorDue, mirrorEach, mirrorIndex } = await import("../src/intake/source-index.ts");
 const { readShelf } = await import("../src/sources/source-plugins.ts");
 const { trustedSets } = await import("../src/sources/trusted.ts");
-const { chdSetAnswer } = await import("../src/intake/chd-set.ts");
+const { chdSetAnswer, chdSetsToken } = await import("../src/intake/chd-set.ts");
 const { discChd } = await import("../src/intake/disc-chd.ts");
 const { configure, dispatch } = await import("../src/plugin.ts");
 const { gameHints } = await import("../src/intake/items.ts");
@@ -142,6 +142,24 @@ describe("a listed file whole, from a source plugin", () => {
       assert.equal(none.answer.sources.length, 0);
       assert.equal(none.gone.length, 1, "another size than the client was told is not served");
     }
+  });
+
+  it("lists the platform anew, before the others, when a listed copy is not to be had", async () => {
+    let source = await sourceWith([1]);
+    const { host } = listing(async () => await indexFiles(source as unknown as Host, "psx"), () => source, () => []);
+    await mirrorIndex(host, "psx");
+    const before = await chdSetsToken(host, "psx");
+    assert.deepEqual(await askedFirst(host, ["gba", "psx"]), ["gba", "psx"]);
+    // The source plugin can no longer fetch from the set, as with one for signed-in accounts and no sign-in.
+    source = await sourceWith([1]);
+    await trustSets(source, [{ slug: "psx", id: "another_set" }]);
+    const refused = (await listedFromSources(host, ask, "chd", "a.zip", soon(), async () => undefined)) as { sources: object[]; pending?: true };
+    assert.deepEqual([refused.sources.length, refused.pending], [0, undefined]);
+    assert.equal(await mirrorDue(host, "psx"), true);
+    assert.deepEqual(await askedFirst(host, ["gba", "psx"]), ["psx", "gba"]);
+    assert.equal(await mirrorIndex(host, "psx"), "copied");
+    assert.deepEqual([...(await trustedSets(host, "psx"))], ["another_set"]);
+    assert.notEqual(await chdSetsToken(host, "psx"), before, "which publishes the platform again");
   });
 
   it("makes the ZIP of a game's CHDs once every disc is there", async () => {

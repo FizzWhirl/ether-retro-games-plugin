@@ -17757,7 +17757,12 @@ ${zip}`;
     if (!await anySourcePlugin(host)) return { sources: [], reasons: [NO_SOURCE_PLUGIN] };
     const got = await sourcePluginSources(host, asked, deadlineAt - 1e3, id, name);
     if (got.started) return { sources: got.sources.filter((source) => source.release?.infoHash !== void 0), pending: true, retryInMs: 3e3, label: `Downloading ${name}`.slice(0, 200), platformSlug: asked.platformSlug, item: name, reasons: got.reasons };
-    if (got.sources.length === 0) await gone(got.reasons.join("; "));
+    if (got.sources.length === 0) {
+      await gone(got.reasons.join("; "));
+      const shelf = await readShelf(host, asked.platformSlug);
+      if (shelf !== null) await writeShelf(host, asked.platformSlug, { ...shelf, at: 0 });
+      await noteWanted(host.kv, [asked.platformSlug]);
+    }
     return { sources: got.sources, reasons: got.reasons };
   }
   async function prepareFromSources(host, platformSlug, title, part, until) {
@@ -17872,7 +17877,8 @@ ${zip}`;
     if (enabled !== void 0 && !enabled.includes("archive_org")) return "off";
     const builtAt = await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(platformSlug).catch(() => null);
     const absent = await host.kv.get(chdSetAbsentKey(platformSlug)) ?? "0";
-    return `${builtAt ?? "none"}/${absent}/${(await ownerLimits(host)).download}`;
+    const reachable = LISTING ? `/${sha1Hex(utf8Encode(((await readShelf(host, platformSlug))?.trusted ?? []).join("|"))).slice(0, 8)}` : "";
+    return `${builtAt ?? "none"}/${absent}/${(await ownerLimits(host)).download}${reachable}`;
   }
   function chosenOf(request, at) {
     const disc2 = request.discs[at];
@@ -22226,6 +22232,10 @@ ${zip}`;
     const shelf = await readShelf(host, slug);
     const held3 = shelf !== null && Object.keys(shelf.files).length > 0;
     return shelf === null || now - shelf.at > (held3 && shelf.reading !== true ? COPIED_FOR_MS : READING_FOR_MS);
+  }
+  async function askedFirst(host, slugs) {
+    const asked = await wantedSlugs(host.kv);
+    return [...asked.filter((slug) => slugs.includes(slug)), ...slugs.filter((slug) => !asked.includes(slug))];
   }
   async function mirrorEach(host, slugs, mayStart, failed) {
     const copied = [];
@@ -27568,7 +27578,7 @@ ${zip}`;
         const imported = (await ingest.status()).platforms;
         const due2 = [];
         for (const { slug } of sources) if (imported[slug]?.state === "ingested" && await mirrorDue(host, slug, now())) due2.push(slug);
-        const { copied, left } = await mirrorEach(host, due2, () => budget.canStart(MIRROR_ESTIMATE_MS), recordFailure);
+        const { copied, left } = await mirrorEach(host, await askedFirst(host, due2), () => budget.canStart(MIRROR_ESTIMATE_MS), recordFailure);
         reindexed += copied.length;
         deferred += left;
         return reindexed + indexAdvanced > advancedBefore;
@@ -27745,7 +27755,15 @@ ${zip}`;
         run: async (budget) => {
           const before2 = published;
           const unlisted = (source) => stateFor(source.slug).publish === null ? 0 : 1;
-          for (const source of [...sources].sort((left, right) => unlisted(left) - unlisted(right))) {
+          const asked = LISTING ? await wantedSlugs(host.kv) : [];
+          if (LISTING) {
+            const stale = [];
+            for (const slug of asked) if (sources.some((source) => source.slug === slug) && (await readShelf(host, slug))?.at === 0) stale.push(slug);
+            const { copied } = await mirrorEach(host, stale, () => budget.canStart(MIRROR_ESTIMATE_MS), recordFailure);
+            reindexed += copied.length;
+          }
+          const waited = (source) => asked.includes(source.slug) ? 0 : 1;
+          for (const source of [...sources].sort((left, right) => waited(left) - waited(right) || unlisted(left) - unlisted(right))) {
             if (publishTried.has(source.slug)) continue;
             if (stateFor(source.slug).meta?.lost === true) continue;
             const work = publishWork(stateFor(source.slug), at());
@@ -28530,7 +28548,7 @@ ${zip}`;
     if (LISTING && "finished" in pick2 && await anySourcePlugin(ctx.host)) {
       const imported = (await tools.ingest.status()).platforms;
       const listed2 = sources.map((source) => source.slug).filter((slug2) => imported[slug2]?.state === "ingested");
-      const wanting = listed2.filter((slug2) => !indexed.has(slug2));
+      const wanting = await askedFirst(ctx.host, listed2.filter((slug2) => !indexed.has(slug2)));
       if (wanting.length > 0) {
         const until = Date.now() + 25e3;
         const { reading, left } = await mirrorEach(ctx.host, wanting, () => Date.now() < until, (note2) => console.log(`[build] ${note2}`));

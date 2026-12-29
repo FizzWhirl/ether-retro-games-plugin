@@ -2,7 +2,7 @@
 // descriptions. Split out of `plugin.ts` (architecture review, step 4).
 
 import { anySourcePlugin, readShelf } from "../sources/source-plugins.ts";
-import { mirrorEach, mirrorIndex } from "../intake/source-index.ts";
+import { askedFirst, mirrorEach, mirrorIndex } from "../intake/source-index.ts";
 import { LISTING } from "../edition.ts";
 import type { Host } from "../host.ts";
 import { json, type Response } from "../http.ts";
@@ -631,7 +631,7 @@ export async function buildStep(ctx: Context): Promise<Response> {
   if (LISTING && "finished" in pick && (await anySourcePlugin(ctx.host))) {
     const imported = (await tools.ingest.status()).platforms;
     const listed = sources.map((source) => source.slug).filter((slug) => imported[slug]?.state === "ingested");
-    const wanting = listed.filter((slug) => !indexed.has(slug));
+    const wanting = await askedFirst(ctx.host, listed.filter((slug) => !indexed.has(slug)));
     if (wanting.length > 0) {
       const until = Date.now() + 25_000;
       const { reading, left } = await mirrorEach(ctx.host, wanting, () => Date.now() < until, (note) => console.log(`[build] ${note}`));
