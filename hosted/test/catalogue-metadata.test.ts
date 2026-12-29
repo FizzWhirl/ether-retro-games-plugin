@@ -34,6 +34,7 @@ import { franchiseUrl } from "../scripts/catalogue-franchises.ts";
 import { igdbKeys } from "../scripts/catalogue-igdb.ts";
 import { bodyOf } from "./body.ts";
 import { dispatch as signedIn } from "./signed-in.ts";
+import { quickClock } from "./clock.ts";
 
 const target = PINNED_PLATFORMS.find((platform) => platform.slug === "arduboy")!;
 const BASE = prebuiltBase(INGEST_FORMAT);
@@ -532,6 +533,8 @@ describe("RetroAchievements' counts in the built catalogue", () => {
 });
 
 describe("IGDB's game fields in the built catalogue", () => {
+  quickClock();
+
   beforeEach(() => {
     clearPrebuiltIndex();
     clearOpenedMetadata();

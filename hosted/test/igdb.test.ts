@@ -24,6 +24,9 @@ import { configure, dispatch } from "../src/plugin.ts";
 import { platformId } from "../src/romm/payload.ts";
 import { CatalogueBuild } from "../scripts/catalogue-build.ts";
 import { bodyOf } from "./body.ts";
+import { quickClock } from "./clock.ts";
+
+quickClock();
 
 const target = PINNED_PLATFORMS.find((platform) => platform.slug === "arduboy")!;
 const BASE = prebuiltBase(INGEST_FORMAT);

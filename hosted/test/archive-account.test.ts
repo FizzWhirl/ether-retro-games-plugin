@@ -37,6 +37,7 @@ import { LIBRARY_KEY } from "../src/library.ts";
 import { noteRefusal, restrictedItems } from "../src/sources/restricted.ts";
 import { configure, dispatch } from "../src/plugin.ts";
 import { bodyOf } from "./body.ts";
+import { quickClock } from "./clock.ts";
 
 const EMAIL = "collector@example.test";
 const PASSWORD = "correct horse";
@@ -481,6 +482,8 @@ describe("a sign-in that is slow or fails", () => {
 });
 
 describe("the account setup step", () => {
+  quickClock();
+
   async function setupDetail(host: MemoryHost): Promise<{ ok: boolean; detail: string }> {
     configure({ host });
     const response = await dispatch({ method: "POST", path: "/ether/v1/setup/account/test", body: {} });

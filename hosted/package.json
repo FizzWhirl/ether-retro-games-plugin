@@ -9,8 +9,9 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "bundle:check": "node scripts/build.mjs --check",
-    "test": "node --test 'test/**/*.test.ts'",
-    "check": "npm run typecheck && npm run layers:check && npm run docs:check && npm run bundle:check && npm test",
+    "test": "node scripts/run-tests.ts",
+    "static": "npm run typecheck && npm run layers:check && npm run docs:check && npm run bundle:check",
+    "check": "npm run static && npm test",
     "typecheck": "tsc --noEmit",
     "dev": "node src/dev-server.ts",
     "layers:check": "node scripts/check-layers.mjs",

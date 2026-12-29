@@ -16,6 +16,9 @@ import type { StoredGame } from "../src/sources/store.ts";
 import { indexSets } from "../src/testing/platform-state.ts";
 import { scanSet, type PageScan } from "../scripts/minerva-page-scan.ts";
 import { createHash } from "node:crypto";
+import { quickClock } from "./clock.ts";
+
+quickClock();
 
 // Measured 2026-12-18: Ghostware's European GameCube ISOs are Redump's dumps, often named without a region.
 const GC_SET = "Internet Archive/kodi_amp_spmc_canada/EuropeanGamecubeCollectionByGhostware/";

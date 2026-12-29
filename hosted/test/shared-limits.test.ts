@@ -37,9 +37,11 @@ function saysOnlyTheSharedLimit(message: string): void {
   assert.doesNotMatch(message, /\d/, `"${message}" names a figure`);
 }
 
+const states: Share = { bytes: STATE_BUDGET_BYTES, count: MAX_STATES, ofFiles: 0.3, most: 2000 };
+const screenshots: Share = { bytes: SCREENSHOT_BUDGET_BYTES, count: MAX_SCREENSHOTS, ofFiles: 0.15, most: 1000 };
+
 describe("the state and screenshot limits (ADR-0114)", () => {
   const GiB = 1024 ** 3;
-  const states: Share = { bytes: STATE_BUDGET_BYTES, count: MAX_STATES, ofFiles: 0.3, most: 2000 };
 
   it("are the defaults at Ether's default quota, or when Ether cannot say", async () => {
     const host = new MemoryHost();
@@ -80,8 +82,11 @@ describe("the state and screenshot limits (ADR-0114)", () => {
 describe("a state refused for the shared limit", () => {
   it("does not say how many states the others keep", async () => {
     const host = new MemoryHost();
+    host.durableQuotaFiles = 100;
     const alice = stateStore(host, ALICE);
-    for (let i = 0; i < MAX_STATES; i += 1) {
+    const { count } = await shareNow(host, states);
+    assert.ok(count < MAX_STATES, "a small quota, so that few states fill it");
+    for (let i = 0; i < count; i += 1) {
       await alice.add({ romId: 1, platformSlug: "gb", fileName: `s${i}.state`, staged: host.stage(bytes(8, i), { size: 8 }) });
     }
     saysOnlyTheSharedLimit(
@@ -104,8 +109,11 @@ describe("a state refused for the shared limit", () => {
 describe("a screenshot refused for the shared limit", () => {
   it("does not say how many screenshots the others keep", async () => {
     const host = new MemoryHost();
+    host.durableQuotaFiles = 100;
     const alice = screenshotStore(host, ALICE);
-    for (let i = 0; i < MAX_SCREENSHOTS; i += 1) {
+    const { count } = await shareNow(host, screenshots);
+    assert.ok(count < MAX_SCREENSHOTS, "a small quota, so that few screenshots fill it");
+    for (let i = 0; i < count; i += 1) {
       await alice.put({ romId: 1, platformSlug: "gb", fileName: `s${i}.png`, bytes: bytes(8, i) });
     }
     saysOnlyTheSharedLimit(await refusal(() => screenshotStore(host, BOB).put({ romId: 1, platformSlug: "gb", fileName: "b.png", bytes: bytes(8, 1) })));

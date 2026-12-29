@@ -75,7 +75,9 @@ weekly. In a private copy it skips itself, since code scanning there needs GitHu
 ## Checks on a pull request
 
 GitHub runs ci.yml on every pull request, and compat.yml when it touches what the clients read. main's branch
-protection requires ci.yml's `gate`.
+protection requires ci.yml's `gate`. ci.yml runs the tests in three shares of about the same
+length, by the times in `hosted/test/times.json`: `node scripts/run-tests.ts --times` takes them again. A test
+of code that waits uses `hosted/test/clock.ts`, so that nothing really waits.
 
 **Automatic pull requests merge themselves** while the repository variable `AUTO_MERGE` is `on`
 ([ADR-0127](docs/adr/0127-automatic-pull-requests-merge-themselves.md)). Every hour `auto-merge.yml` has a second Claude Code read one, and
