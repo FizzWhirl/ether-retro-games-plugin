@@ -24,8 +24,8 @@ add both.
    package that names a refused source, host, setting or BIOS file.
 3. **The library asks by checksum.** One search of category 1000 with a `rom` lookup carries the platform, title, file name,
    size, CRC-32 and SHA-1s. Any source plugin may answer it. The library declares the catalogue's checksums on every copy,
-   so Ether refuses a wrong file whoever offered it. The owner's own indexers are left out of that search:
-   they match a name, and their answers would crowd out a source plugin's.
+   so Ether refuses a wrong file whoever offered it. Only the source plugins are asked, by
+   their ids: the owner's other indexers match a name, and their answers would crowd out a source plugin's.
 4. **The source plugin only points at copies that open where they are:** a torrent the owner's debrid service holds, a plain
    file, or a ZIP or 7z holding one of up to 128 MiB. Ether unpacks and checks an archived file before a play starts, within
    30 s, so a larger one is not offered.

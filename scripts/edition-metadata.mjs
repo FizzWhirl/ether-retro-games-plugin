@@ -72,7 +72,7 @@ const editions = {
           {
             key: "index",
             title: "Read where games are kept",
-            body: "This reads lists, not games, and takes a few minutes in the background. Each platform works as soon as its list is read.",
+            body: "This reads lists, not games. It runs in the background: the main cartridge consoles take about half an hour, and the rest a few hours. Each platform works as soon as its list is read.",
             fields: [],
             action: "/ether/action/index",
             actionLabel: "Start",

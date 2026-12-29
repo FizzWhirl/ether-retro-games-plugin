@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { beforeEach, describe, it } from "node:test";
 
 import { askOf, handle } from "../src/editions/sources.ts";
-import { forgetSourcePlugins, fromSourcePlugins, lookupFields, memberOf, sourcePluginInstalled } from "../src/intake/source-plugins.ts";
+import { forgetSourcePlugins, fromSourcePlugins, lookupFields, memberOf } from "../src/intake/source-plugins.ts";
 import type { Part } from "../src/intake/resolve.ts";
 import { LIBRARY_KEY } from "../src/library.ts";
 import { CollectionIndexer } from "../src/providers/collections.ts";
@@ -22,10 +22,10 @@ const WANTED = { platformSlug: "snes", title: "Example Quest (USA)", part: PART 
 type Query = Record<string, unknown>;
 
 /** A host whose `sources.resolve` is `answer`, noting what it was asked. */
-function searching(answer: (query: Query) => unknown): { host: MemoryHost; asked: Query[] } {
+function searching(answer: (query: Query) => unknown, indexers = [{ indexerId: "torznab:1" }, { indexerId: "plugin:other.sources" }]): { host: MemoryHost; asked: Query[] } {
   const host = new MemoryHost();
   const asked: Query[] = [];
-  (host as unknown as { sources: unknown }).sources = { resolve: (query: Query) => (asked.push(query), answer(query)) };
+  (host as unknown as { sources: unknown }).sources = { resolve: (query: Query) => (asked.push(query), query.kind === "indexers" ? { indexers } : answer(query)) };
   return { host, asked };
 }
 
@@ -51,7 +51,6 @@ describe("the library's question to source plugins", () => {
 
   it("passes by a copy that cannot be listed and offers the next", async () => {
     const { host } = searching((query) => {
-      if (query.kind === "indexers") return {};
       if (query.kind === "indexer_search") return { candidates: [LAZY, { ...LAZY, pluginRelease: { plugin: "other.sources", id: "7.x.1" } }], indexers: [] };
       if ((query.candidate as typeof LAZY).pluginRelease.id === "7.x.0") throw new Error("the plugin did not answer");
       return { candidates: [{ files: [{ path: "Example Quest (USA).sfc" }] }] };
@@ -62,20 +61,27 @@ describe("the library's question to source plugins", () => {
 
   it("asks the source plugins alone: the owner's indexers match a name, and would crowd them out", async () => {
     const { host, asked } = searching(({ kind }) => {
-      if (kind === "indexers") return { indexers: [{ indexerId: "torznab:1" }] };
       if (kind !== "indexer_search") return { candidates: [{ files: [{ path: PART.rom }] }] };
       return { candidates: [...Array.from({ length: 9 }, (_, at) => ({ title: `Example Quest ${at}`, infoHash: String(at).repeat(40) })), LAZY] };
     });
-    const answer = await fromSourcePlugins(host, WANTED, ["torznab:2"], Date.now() + 10_000);
+    const answer = await fromSourcePlugins(host, WANTED, [], Date.now() + 10_000);
     assert.equal(answer!.sources.length, 1);
-    assert.deepEqual(asked.find(({ kind }) => kind === "indexer_search")!.skipIndexers, ["torznab:1", "torznab:2"]);
+    assert.deepEqual(asked.find(({ kind }) => kind === "indexer_search")!.onlyIndexers, ["plugin:other.sources"]);
+  });
+
+  it("searches nothing with no source plugin, or with the only one left out in the settings", async () => {
+    const none = searching(() => ({}), [{ indexerId: "torznab:1" }]);
+    const leftOut = searching(() => ({}));
+    await fromSourcePlugins(none.host, WANTED, [], Date.now() + 10_000);
+    forgetSourcePlugins();
+    await fromSourcePlugins(leftOut.host, WANTED, ["plugin:other.sources"], Date.now() + 10_000);
+    assert.deepEqual([...none.asked, ...leftOut.asked].map(({ kind }) => kind), ["indexers", "indexers"]);
   });
 
   it("asks again at once when a source plugin had not answered yet", async () => {
     const { host, asked } = searching(({ kind }) => (kind === "indexer_search" ? { candidates: [], pending: [{ indexerId: "plugin:other.sources" }] } : {}));
     for (let at = 0; at < 2; at++) assert.equal(await fromSourcePlugins(host, WANTED, [], Date.now() + 10_000), null);
     assert.equal(asked.filter(({ kind }) => kind === "indexer_search").length, 2);
-    assert.equal(await sourcePluginInstalled(host), true);
   });
 
   it("streams a large plain file, and has an archive's member read whole", async () => {

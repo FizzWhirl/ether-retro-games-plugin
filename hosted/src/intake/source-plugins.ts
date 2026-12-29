@@ -22,7 +22,7 @@ export const ROM_LOOKUP = "rom";
 const MAX_COPIES = 6;
 /** Ether's own limit on a category search is ten seconds. */
 const SEARCH_MS = 9_000;
-/** The most indexers Ether takes in one search's `skipIndexers`. */
+/** The most indexers Ether takes in one search's `onlyIndexers`. */
 const MAX_FILTERS = 256;
 /** A resolve has to answer in time: with less than this left, the copies read so far are the answer. */
 const LAST_READ_MS = 1_500;
@@ -47,7 +47,7 @@ interface Found {
   candidates?: Candidate[];
   indexers?: Array<{ indexerId?: string }>;
   /** Those still searching when the first results came. */
-  pending?: Array<{ indexerId?: string }>;
+  pending?: unknown[];
 }
 
 interface Listed {
@@ -92,14 +92,14 @@ export function forgetSourcePlugins(): void {
 
 const ask = async <T>(host: Host, query: Record<string, unknown>): Promise<T> => (await (host.sources!.resolve as (query: Record<string, unknown>) => unknown)(query)) as T;
 
-/** Whether a candidate is a source plugin's answer: the owner's indexers match a name, and hold anything called like it. */
+/** Whether a candidate is one this plugin can open: a lazy release, or a torrent whose name is a path in it. */
 const answers = (each: Candidate): boolean => each.pluginRelease !== undefined || (each.infoHash !== undefined && each.title?.includes("›") === true);
 
-async function search(host: Host, wanted: WantedFile, skip: readonly string[], timeoutMs: number): Promise<{ candidates: Candidate[]; asked: boolean; waiting: boolean }> {
-  // Ether lists the owner's own indexers and not the source plugins: with those left out, the plugins alone are asked,
-  // and an install with none gets its answer at once.
-  const own = ((await ask<Found | null>(host, { kind: "indexers" }))?.indexers ?? []).map((each) => each.indexerId ?? "").filter(Boolean);
-  const skipIndexers = [...new Set([...own, ...skip])].slice(0, MAX_FILTERS);
+async function search(host: Host, wanted: WantedFile, skip: readonly string[], timeoutMs: number): Promise<{ candidates: Candidate[]; waiting: boolean }> {
+  // Ether lists a source plugin among the indexers, under its own id. An install with none has nobody to ask.
+  const { indexers = [] } = (await ask<Found | null>(host, { kind: "indexers" })) ?? {};
+  const onlyIndexers = indexers.map((each) => each.indexerId ?? "").filter((id) => id.startsWith("plugin:") && !skip.includes(id)).slice(0, MAX_FILTERS);
+  if (onlyIndexers.length === 0) return { candidates: [], waiting: false };
   const found = await ask<Found | null>(host, {
     kind: "indexer_search",
     query: `${wanted.title || wanted.part.rom} ${wanted.platformSlug}`,
@@ -107,17 +107,9 @@ async function search(host: Host, wanted: WantedFile, skip: readonly string[], t
     firstResults: true,
     timeoutMs,
     lookup: { type: ROM_LOOKUP, fields: lookupFields(wanted) },
-    ...(skipIndexers.length > 0 ? { skipIndexers } : {}),
+    onlyIndexers,
   });
-  const waiting = (found?.pending ?? []).length > 0;
-  const asked = [...(found?.indexers ?? []), ...(found?.pending ?? [])].some((each) => each.indexerId?.startsWith("plugin:") === true);
-  return { candidates: (found?.candidates ?? []).filter(answers).slice(0, MAX_COPIES), asked, waiting };
-}
-
-/** Whether the owner has a source plugin that answers, for the setup's step: Ether has no list of them. */
-export async function sourcePluginInstalled(host: Host): Promise<boolean> {
-  const nothing = { rom: "setup check", sha1: "0".repeat(40), crc32: "", size: null } as Part;
-  return await search(host, { platformSlug: "setup", title: "Setup check", part: nothing }, [], 3_000).then(({ asked }) => asked, () => false);
+  return { candidates: (found?.candidates ?? []).filter(answers).slice(0, MAX_COPIES), waiting: (found?.pending ?? []).length > 0 };
 }
 
 async function lazySource(host: Host, candidate: Candidate): Promise<Partial<PlayableSource> | null> {
