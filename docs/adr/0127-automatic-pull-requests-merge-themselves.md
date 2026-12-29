@@ -17,7 +17,7 @@ So passing checks are not enough to merge on.
 
 ## Decision
 
-1. **A second Claude Code reads each automatic pull request**, one an hour, when its checks and any work on its branch have
+1. **A second Claude Code reads each automatic pull request**, looking for one every 15 minutes (hourly until 2026-12-29: GitHub had skipped most of a night), when its checks and any work on its branch have
    finished. It did not write the change, is told to prove it wrong, and may mend it. A mended change is read again; after two
    fixes it is the owner's. So is one whose review failed twice, that conflicts with main, or that GitHub refuses to merge.
 2. **Fixed rules decide what a review may merge** (`ownersReasons`). They list the paths it may: the plugin's source and tests, the
@@ -45,7 +45,7 @@ So passing checks are not enough to merge on.
 - **GitHub's own auto-merge.** It merges when checks pass, which the first fix did.
 - **The author's Claude reviewing itself.** It had called that fix finished.
 - **Reading a change as soon as its checks finish.** A run started that way carries whoever caused it, anyone's comment or fork
-  included. An hourly one is nobody's but the repository's.
+  included. A scheduled one is nobody's but the repository's.
 - **Releasing by itself too.** An install takes a release without its owner reading it, and a bad one cannot be recalled.
 
 ## Consequences

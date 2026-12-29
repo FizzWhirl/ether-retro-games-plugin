@@ -80,7 +80,7 @@ length, by the times in `hosted/test/times.json`: `node scripts/run-tests.ts --t
 of code that waits uses `hosted/test/clock.ts`, so that nothing really waits.
 
 **Automatic pull requests merge themselves** while the repository variable `AUTO_MERGE` is `on`
-([ADR-0127](docs/adr/0127-automatic-pull-requests-merge-themselves.md)). Every hour `auto-merge.yml` has a second Claude Code read one, and
+([ADR-0127](docs/adr/0127-automatic-pull-requests-merge-themselves.md)). Every 15 minutes `auto-merge.yml` looks for one and has a second Claude Code read it, and
 mend it, then merges it, or assigns it to the owner with a question and the label `ready-for-human`. Take that label off to have it
 read again after a new commit. To stop it, or, once stopped, to see what it would do:
 

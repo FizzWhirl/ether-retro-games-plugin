@@ -10,11 +10,11 @@ name: auto-merge
 # Three jobs, because the change was made from other projects' text: the one that runs the branch's code
 # holds a token that can only read, and the ones that can write run main's code only.
 #
-# Hourly, not after other workflows: a run anyone's comment or fork caused would start it as that person.
+# Every 15 minutes, not after other workflows: a run anyone's comment or fork caused would start it as that person.
 
 on:
   schedule:
-    - cron: "23 * * * *" # hourly; one pull request a run, and most runs find none and end in seconds
+    - cron: "8,23,38,53 * * * *" # GitHub skips many; one pull request a run, and most runs find none and end in seconds
   workflow_dispatch:
 
 permissions:
