@@ -368,6 +368,9 @@ with none (`kindresolver_flight.go` `resolveEndError`).
   relied on by [ADR-0028](../adr/0028-temporaries-namespace.md), which did not ship it). At v0.3.18
   `cacheWriteCheck`, `setQuota` and the `HasLibrary` checks below are unchanged, and
   `namespacesForPlugin` matches the `pk-<slug>-` prefix only for a non-empty slug.
+  **No longer true at v0.4.2:** a cache read or write also needs `OwnsCacheLibrary` (`internal/app/plugins.go`), which knows
+  only kinds with a library, so a library-less kind's key is refused. That is why the source plugin declares an empty
+  library ([ADR-0128](../adr/0128-a-marketplace-version-and-a-source-plugin.md)).
   - **Writes.** `cacheWriteCheck` (`internal/plugins/host_kinds.go`) accepts a `libraryKey` equal to
     `core.PluginLibraryKey(plugin, k.Key)` for **any** declared `mediaKinds[]` entry, with or without
     a `library` block, given `catalog_provider` or `kind_resolver`. `CachePut`, `HTTPFetchToCache`

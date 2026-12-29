@@ -15,6 +15,9 @@ const { ether } = manifest;
 const { contributes, permissions } = ether;
 ether.icon = "icon-marketplace.svg";
 
+// Ether shows a library in every app it can, unless each is turned off here.
+const noApps = Object.fromEntries(["vela", "plex", "mediaBrowser", "stremio", "xtream", "silo"].map((app) => [app, { default: false }]));
+
 const editions = {
   marketplace() {
     // Ether offers a Marketplace version to anyone with this id and a lower one, so the full plugin's
@@ -64,8 +67,8 @@ const editions = {
     ether.contributes = {
       source: { class: "indexer", scope: "shared", abilities: ["search"], search: { categories: [1000], lookups: ["rom"], background: true } },
       // Ether v0.4.2 caches files only for a kind with a library: this one holds the lists of where games are, and no
-      // games. Drop `library` once the oldest Ether supported caches without one (ADR-0128).
-      mediaKinds: [{ key: kind.key, label: "Retro game sources", library: { name: "Retro game sources" }, levels: kind.levels, fields: [], match: kind.match }, ...temporary],
+      // games, so no app shows it. Drop `library` once the oldest Ether supported caches without one (ADR-0128).
+      mediaKinds: [{ key: kind.key, label: "Retro game sources", library: { name: "Retro game sources" }, present: noApps, levels: kind.levels, fields: [], match: kind.match }, ...temporary],
       setup: {
         intro: "Lets the Retro Games plugin from the Ether Marketplace download from more places. Install that plugin too, if you haven't.",
         closing: "You're set up. Download a game on your device as usual; the lists are read again every week.",

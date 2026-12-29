@@ -38,9 +38,10 @@ add both.
 7. **Disc games, patched games, PlayStation Store games and BIOS files come later**, once a finished Ether has the change above. Until then the
    Marketplace version says so before it is installed.
 8. **The source plugin's empty library goes with that same Ether change.** Ether v0.4.2 lets a plugin cache files only for a
-   kind that has a library, so the source plugin declares one, named *Retro game sources*, that holds nothing and that no app
-   shows. The change gives a kind without a library its cache. The next version then drops `library` from the kind,
-   and its lists stay (measured: 1 GB of lists for 82 platforms kept over that update).
+   kind that has a library, so the source plugin declares one, named *Retro game sources*, that holds nothing. Ether would
+   show it in Plex, Jellyfin and the rest as a film library, so each app is turned off and only the console lists it. The
+   change gives a kind without a library its cache. The next version then drops `library` from the kind, and its lists stay
+   (measured: 1 GB of lists for 82 platforms kept over that update).
 
 ## Consequences
 
