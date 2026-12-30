@@ -32,6 +32,8 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 - **Commodore 64 lists games only.** Some 3,200 disk magazines, demos, music disks and hobbyists' numbered disks were listed among its
   games, because the list they come from says nothing of what they are. The catalogue now works it out. To see them, list
   Demos or Pirate copies under What the catalogue lists.
+- **The plugin has an icon of its own** instead of RomM's logo: an adventurer holding a sword. The Marketplace version shows
+  the adventurer and Retro Games Sources the sword.
 
 ## [1.0.4] - 2026-12-28
 

@@ -1117,7 +1117,7 @@ and `label` (40 characters) and `hint` (120, one sentence) copy: sentence case, 
 `manifest.json` (0.60.5) validates against it (`scripts/check_manifest.py`, also run in CI). Ether's Go
 validator (`internal/plugins/manifest.go`) runs at install; installing on the test instance is its check.
 
-**The icon** (`ether.icon: "icon.svg"`, RomM's mark; checked at `cca6a01d0`, 2026-11-28):
+**The icon** (`ether.icon: "icon.svg"`; checked at `cca6a01d0`, 2026-11-28):
 
 - `ether.icon` is an SVG path inside the package or an `http(s)` URL (`manifest.go:218`). A path is
   fetched beside `manifest.json` on a URL install (`install.go` `fetchSiblings`) and served
@@ -1133,8 +1133,7 @@ validator (`internal/plugins/manifest.go`) runs at install; installing on the te
   - at most 512 KiB, 1,024 elements, depth 64 and 128 paths;
   - each path's `d` at most 8,192 bytes, and 32,768 in all.
 
-  RomM's upstream `isotipo.svg` colours two circles from a `<style>` block, so `icon.svg` has that
-  block replaced by `fill` attributes. The shapes and colours are unchanged.
+  The plugin's three icons are paths with `fill` attributes and no `<style>` block.
 
 ## Not used here
 
