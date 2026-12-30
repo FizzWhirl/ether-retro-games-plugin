@@ -54,6 +54,7 @@ const INDEX_JOB = "/ether/job/index";
 const PREPARED = "p";
 /** How long one call of the job works on a platform's stock. */
 const STOCK_SLICE_MS = 45_000;
+const SETTLED_FOR_MS = 15 * 60_000;
 /** Ether waits ten seconds for a search and as long for a listing. */
 const ANSWER_MS = 8_000;
 
@@ -225,18 +226,27 @@ async function prepare(ctx: Context, body: string): Promise<Response> {
   return answer(200, offer !== null && "ask" in offer ? await prepareStep(ctx, offer.ask, continuation) : { done: true, progress: "This file is no longer asked for." });
 }
 
+interface ReadContinuation {
+  failed?: string[];
+  notWorkedOut?: string[];
+  settled?: string[];
+  settledAt?: number;
+}
+
 /** One step of the job: a platform's sets, the platforms asked for lately first and disc platforms last, then the torrent sets' listings. */
 async function readStep(ctx: Context, body: string): Promise<Response> {
   const { host } = ctx;
   // Platforms whose sets could not be read, or whose list could not be worked out, this time: the next run of the job tries them again.
-  const { failed = [], notWorkedOut = [] } = (safeJson(body) as { continuation?: { failed?: string[]; notWorkedOut?: string[] } } | null)?.continuation ?? {};
-  const next = (progress: string): Response => answer(200, { continueInMs: 0, continuation: { failed, notWorkedOut }, progress: progress.slice(0, 900) });
+  const { failed = [], notWorkedOut = [], ...before } = (safeJson(body) as { continuation?: ReadContinuation } | null)?.continuation ?? {};
+  // Those whose list was up to date a moment ago are not asked about in every step, but the owner may change a setting meanwhile.
+  const { settled = [], settledAt = Date.now() } = Date.now() - (before.settledAt ?? 0) < SETTLED_FOR_MS ? before : {};
+  const next = (progress: string): Response => answer(200, { continueInMs: 0, continuation: { failed, notWorkedOut, settled, settledAt } satisfies ReadContinuation, progress: progress.slice(0, 900) });
   // Disc platforms last: few of their games open where they are, and their lists are the longest.
   const known = ingestable().map(({ slug }) => slug).sort((a, b) => Number(isDiscPlatform(a)) - Number(isDiscPlatform(b)));
   const wanted = ((await stored<string[]>(host, WANTED)) ?? []).filter((slug) => known.includes(slug));
   const slugs = [...new Set([...wanted, ...known])];
   const workOut = async (most?: number): Promise<string | null> =>
-    await stockStep(host, slugs, Date.now() + STOCK_SLICE_MS, new Set(wanted), most, notWorkedOut).catch((caught: unknown) => {
+    await stockStep(host, slugs, Date.now() + STOCK_SLICE_MS, new Set(wanted), most, { failed: notWorkedOut, settled }).catch((caught: unknown) => {
       console.log(`[stock] ${caught instanceof Error ? caught.message : String((caught as { message?: unknown })?.message ?? caught)}`);
       return null;
     });
@@ -248,6 +258,7 @@ async function readStep(ctx: Context, body: string): Promise<Response> {
     const builtAt = await indexOf(host).agedFrom(slug, async () => await accountConfigured(host));
     if (failed.includes(slug) || (builtAt !== null && Date.now() - builtAt < INDEX_FRESH_MS)) continue;
     const built = await buildPlatformIndex(ctx, slug);
+    if (settled.includes(slug)) settled.splice(settled.indexOf(slug), 1);
     if (built.state === "failed") failed.push(slug);
     if (built.state !== "unpinned") return next(`Platform ${at + 1} of ${slugs.length}, ${slug}: ${built.summary}`);
   }

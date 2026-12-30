@@ -131,9 +131,10 @@ describe("what the sources hold", () => {
     const other = await two();
     host.respond = ({ url }) => (url.includes(other.slug) ? { status: 404, body: "" } : undefined);
     const failed: string[] = [];
-    const step = async () => await stockStep(host, [SLUG, other.slug], Date.now() + 5_000, new Set(), undefined, failed);
+    const settled: string[] = [];
+    const step = async () => await stockStep(host, [SLUG, other.slug], Date.now() + 5_000, new Set(), undefined, { failed, settled });
     for (let steps = 0; (await step()) !== null; steps++) assert.ok(steps < 20);
-    assert.deepEqual(failed, [other.slug]);
+    assert.deepEqual([failed, settled], [[other.slug], [SLUG]]);
     assert.notEqual(await host.kv.get(`stock:v1:${SLUG}`), null);
     host.respond = () => undefined;
     failed.length = 0;
@@ -180,7 +181,7 @@ describe("what the sources hold", () => {
       await host.cache.delete(ref!);
       clearParsedBuckets();
       const failed: string[] = [];
-      assert.equal(await stockStep(host, [SLUG], Date.now() + 5_000, new Set(), undefined, failed), null);
+      assert.equal(await stockStep(host, [SLUG], Date.now() + 5_000, new Set(), undefined, { failed, settled: [] }), null);
       assert.deepEqual(failed, [SLUG]);
       assert.equal(await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(SLUG), null);
       assert.deepEqual(await ask(), []);

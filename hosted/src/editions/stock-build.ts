@@ -59,6 +59,9 @@ interface Text {
   size: number;
 }
 
+const OPENED_FOR = 6;
+const LONGEST_SLICE_MS = 8 * 60_000;
+
 interface Kept extends Text {
   basis: string;
   sets: string[];
@@ -96,12 +99,19 @@ async function basisOf(host: Host, slug: string, sets: string, catalogue: string
   return sha1Hex(utf8Encode(JSON.stringify(parts))).slice(0, 16);
 }
 
+/** The platforms a run of the job need not look at again. */
+export interface Passed {
+  failed: string[];
+  settled: string[];
+}
+
 /**
  * Work on the first platform of `slugs` that needs it until `stopAt`; null when every one is up to date. The platforms in
  * `first` come before the others, and one with fewer games before one with more: Commodore 64 has nearly as many as all the rest.
- * One that fails is added to `failed` and passed by, so that it holds up no other.
+ * One that fails is added to `passed.failed` and passed by, so that it holds up no other; one up to date is added to
+ * `passed.settled`, since asking it of every platform takes as long as some hundreds of games.
  */
-export async function stockStep(host: Host, slugs: readonly string[], stopAt: number, first: ReadonlySet<string> = new Set(), most = Number.POSITIVE_INFINITY, failed: string[] = []): Promise<string | null> {
+export async function stockStep(host: Host, slugs: readonly string[], stopAt: number, first: ReadonlySet<string> = new Set(), most = Number.POSITIVE_INFINITY, passed: Passed = { failed: [], settled: [] }): Promise<string | null> {
   const listed = (await stored<string[]>(host, LISTED)) ?? [];
   const base = prebuiltBase(INGEST_FORMAT);
   const catalogue = await prebuiltIndex(host, base, INGEST_FORMAT);
@@ -110,14 +120,15 @@ export async function stockStep(host: Host, slugs: readonly string[], stopAt: nu
   // The largest takes hours and most take seconds, so one that was asked for does not hold up every other. Asked again
   // each step, and each platform keeps its own place: one just asked for comes before the one being worked out.
   const turn = (slug: string): number => catalogue.platforms[slug]!.games / (first.has(slug) ? ASKED_FIRST : 1);
-  const order = slugs.filter((slug) => listed.includes(slug) && catalogue.platforms[slug] !== undefined && turn(slug) <= most && !failed.includes(slug))
+  const order = slugs.filter((slug) => listed.includes(slug) && catalogue.platforms[slug] !== undefined && turn(slug) <= most && !passed.failed.includes(slug) && !passed.settled.includes(slug))
     .sort((a, b) => turn(a) - turn(b));
   for (const slug of order) {
     try {
       const note = await platformStep(host, slug, catalogue.platforms[slug]!.sha256, indexer, archiveOn, stopAt);
       if (note !== null) return note;
+      passed.settled.push(slug);
     } catch (caught) {
-      failed.push(slug);
+      passed.failed.push(slug);
       const reason = `${slug}: ${String((caught as { message?: unknown })?.message ?? caught).slice(0, 200)}`;
       console.log(`[stock] ${reason}`);
       if (Date.now() >= stopAt) return reason;
@@ -177,13 +188,15 @@ async function gamesStep(host: Host, slug: string, basis: string, prior: Run | n
   if (run.at < meta.games) {
     const rows: string[] = [];
     const work = await worker(host, slug, run, indexer, blobs, closed);
-    // A slice always gets past one shard of games, however long its first reads took.
+    // Commodore 64's sets take a minute to open and the next slice may have to open them again, so a slice goes on for
+    // several times as long as that took, and always gets past one shard of games.
+    const until = Math.max(stopAt, Math.min(Date.now() + OPENED_FOR * (Date.now() - began), began + LONGEST_SLICE_MS));
     do {
       for (const game of await store.games(slug, run.at, BLOB_GAMES_PER_SHARD)) {
         if (!isFirmware(game.title)) appendRows(rows, await work(game));
         run.at += 1;
       }
-    } while (run.at < meta.games && Date.now() < stopAt);
+    } while (run.at < meta.games && Date.now() < until);
     const note = await save(rows);
     console.log(`[stock] ${note}, this step ${Date.now() - began} ms`);
     if (run.at < meta.games || Date.now() >= stopAt) return note;
