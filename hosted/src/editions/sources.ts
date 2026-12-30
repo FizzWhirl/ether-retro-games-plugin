@@ -240,7 +240,7 @@ async function readStep(ctx: Context, body: string): Promise<Response> {
   });
   if (stock !== null) return next(stock);
   for (const [at, slug] of slugs.entries()) {
-    const builtAt = await indexOf(host).builtAt(slug);
+    const builtAt = await indexOf(host).agedFrom(slug, async () => await accountConfigured(host));
     if (failed.includes(slug) || (builtAt !== null && Date.now() - builtAt < INDEX_FRESH_MS)) continue;
     const built = await buildPlatformIndex(ctx, slug);
     if (built.state === "failed") failed.push(slug);

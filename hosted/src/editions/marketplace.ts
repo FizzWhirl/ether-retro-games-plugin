@@ -47,6 +47,7 @@ export function isZip(name: string): boolean { return /\.zip$/i.test(name); }
 export class NoSetIndex {
   readiness() { return "complete"; }
   builtAt() { return null; }
+  agedFrom() { return null; }
   lookupDigest() { return null; }
   lookupPackedAll() { return []; }
   allDiscImages() { return []; }

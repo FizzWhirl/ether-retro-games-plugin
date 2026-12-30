@@ -39,6 +39,7 @@ import {
   type PackedTuple,
   setDate,
   type ArchiveTuple,
+  type BuiltWithout,
   type SetPart,
   type SetSource,
   type SkipCensus,
@@ -109,6 +110,7 @@ interface BuildRecord {
   /** Sets the r-Roms list named past `MAX_COMMUNITY_SETS`; non-zero means the index is incomplete. */
   capped: number;
   sets: SetEntry[];
+  without?: BuiltWithout[];
 }
 
 /** A part blob: one set's archives, as `archivesOf` keyed them, and its loose files with digests. */
@@ -203,7 +205,7 @@ async function discover(
   inline: Map<string, ReadonlyArray<{ name: string; size: number | null; sha1?: string; crc32?: string }>>,
   /** Whether the install has an archive.org account, without which a signed-in users' item is not read. */
   account = false,
-): Promise<{ sets: SetEntry[]; origin: SetOrigin; capped: number } | null> {
+): Promise<{ sets: SetEntry[]; origin: SetOrigin; capped: number; without: BuiltWithout[] } | null> {
   const sets: SetEntry[] = [];
   const seen = new Set<string>();
   let searchFailed = false;
@@ -268,8 +270,12 @@ async function discover(
   // **Multi-system items' DAT ZIPs** (`DAT_PACKS`, ADR-0108): each of the platform's ZIPs an entry of its
   // own, read as a pack. The item's whole-item entry, if a search found it, would only read it as archives.
   // Only a source that reads a ZIP's directory can open them, so no other lists them.
+  const without: BuiltWithout[] = searchFailed ? ["search"] : [];
   for (const pack of provider.directory === undefined ? [] : (DAT_PACKS[slug] ?? [])) {
-    if (pack.account === true && !account) continue;
+    if (pack.account === true && !account) {
+      if (!without.includes("account")) without.push("account");
+      continue;
+    }
     let files: ReadonlyArray<{ name: string; size: number | null }>;
     try {
       files = await provider.files(pack.id);
@@ -304,6 +310,7 @@ async function discover(
     sets: readOrder(sets),
     origin: searched === 0 ? "seed" : sets.length > searched ? "search+seed" : "search",
     capped,
+    without,
   };
 }
 
@@ -588,7 +595,7 @@ export async function advanceSetIndex(host: Host, slug: string, options: Advance
     if (found === null) {
       return { state: "failed", summary: "the set search failed and no curated list answered, so nothing was built" };
     }
-    record = { v: 1, startedAt: now(), origin: found.origin, capped: found.capped, sets: found.sets };
+    record = { v: 1, startedAt: now(), origin: found.origin, capped: found.capped, sets: found.sets, without: found.without };
     await kv.put(buildKey(slug), JSON.stringify(record));
   }
 
@@ -660,7 +667,7 @@ export async function advanceSetIndex(host: Host, slug: string, options: Advance
       await kv.put(buildKey(slug), JSON.stringify(record));
       return { state: "partial", read: record.sets.filter(settled).length, total, summary: "a set's stored part was evicted; it is read again next" };
     }
-    const index = await indexer.publish(slug, parts, { builtAt });
+    const index = await indexer.publish(slug, parts, { builtAt, without: record.without ?? [] });
     await kv.delete(buildKey(slug));
     return { state: "complete", archives: index.archives.length, sets: total, summary: completeSummary(record, index.archives.length, index.skipped) };
   }

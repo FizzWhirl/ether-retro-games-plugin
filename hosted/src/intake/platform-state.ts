@@ -15,6 +15,7 @@ import type { IngestStatus } from "../sources/ingest.ts";
 import type { IndexStore } from "../sources/store.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { CollectionIndexer } from "../providers/collections.ts";
+import { accountConfigured } from "../sources/archive-account.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { publishedSelection, readPublishedParsed } from "./publish.ts";
 import { PublishedHashes } from "./published-hashes.ts";
@@ -218,7 +219,7 @@ async function readChecked(host: Host, slug: string): Promise<number | null> {
  * parsed 2.4 MB for `arcade` alone.
  */
 async function readIndexBuiltAt(host: Host, slug: string): Promise<number | null> {
-  return await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(slug);
+  return await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).agedFrom(slug, async () => await accountConfigured(host));
 }
 
 /**
