@@ -6,11 +6,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { beforeEach, describe, it } from "node:test";
+import { after, before, beforeEach, describe, it } from "node:test";
 
 import { askOf, handle } from "../src/editions/sources.ts";
-import { forgetSourcePlugins, fromSourcePlugins, lookupFields, memberOf } from "../src/intake/source-plugins.ts";
-import type { Part } from "../src/intake/resolve.ts";
+import { askAhead, fetchFromSourcePlugins, forgetSourcePlugins, fromSourcePlugins, lookupFields, memberOf, noteOffer, StillPreparing, wantedNow } from "../src/intake/source-plugins.ts";
+import { rememberVerified, type Part } from "../src/intake/resolve.ts";
 import { LIBRARY_KEY } from "../src/library.ts";
 import { CollectionIndexer } from "../src/providers/collections.ts";
 import { BlobStore } from "../src/sources/blob.ts";
@@ -78,9 +78,48 @@ describe("the library's question to source plugins", () => {
     assert.deepEqual([...none.asked, ...leftOut.asked].map(({ kind }) => kind), ["indexers", "indexers"]);
   });
 
+  it("names every file of a set, so the source plugin can tell which copy holds them all", () => {
+    const set = Array.from({ length: 30 }, (_, at) => `Example Disc (USA) (Track ${at + 1}).bin`);
+    const fields = lookupFields({ ...WANTED, set });
+    assert.ok(Object.keys(fields).length <= 8, "Ether takes eight fields");
+    assert.ok(Object.values(fields).every((field) => field.length <= 256));
+    assert.deepEqual(askOf((key) => fields[key.replace("lookup.", "")] ?? "")!.set, set);
+  });
+
+  it("waits for a source plugin that is getting the file, and says so to a play", async () => {
+    const { host } = searching(({ kind }) => (kind === "indexer_search" ? { candidates: [LAZY] } : { started: true }));
+    const answer = await fromSourcePlugins(host, WANTED, [], Date.now() + 10_000);
+    assert.deepEqual([answer!.sources, answer!.pending], [[], { platformSlug: "snes" }]);
+    await assert.rejects(fetchFromSourcePlugins(host, WANTED, [], Infinity), StillPreparing);
+  });
+
+  it("keeps a set's file only when its checksum is the catalogue's", async () => {
+    const { host } = searching(({ kind }) => (kind === "indexer_search" ? { candidates: [LAZY] } : { candidates: [{ files: [{ path: PART.rom, size: PART.size }] }] }));
+    let sha1 = "c".repeat(40);
+    (host.http as unknown as { fetchToCache: unknown }).fetchToCache = async () => ({ blob: "blob:x", size: PART.size, sha1, crc32: "", md5: "" });
+    assert.deepEqual(await fetchFromSourcePlugins(host, WANTED, [], Infinity), { reason: "A source plugin's copy has another checksum" });
+    sha1 = PART.alt![0]!;
+    assert.deepEqual(await fetchFromSourcePlugins(host, WANTED, [], Infinity), { blob: "blob:x", size: PART.size, from: "Some Source" });
+    assert.deepEqual(await fetchFromSourcePlugins(host, WANTED, [], 1_000), { reason: "The copy is above your download limit" });
+  });
+
+  it("starts on a set's next two files while one is waited for, once", async () => {
+    const { host, asked } = searching(({ kind }) => (kind === "indexer_search" ? { candidates: [LAZY] } : { started: true }));
+    const next = [1, 2, 3].map((track) => ({ ...PART, rom: `Track ${track}.bin`, sha1: String(track).repeat(40) }) as Part);
+    for (let times = 0; times < 2; times++) await askAhead(host, { platformSlug: "psx", title: "Example", set: next.map(({ rom }) => rom) }, next, []);
+    assert.equal(asked.filter(({ kind }) => kind === "release_files").length, 2);
+  });
+
+  it("asks for the file itself when the copies offered a moment ago did not open", async () => {
+    const { host } = searching(() => ({}));
+    assert.equal((await wantedNow(host, WANTED)).set, undefined);
+    await noteOffer(host, WANTED);
+    assert.deepEqual((await wantedNow(host, WANTED)).set, [PART.rom]);
+  });
+
   it("asks again at once when a source plugin had not answered yet", async () => {
     const { host, asked } = searching(({ kind }) => (kind === "indexer_search" ? { candidates: [], pending: [{ indexerId: "plugin:other.sources" }] } : {}));
-    for (let at = 0; at < 2; at++) assert.equal(await fromSourcePlugins(host, WANTED, [], Date.now() + 10_000), null);
+    for (let at = 0; at < 2; at++) assert.equal((await fromSourcePlugins(host, WANTED, [], Date.now() + 10_000))!.unanswered, true);
     assert.equal(asked.filter(({ kind }) => kind === "indexer_search").length, 2);
   });
 
@@ -92,6 +131,12 @@ describe("the library's question to source plugins", () => {
     };
     assert.equal(await limitOf("Game.iso"), 16 * 1024 * 1024);
     assert.equal(await limitOf("Game.zip/*"), 128 * 1024 * 1024);
+  });
+
+  it("says it has no answer yet when there is no time left to look", async () => {
+    const { host, asked } = searching(() => ({ candidates: [LAZY] }));
+    assert.equal((await fromSourcePlugins(host, WANTED, [], Date.now() + 500))!.unanswered, true);
+    assert.equal(asked.length, 0);
   });
 
   it("does not search again at once for a file nothing was found for", async () => {
@@ -115,6 +160,13 @@ describe("the library's question to source plugins", () => {
 
 describe("the source plugin", () => {
   let host: MemoryHost;
+  // Ether answers a read with the bytes themselves.
+  const binary = (_name: string, args: string) => {
+    const [ref, range] = JSON.parse(args) as [string, { offset: number; length: number }];
+    return (host.cache.read(ref, range) as Uint8Array).slice().buffer;
+  };
+  before(() => void Object.assign(globalThis, { __ether_host_binary: binary }));
+  after(() => void delete (globalThis as { __ether_host_binary?: unknown }).__ether_host_binary);
   const call = async (path: string, query: Record<string, string> = {}) => {
     (globalThis as unknown as { ether: unknown }).ether = host;
     const { status, body } = await handle({ method: "GET", path, query } as never);
@@ -146,14 +198,56 @@ describe("the source plugin", () => {
     assert.equal((await call("/ether/open/1.gone.0")).status, 404);
   });
 
-  it("offers no archive of a file too large to unpack while a device waits", async () => {
-    const { body } = await call("/ether/search", lookup({ ...WANTED, part: { ...PART, size: 700 * 1024 * 1024 } }));
-    assert.deepEqual(body.streams, []);
+  /** The one release that stands for a file no copy of opens as it is, and what its listing answers. */
+  const prepared = async (wanted: typeof WANTED) => {
+    const { streams } = (await call("/ether/search", lookup(wanted))).body;
+    assert.deepEqual(streams.map(({ ether }) => ether.id!.slice(-2)), [".p"]);
+    return (await call(`/ether/files/${streams[0]!.ether.id}`)).body as unknown as { pending?: boolean; job?: string; files?: unknown[] };
+  };
+
+  it("has a job get a file whose archive is too large to unpack while a device waits", async () => {
+    const { pending, job } = await prepared({ ...WANTED, part: { ...PART, size: 700 * 1024 * 1024 } });
+    assert.deepEqual([pending, job], [true, "/ether/job/prepare-release"]);
+  });
+
+  it("has a job get a file of a set, which is copied and not opened", async () => {
+    assert.equal((await prepared({ ...WANTED, set: [PART.rom, "Other.sfc"] } as typeof WANTED)).pending, true);
+  });
+
+  it("hands over the file its job got", async () => {
+    const large = { ...WANTED, part: { ...PART, size: 700 * 1024 * 1024 } };
+    const blob = host.putBlob(new Uint8Array([1, 2, 3]));
+    await rememberVerified(host.kv, PART.sha1, { blob, size: 3, at: new Date().toISOString() });
+    const { streams } = (await call("/ether/search", lookup(large))).body;
+    const [id] = streams.map(({ ether }) => ether.id);
+    assert.deepEqual((await call(`/ether/files/${id}`)).body.files, [{ path: PART.rom, size: 3 }]);
+    assert.deepEqual((await call(`/ether/open/${id}`)).body, { blobRef: blob });
+  });
+
+  it("says a copy is gone when its last opening took too long, so that Ether asks again", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const { body } = await call("/ether/search", lookup());
+    const open = async () => (await call(`/ether/open/${body.streams[0]!.ether.id}`)).status;
+    assert.equal(await open(), 200);
+    t.mock.timers.tick(2_000);
+    assert.equal(await open(), 200, "the same download going on");
+    t.mock.timers.tick(31_000);
+    assert.equal(await open(), 404);
+  });
+
+  it("lists the BIOS files with their checksums, and opens one at its address", async () => {
+    const list = (await call("/ether/search", { query: "BIOS files", category: "1000", lookup: "bios", "lookup.list": "all" })).body.streams;
+    const rows = (await call(`/ether/files/${list[0]!.ether.id}`)).body.files.map(({ path }) => path.split("|"));
+    assert.ok(rows.length > 100 && rows.every((row) => row.length === 5 && /^[0-9a-f]{40}$/i.test(row[4]!)));
+    const [one] = (await call("/ether/search", { query: "BIOS files", category: "1000", lookup: "bios", "lookup.file": rows[0]![4]! })).body.streams;
+    assert.equal((await call(`/ether/files/${one!.ether.id}`)).body.files[0]!.path, rows[0]![1]);
+    assert.match((await call(`/ether/open/${one!.ether.id}`)).body.url, /^https:/);
   });
 
   it("offers no base game for a translation of it", async () => {
     const { body } = await call("/ether/search", lookup({ ...WANTED, part: { ...PART, rom: "Example Quest (Japan) [T-En by Someone v1.0].sfc", kind: "translation" }, title: "Example Quest (Japan) [T-En by Someone v1.0]" }));
-    assert.deepEqual(body.streams, []);
+    // Its job applies the patch.
+    assert.deepEqual(body.streams.map(({ ether }) => ether.id!.slice(-2)), [".p"]);
   });
 
   it("answers any other search with nothing, and never searches the owner's indexers itself", async () => {
@@ -176,14 +270,13 @@ describe("the source plugin", () => {
     assert.match(step.progress, /^Could not read \d+ of \d+ platforms\./);
   });
 
-  it("offers no PlayStation Store game, whose licence file it cannot hand over", async () => {
-    const { body } = await call("/ether/search", lookup({ ...WANTED, platformSlug: "ps3", part: { ...PART, rom: "Example Quest.pkg" } }));
-    assert.deepEqual(body.streams, []);
+  it("has a job look up a PlayStation Store game", async () => {
+    assert.equal((await prepared({ ...WANTED, platformSlug: "ps3", part: { ...PART, rom: "Example Quest.pkg" } })).pending, true);
   });
 
   it("deletes the copies it offered once they are a week old", async () => {
     await call("/ether/search", lookup());
-    await host.kv.put("offers:v1:1.old", "[]");
+    await host.kv.put("offers:v2:1.old", "{}");
     // Every platform read lately, so the job has only the tidying left.
     const { ingestable } = await import("../src/routes/jobs.ts");
     const blobs = new BlobStore(host, LIBRARY_KEY);
@@ -191,8 +284,8 @@ describe("the source plugin", () => {
     let body: { done?: boolean };
     let steps = 0;
     do body = (await call("/ether/job/index")).body as never; while (body.done !== true && ++steps < 200);
-    const kept = await host.kv.list("offers:v1:");
-    assert.ok(kept.length === 1 && !kept.includes("offers:v1:1.old"), kept.join(", "));
+    const kept = await host.kv.list("offers:v2:");
+    assert.ok(kept.length === 1 && !kept.includes("offers:v2:1.old"), kept.join(", "));
   });
 });
 

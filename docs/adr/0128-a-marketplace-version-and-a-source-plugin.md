@@ -12,8 +12,8 @@ Ether's Marketplace does not list a plugin that holds the built-in sources. It d
 the owner installed, and that listing may link to ours, saying that it is installed from its own page.
 
 On Ether v0.4.2 a source plugin answers a category search with releases, and opens each as an address Ether reads. It cannot
-hand over a file it downloaded or patched itself, and no job of its own runs for a release. braedonsaunders/ether#2158 would
-add both.
+hand over a file it downloaded or patched itself, and no job of its own runs for a release. braedonsaunders/ether#2158 adds
+both, and lets the library copy a release's file into its own cache. The two plugins need it.
 
 ## Decision
 
@@ -26,9 +26,11 @@ add both.
    size, CRC-32 and SHA-1s. Any source plugin may answer it. The library declares the catalogue's checksums on every copy,
    so Ether refuses a wrong file whoever offered it. Only the source plugins are asked, by
    their ids: the owner's other indexers match a name, and their answers would crowd out a source plugin's.
-4. **The source plugin only points at copies that open where they are:** a torrent the owner's debrid service holds, a plain
-   file, or a ZIP or 7z holding one of up to 128 MiB. Ether unpacks and checks an archived file before a play starts, within
-   30 s, so a larger one is not offered.
+4. **The source plugin points at copies that open where they are when there are any:** a torrent the owner's debrid service
+   holds, a plain file, or a ZIP or 7z holding one of up to 128 MiB. Ether unpacks and checks an archived file before a play
+   starts, within 30 s, so a larger one is not offered. **Otherwise it offers one release that stands for the file**, and its
+   job gets the file as the full plugin's own job does: taken out of a large archive, patched, or found in Sony's store
+   (`editions/prepared.ts`). A copy that did not open in time is passed by, and the job copies it instead.
 5. **The Marketplace version is numbered 0.x where the full plugin is 1.x.** Both have one id, so that saves and settings
    carry over. Ether offers a Marketplace version to anyone holding a lower one of that id, even if they installed theirs from
    a file, and that would take the built-in sources away from the full plugin's users. Ether also refuses to install a lower
@@ -43,8 +45,10 @@ add both.
    its page and no install button; once the owner has added it, its own setup steps join the list. Whether Ether takes that
    card is still open. If a finished Ether has it, `plugin` replaces the step's address, `test` and `waitFor`, and
    `sourcePluginStep` and its route go.
-7. **Disc games, patched games, PlayStation Store games and BIOS files come later**, once a finished Ether has the change
-   above. The owner decided on 2026-12-30 to publish neither plugin before that, so nothing in them says "later".
+7. **A file of a game of several is copied into the library's cache and checked there**, since the device gets them all as one
+   ZIP. While one is waited for, the next two are asked for too. **BIOS files** are a lookup of their own: the source plugin
+   lists them with their checksums, and the library, which names none, shows what is listed. The owner decided on 2026-12-30
+   to publish neither plugin before a finished Ether has the change above.
 8. **The source plugin's empty library goes with that same Ether change.** Ether v0.4.2 lets a plugin cache files only for a
    kind that has a library, so the source plugin declares one, named *Retro game sources*, that holds nothing. Ether would
    show it in Plex, Jellyfin and the rest as a film library, so each app is turned off and only the console lists it. The
@@ -54,10 +58,9 @@ add both.
 ## Consequences
 
 - With the Marketplace version alone, only TIC-80 games and what the owner's own indexers hold can be downloaded.
-- Measured on Ether v0.4.2 with both plugins and no debrid service (2026-12-30, random games of 12 cartridge platforms):
-  26 of 36 and 26 of 36 downloaded with the right checksum. Most of the rest were translations and hacks, or DS games held
-  only in larger archives. No disc game did. With a debrid service DS games download too, and few disc games:
-  the sets are single torrents of thousands of games, of which the service holds only those somebody asked for.
+- A game whose files come through the library's cache is held twice for a while, once by each plugin.
+- Still only in the full plugin: a disc game's smaller copy (CHD) or its set's own ZIP, updates and DLC, a disc completed
+  from another copy, and one version per game chosen by what can be downloaded.
 - Someone moving from the Marketplace version to the full plugin installs it over the top and keeps their saves. The other
   way needs the full plugin removed first, which nobody needs to do.
 - A change to a shared file can bring a refused name into the Marketplace package; the gate says so.

@@ -5,11 +5,13 @@ import type { BlobStore } from "../sources/blob.ts";
 import type { Part, ResolveOptions, ResolveRequest, ResolveResponse, VerifiedBlob } from "../intake/resolve.ts";
 import type { PlaybackProvider } from "../providers/registry.ts";
 import { acquire, type Expected } from "../sources/verify.ts";
+import { safeJson } from "../intake/request.ts";
 import type { Host } from "../host.ts";
-import { error, json } from "../http.ts";
+import { json, type Response } from "../http.ts";
 import { base64Decode, utf8Decode } from "../sources/bytes.ts";
-import { fromSourcePlugins } from "../intake/source-plugins.ts";
-import type { PlayHints } from "../intake/play.ts";
+import { forgetNoSource, noSourceKey } from "../intake/no-source.ts";
+import { askAhead, fetchFromSourcePlugins, fromSourcePlugins, noteOffer, StillPreparing, wantedNow } from "../intake/source-plugins.ts";
+import { indexerChoice, type PlayHints } from "../intake/play.ts";
 import { Tic80Provider } from "../providers/tic80.ts";
 
 export function loadProviders(host: Host, options: { enabled?: string[] | null } = {}) {
@@ -25,10 +27,7 @@ export function catalogueBody(response: { status: number; body: string; bodyBase
   return body;
 }
 
-export function firmware() { return json(200, []); }
-export function firmwareIdentifiers() { return json(200, []); }
-export function firmwareByPlatform() { return new Map(); }
-export function firmwareContent() { return error(404, "No firmware is available"); }
+export { firmware, firmwareIdentifiers, firmwareByPlatform, firmwareContent } from "./marketplace-firmware.ts";
 
 export function empty() { return []; }
 export function emptyMap() { return new Map(); }
@@ -78,7 +77,7 @@ export function digestMatches(expected: { sha1: string; crc32: string; size: num
 export async function noExtras() { return []; }
 
 export async function resolveMarketplace(
-  _host: Host,
+  host: Host,
   blobs: BlobStore,
   providers: readonly PlaybackProvider[],
   request: ResolveRequest,
@@ -90,12 +89,25 @@ export async function resolveMarketplace(
   held: () => Promise<ResolveResponse | null>,
   remember: (proof: string, record: VerifiedBlob) => Promise<void>,
 ): Promise<ResolveResponse> {
-  if (/\.rap$/i.test(part.rom)) return noCopy();
   const ready = await held();
   if (ready !== null) return ready;
   const provider = providers.find((entry) => entry.key === "tic80" && entry.covers?.(request.platformSlug ?? ""));
   const limit = options.downloadLimit ?? Number.POSITIVE_INFINITY;
-  if (provider?.verified === undefined) return noCopy();
+  if (provider?.verified === undefined) {
+    if (request.platformSlug === undefined || request.platformSlug === "tic-80") return noCopy();
+    const wanted = { platformSlug: request.platformSlug, title: request.title, part };
+    const { skip } = await indexerChoice(host);
+    // A game that is one file is served from the source plugin itself, so the job only waits until it can be.
+    if (options.streams === true) {
+      const answer = await fromSourcePlugins(host, await wantedNow(host, wanted), skip, Date.now() + JOB_LOOK_MS);
+      if (answer?.pending !== undefined) throw new StillPreparing(part.rom, answer.unanswered !== true);
+      return answer ?? { sources: [], reasons: ["No source plugin has it"] };
+    }
+    const got = await fetchFromSourcePlugins(host, { ...wanted, set: request.siblings ?? [part.rom] }, skip, limit);
+    if ("reason" in got) return { sources: [], reasons: [got.reason] };
+    if (proof !== "") await remember(proof, { ...got, at: new Date().toISOString() });
+    return (await held()) ?? noCopy();
+  }
   try {
     const candidate = await provider.verified(request.title, expected, { wanted: part.rom });
     if (!candidate || !/^https:\/\/tic80\.com\/cart\//.test(candidate.url)) return noCopy();
@@ -113,12 +125,45 @@ export async function resolveMarketplace(
   }
 }
 
-/** The source plugins' copies of a game that is one file. A set's files, and TIC-80's carts, are not asked for. */
+/** How long a job looks for one file before it says so. */
+const JOB_LOOK_MS = 30_000;
+/** How soon the job asks a source plugin again: a small file is there in a second or two, a large one is asked after less often. */
+const WAIT_MS = 1_500;
+const MAX_WAIT_MS = 5_000;
+/** How long a source plugin that has not answered at all is asked again. */
+const UNANSWERED_MS = 90_000;
+
+/** Whether this job is waiting for a source plugin, having done the rest of its work in an earlier call. */
+export function isWaiting(body: string): boolean {
+  return (safeJson(body) as { continuation?: { waiting?: unknown } } | null)?.continuation?.waiting === true;
+}
+
+/** Have the files after the one a set's job waits for got at the same time. */
+export async function askForNext(host: Host, body: string, platformSlug: string, title: string, next: readonly Part[], set: readonly string[]): Promise<void> {
+  if (isWaiting(body)) await askAhead(host, { platformSlug, title, set }, next, (await indexerChoice(host)).skip);
+}
+
+/** The job's answer while a source plugin is getting a file: the same call again soon. Any other failure stays one. */
+export function waitForSource(caught: unknown, body: string): Response {
+  if (!(caught instanceof StillPreparing)) throw caught;
+  const { unanswered, asked = 0, ...continuation } = (safeJson(body) as { continuation?: { unanswered?: number; asked?: number } } | null)?.continuation ?? {};
+  const since = caught.started ? undefined : (unanswered ?? Date.now());
+  if (since !== undefined && Date.now() - since > UNANSWERED_MS) return json(200, { done: true, progress: "No copy found. The source plugin does not answer." });
+  const progress = caught.started ? `Waiting for a source plugin to get ${caught.message}.` : `Asking a source plugin for ${caught.message}.`;
+  return json(200, { continueInMs: Math.min(MAX_WAIT_MS, WAIT_MS + 100 * asked), continuation: { ...continuation, asked: asked + 1, waiting: true, ...(since === undefined ? {} : { unanswered: since }) }, progress });
+}
+
+/** The source plugins' copies of a game that is one file. A set's files are the job's, and TIC-80's carts are not asked for. */
 export async function offeredCopies(host: Host, hints: PlayHints, title: string, skip: readonly string[], deadlineAt: number): Promise<ResolveResponse | null> {
   const [part] = hints.parts;
   if (part === undefined || hints.parts.length > 1 || hints.platformSlug === "" || hints.platformSlug === "tic-80") return null;
   try {
-    return await fromSourcePlugins(host, { platformSlug: hints.platformSlug, title: title || part.rom, part }, skip, deadlineAt);
+    const wanted = await wantedNow(host, { platformSlug: hints.platformSlug, title: title || part.rom, part });
+    const answer = await fromSourcePlugins(host, wanted, skip, deadlineAt);
+    if (answer !== null && answer.sources.length > 0) await noteOffer(host, wanted);
+    // What a job did not find earlier no longer stands once a source plugin is getting it.
+    if (answer?.pending !== undefined && answer.unanswered !== true) await forgetNoSource(host, noSourceKey(hints.platformSlug, part));
+    return answer;
   } catch (caught) {
     console.log(`[source-plugins] ${part.rom}: ${String((caught as { message?: unknown })?.message ?? caught).slice(0, 200)}`);
     return null;

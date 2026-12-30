@@ -5,8 +5,8 @@ Ether's Marketplace lists.
 
 It isn't part of the Marketplace: you install it from this page, and the Marketplace's reviewers haven't checked it.
 
-**You don't need it with the full Retro Games plugin** from this repository, which has the same sources built in and downloads
-more ([compared below](#which-one-to-install)).
+**You don't need it with the full Retro Games plugin** from this repository, which has the same sources built in and does a
+little more ([compared below](#which-one-to-install)).
 
 ## Install
 
@@ -30,14 +30,15 @@ Then download games on your device as usual. There is nothing to choose: Retro G
 | Catalogue, saves, achievements, collections | Yes | Yes | Yes |
 | TIC-80 games | Yes | Yes | Yes |
 | Games your own indexers have | Yes | Yes | Yes |
-| Cartridge games | | Most, up to 128 MB | Yes |
-| Disc games | | A few, with a debrid service | Yes |
-| Fan translations and hacks that need patching | | Later | Yes |
-| PlayStation Store games | | Later | Yes |
-| BIOS files | | Later | Yes |
+| Cartridge and disc games | | Yes | Yes |
+| Fan translations and hacks that need patching | | Yes | Yes |
+| PlayStation Store games | | Yes | Yes |
+| BIOS files | | Yes | Yes |
+| Smaller copies of disc games (CHD) | | | Yes |
+| Updates and DLC | | | Yes |
 | Updates | By Ether | By you: **Check for updates** in the plugin's menu | The same, if installed from its GitHub link |
 
-"Later" waits for a change to Ether.
+Many disc games are only available to members of the Internet Archive, so sign in to it in the source plugin's setup.
 
 To move from the Marketplace version to the full plugin, install the full package over it. Your saves and settings stay.
 
@@ -46,7 +47,7 @@ To move from the Marketplace version to the full plugin, install the full packag
 Retro Games asks any installed plugin that declares this:
 
 ```json
-"contributes": { "source": { "class": "indexer", "search": { "categories": [1000], "lookups": ["rom"] } } }
+"contributes": { "source": { "class": "indexer", "search": { "categories": [1000], "lookups": ["rom", "bios"] } } }
 ```
 
 `GET /ether/search` then carries these fields, each at most 250 bytes:
@@ -58,9 +59,18 @@ Retro Games asks any installed plugin that declares this:
 | `lookup.file` | The file's name |
 | `lookup.check` | `<size>:<crc32>:<sha1>[,<sha1>…]`; any part may be empty, and each SHA-1 is an accepted copy |
 | `lookup.kind` | `hack` or `translation` for a patched game, otherwise absent |
+| `lookup.with0` to `lookup.with3` | For a file of a game of several: the names of all its files, as what they all begin with, then the rest of each, between bars (`Game (Track \|1).bin\|2).bin`) |
 
 Answer with lazy releases, whose `/ether/files/{id}` lists one file: the game itself, or `Archive.zip/Member.sfc` for one inside
 an archive, or `Archive.zip/*` for the only file in it. For a torrent, make `releaseName` the file's path in the torrent with `›`
 for each slash. Give each release a different name, since Ether drops a second one of the same name.
 
-Ether checks every copy against the catalogue's checksums, so a wrong file is refused and the next copy is tried.
+With `lookup.with0` the file is copied into Retro Games and joined to the others, so list the file itself, not an archive of it.
+
+If you have to download or patch a file first, answer its `/ether/files/{id}` with `{"pending": true, "retryInMs": 1500, "job": "/ether/job/<yours>"}`.
+Ether runs that job with the release's id, and Retro Games asks again until the files are listed. An empty list means you don't have it.
+
+A `bios` lookup with `lookup.list` asks for one release listing every BIOS file you have, each path as
+`<platform>|<file name>|<crc32>|<md5>|<sha1>`. With `lookup.file`, a SHA-1, it asks for that one file.
+
+Every copy is checked against the catalogue's checksums, so a wrong file is refused and the next copy is tried.

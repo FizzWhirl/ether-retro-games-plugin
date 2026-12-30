@@ -49,6 +49,7 @@ import { chdSetAnswer, prepareChdSet, type ChdSetHint } from "../intake/chd-set.
 // @end-full
 import { setMark, setPreparedKey, sheetAbsent, type SetPreparedMark } from "../intake/set-state.ts";
 import { gameIdOf, itemIdOf, jobLabel, requestTitle, safeJson } from "../intake/request.ts";
+// @marketplace import { askForNext, isWaiting, waitForSource } from "../editions/marketplace.ts";
 import { PENDING_RETRY_MS, currentSources, debridFor, indexerChoice, isArchiveOrgProvider, play, type PlayAnswer, type PlayHints } from "../intake/play.ts";
 import { providerOptions } from "../intake/provider-options.ts";
 import { forgetNoSource, noSourceKey, rememberNoSource } from "../intake/no-source.ts";
@@ -129,7 +130,7 @@ function readHints(body: unknown): PlayHints | null {
     };
   }
   // @end-full
-  // @marketplace if (Array.isArray((hints as { chdSet?: unknown }).chdSet) || files.some((file) => /\.rap$/i.test(file.rom))) return null;
+  // @marketplace if (Array.isArray((hints as { chdSet?: unknown }).chdSet)) return null;
   const base = {
     platformSlug: String(hints.platformSlug ?? ""),
     partCount: raw.length,
@@ -221,7 +222,10 @@ async function prepareFile(
   // remembered, so the next play streams it (ADR-0032); anything else was only offered for streaming.
   // Saying "verified" for the last would be a lie about the one property this job exists to establish.
   const source = answer.sources[0];
+  // @full-only
   const matched = source !== undefined && source.blobRef === undefined && /^(verified|stream):/.test(source.id);
+  // @end-full
+  // @marketplace const matched = source !== undefined && source.blobRef === undefined;
   const note =
     source === undefined
       ? `${part.rom}: ${missedBecause(answer.reasons)}`
@@ -232,7 +236,7 @@ async function prepareFile(
           // @full-only
           ? `${part.rom}: matched by its published digest; remembered for streaming from archive.org`
           // @end-full
-          // @marketplace ? `${part.rom}: matched by its published digest`
+          // @marketplace ? `${part.rom}: from ${source.label ?? "a source plugin"}`
           : `${part.rom}: offered for streaming, not verified`;
   const found = source !== undefined && (source.blobRef !== undefined || matched);
   return { note, found, ...(answer.archive === undefined ? (hint === undefined ? {} : { archive: hint }) : { archive: answer.archive }) };
@@ -311,7 +315,10 @@ export function downloadsBeforeSearch(size: number | null | undefined): boolean 
  *     cannot be fetched inside a second is fetched here and its verdict remembered.
  */
 export async function prepareItemStep(ctx: Context): Promise<Response> {
+  // @full-only
   const reply = await prepareItemCall(ctx);
+  // @end-full
+  // @marketplace const reply = await prepareItemCall(ctx).catch((caught: unknown) => waitForSource(caught, ctx.body));
   // **The HTTP refusals the call met, for the health page** (`sources/health-log.ts`): each provider
   // names a refused request as `<url> answered <status>` in the notes this progress line joins, so one
   // read of the line notes them all, by source and status, with the game as the sample.
@@ -404,6 +411,7 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
   let others = false;
   const searchIndexers = async (): Promise<void> => {
     if (indexerPart === undefined || indexers === null) return;
+    // @marketplace if (isWaiting(ctx.body)) return;
     const listed = await indexerSources(
       ctx.host,
       { title, platformSlug, part: indexerPart },
@@ -496,6 +504,7 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
     for (let index = start; index < order.length; index += 1) {
       const part = order[index]!;
       const proved = proofKey(part) !== "" && (await checkVerified(ctx.host, proofKey(part))).blob !== null;
+      // @marketplace if (!proved) await askForNext(ctx.host, ctx.body, platformSlug, title, order.slice(index + 1), hints.files.map((file) => file.rom));
       const prepared = proved ? null : await prepareFile(ctx, part, title, platformSlug, hint, {}, hints.files.map((file) => file.rom));
       let absent = await sheetAbsent(ctx.host, part, files);
       // @full-only

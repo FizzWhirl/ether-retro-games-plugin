@@ -1,7 +1,9 @@
 // The source plugin's entry: Retro Games' finding of copies, without its library (ADR-0128).
 //
 // Ether asks it when another plugin searches category 1000 with a `rom` lookup. A search answers with the torrents
-// the owner's debrid serves and a lazy release for each other copy; opening one gives the copy's address. The one job reads where every platform's games are kept, so an answer needs no fetch.
+// the owner's debrid serves and a lazy release for each other copy; opening one gives the copy's address. A file with
+// no such copy is one release more, which a job gets (`prepared.ts`). Another job reads where every platform's games
+// are kept, so an answer needs no fetch. The `bios` lookup lists the BIOS files it can get (`bios-shelf.ts`).
 
 import { etherHost, withWriteRetry, spinWait, type Host } from "../host.ts";
 import { pageResponse, type Response } from "../http.ts";
@@ -9,7 +11,7 @@ import { deadlineMsFor } from "../intake/budget.ts";
 import { offered, type Ask, type Copy } from "../intake/offered.ts";
 import { warmMinervaListing } from "../intake/minerva-warm.ts";
 import { safeJson } from "../intake/request.ts";
-import type { Part } from "../intake/resolve.ts";
+import { proofKey, type Part } from "../intake/resolve.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { CollectionIndexer } from "../providers/collections.ts";
 import type { Context } from "../romm/routes.ts";
@@ -22,10 +24,12 @@ import { utf8Encode } from "../sources/bytes.ts";
 import { baseOf } from "../sources/names.ts";
 import { isDiscPlatform } from "../sources/platforms.ts";
 import { sha1Hex } from "../sources/sha1.ts";
+import { biosStreams, biosFiles, biosUrlOf, isBiosRelease } from "./bios-shelf.ts";
+import { OUTCOMES, PREPARE_JOB, heldFile, prepareStep, preparedCopy, preparedFiles } from "./prepared.ts";
 
 const NAME = "Retro Games Sources";
-/** The copies offered of one file, under the day they were, so that old ones are deleted by their key alone. */
-const OFFERS = "offers:v1:";
+/** One file asked for and the copies offered of it, under the day they were, so that old ones are deleted by their key alone. */
+const OFFERS = "offers:v2:";
 const OFFER_DAYS = 7;
 const DAY_MS = 24 * 60 * 60_000;
 /** A platform's sets are read again after this long. */
@@ -34,6 +38,8 @@ const INDEX_FRESH_MS = 7 * DAY_MS;
 const WANTED = "wanted:v1:platforms";
 const WANTED_MAX = 20;
 const INDEX_JOB = "/ether/job/index";
+/** The last part of the id of the release a job gets the file for, where a copy has its number. */
+const PREPARED = "p";
 /** Ether waits ten seconds for a search and as long for a listing. */
 const ANSWER_MS = 8_000;
 
@@ -51,18 +57,25 @@ async function stored<T>(host: Host, key: string): Promise<T | null> {
 const today = (): number => Math.floor(Date.now() / DAY_MS);
 const indexOf = (host: Host): CollectionIndexer => new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
 
+/** The names a `with` field holds: what they all begin with, then the rest of each, between bars. */
+function namesIn(field: string): string[] {
+  const [start = "", ...rest] = field.split("|");
+  return rest.map((name) => `${start}${name}`);
+}
+
 /** The file a lookup names, or null when it is not one: `check` is `<size>:<crc32>:<sha1>[,<sha1>…]`. */
 export function askOf(get: (key: string) => string): Ask | null {
   const [size = "", crc32 = "", digests = ""] = get("lookup.check").split(":");
   const [sha1 = "", ...alt] = digests.split(",").filter(Boolean);
   const [platform, rom, kind, sets] = ["platform", "file", "kind", "sets"].map((field) => get(`lookup.${field}`));
+  const names = [0, 1, 2, 3].flatMap((at) => namesIn(get(`lookup.with${at}`)));
   if (!platform || !rom || (sha1 === "" && crc32 === "")) return null;
   const part = {
     rom, sha1, crc32,
     size: Number(size) > 0 ? Number(size) : null,
     ...(alt.length > 0 ? { alt } : {}), ...(kind ? { kind } : {}), ...(sets ? { sets: sets.split(",") } : {}),
   } as Part;
-  return { platform, title: get("lookup.title"), part };
+  return { platform, title: get("lookup.title"), part, ...(names.length > 0 ? { set: names } : {}) };
 }
 
 async function want(host: Host, platform: string): Promise<void> {
@@ -71,10 +84,12 @@ async function want(host: Host, platform: string): Promise<void> {
 }
 
 async function search(host: Host, get: (key: string) => string, until: number): Promise<Response> {
+  if (get("lookup") === "bios") return answer(200, { streams: biosStreams(NAME, get("lookup.file")) });
   const ask = get("lookup") === "rom" ? askOf(get) : null;
   if (ask === null) return answer(200, { streams: [] });
   await want(host, ask.platform);
-  const { torrents, copies } = await offered(host, ask, until);
+  const held = (await heldFile(host, ask)) !== null;
+  const { torrents, copies, preparable } = held ? { torrents: [], copies: [], preparable: true } : await offered(host, ask, until);
   const { rom, size } = ask.part;
   const about = size === null ? {} : { size };
   const streams: object[] = torrents.map(({ infoHash, path }) => {
@@ -82,32 +97,78 @@ async function search(host: Host, get: (key: string) => string, until: number): 
     const file = path.includes("/") ? path : `./${path}`;
     return { name: NAME, infoHash, behaviorHints: { filename: baseOf(path) }, ether: { releaseName: file.replace(/\//g, "›"), ...about } };
   });
-  if (copies.length > 0) {
+  const prepares = preparable && proofKey(ask.part) !== "";
+  if (copies.length > 0 || prepares) {
     // One release a copy: Ether goes on to the next when one does not open, and drops a second of one name.
     const key = `${today()}.${sha1Hex(utf8Encode(JSON.stringify(ask))).slice(0, 24)}`;
-    await host.kv.put(`${OFFERS}${key}`, JSON.stringify(copies));
-    for (const at of copies.keys()) streams.push({ name: NAME, ether: { lazy: true, id: `${key}.${at}`, releaseName: `${rom.replace(/\//g, "›")}${at === 0 ? "" : ` (copy ${at + 1})`}`, ...about } });
+    await host.kv.put(`${OFFERS}${key}`, JSON.stringify({ ask, copies } satisfies Offer));
+    const ids = [...copies.keys(), ...(prepares ? [PREPARED] : [])];
+    for (const [at, id] of ids.entries()) streams.push({ name: NAME, ether: { lazy: true, id: `${key}.${id}`, releaseName: `${rom.replace(/\//g, "›")}${at === 0 ? "" : ` (copy ${at + 1})`}`, ...about } });
   }
-  console.log(`[search] ${ask.platform} ${rom}: ${torrents.length} torrents, ${copies.length} copies`);
+  console.log(`[search] ${ask.platform} ${rom}: ${torrents.length} torrents, ${copies.length} copies${held ? ", held" : prepares ? ", or a job" : ""}`);
   return answer(200, { streams });
 }
 
-/** The copy a lazy release stands for, or null once it is no longer kept. */
-async function copyOf(host: Host, id: string): Promise<Copy | null> {
+/** What was offered of one file. */
+interface Offer {
+  ask: Ask;
+  copies: Copy[];
+  /** When each copy was last opened, by its place. */
+  opened?: Record<string, number>;
+}
+
+/**
+ * Ether gives a copy 30 seconds to open and keeps offering it, so one asked for again this long after is taken to have
+ * failed. Sooner is the same download going on.
+ */
+const FAILED_AFTER_MS = 25_000;
+const FAILED_WITHIN_MS = 4 * 60_000;
+
+/** Note that a copy is opened now, and answer whether its last opening failed. */
+async function failedLately(host: Host, id: string): Promise<boolean> {
   const at = id.lastIndexOf(".");
-  return (await stored<Copy[]>(host, `${OFFERS}${id.slice(0, at)}`))?.[Number(id.slice(at + 1))] ?? null;
+  const [key, place] = [`${OFFERS}${id.slice(0, at)}`, id.slice(at + 1)];
+  const offer = await stored<Offer>(host, key);
+  if (offer === null) return false;
+  const since = Date.now() - (offer.opened?.[place] ?? 0);
+  if (since < FAILED_AFTER_MS) return false;
+  await host.kv.put(key, JSON.stringify({ ...offer, opened: { ...offer.opened, [place]: Date.now() } } satisfies Offer));
+  return since < FAILED_WITHIN_MS;
+}
+
+/** What a lazy release stands for, a copy or the file a job gets, or null once it is no longer kept. */
+async function offerOf(host: Host, id: string): Promise<{ copy: Copy } | { ask: Ask } | null> {
+  const at = id.lastIndexOf(".");
+  const offer = await stored<Offer>(host, `${OFFERS}${id.slice(0, at)}`);
+  if (offer === null) return null;
+  if (id.slice(at + 1) === PREPARED) return { ask: offer.ask };
+  const copy = offer.copies[Number(id.slice(at + 1))];
+  return copy === undefined ? null : { copy };
 }
 
 async function files(host: Host, id: string): Promise<Response> {
-  const copy = await copyOf(host, id);
+  if (isBiosRelease(id)) return answer(200, { files: biosFiles(id) });
+  const offer = await offerOf(host, id);
+  if (offer !== null && "ask" in offer) return answer(200, await preparedFiles(host, offer.ask));
+  const copy = offer?.copy ?? null;
   return answer(200, { files: copy === null ? [] : [{ path: copy.path, ...(copy.size === undefined ? {} : { size: copy.size }) }] });
 }
 
 async function open(host: Host, id: string): Promise<Response> {
-  const copy = await copyOf(host, id);
+  const offer = isBiosRelease(id) ? { copy: biosUrlOf(id) } : await offerOf(host, id);
+  // Told that a copy is gone, Ether asks the library again, which then asks for the file itself.
+  const copy = offer === null ? null : "ask" in offer ? await preparedCopy(host, offer.ask) : (await failedLately(host, id)) ? null : offer.copy;
+  if (copy !== null && "blob" in copy) return answer(200, { blobRef: copy.blob });
   if (copy === null) return answer(404, { error: { code: "not_offered", message: "This copy is no longer offered" } });
   const [signed] = await signSources<SignableSource>(host, [{ url: copy.url }]);
   return answer(200, { url: signed!.url, ...(signed!.headers === undefined ? {} : { headers: signed!.headers }) });
+}
+
+/** One step of the job Ether runs for a release whose listing said *pending*: it names the release in the call. */
+async function prepare(ctx: Context, body: string): Promise<Response> {
+  const { release = "", continuation } = (safeJson(body) as { release?: string; continuation?: unknown } | null) ?? {};
+  const offer = await offerOf(ctx.host, release);
+  return answer(200, offer !== null && "ask" in offer ? await prepareStep(ctx, offer.ask, continuation) : { done: true, progress: "This file is no longer asked for." });
 }
 
 /** One step of the job: a platform's sets, the platforms asked for lately first and disc platforms last, then the torrent sets' listings. */
@@ -130,6 +191,7 @@ async function readStep(ctx: Context, body: string): Promise<Response> {
   const listing = await warmMinervaListing(host, slugs, Date.now() + 40_000).catch(() => null);
   if (listing?.progressed) return next(listing.note);
   for (const key of await host.kv.list(OFFERS)) if (Number(key.slice(OFFERS.length).split(".")[0]) < today() - OFFER_DAYS) await host.kv.delete(key);
+  for (const key of await host.kv.list(OUTCOMES)) if (((await stored<{ until: number }>(host, key))?.until ?? 0) < Date.now() - DAY_MS) await host.kv.delete(key);
   return answer(200, { done: true, progress: failed.length === 0 ? "Up to date." : `Could not read ${failed.length} of ${slugs.length} platforms. They are tried again within 15 minutes.` });
 }
 
@@ -157,7 +219,7 @@ export async function handle(request: RawRequest): Promise<Response> {
   const { route, query } = splitPath(request.path ?? "/");
   const headers = headerMap(request.headers);
   const deadlineAt = Date.now() + deadlineMsFor(route, headers);
-  const job = route === INDEX_JOB;
+  const job = route.startsWith("/ether/job/");
   const host = withWriteRetry(etherHost(), { deadlineAt, retry: job });
   bindCall(host, { deadlineAt, viewer: !job, pause: spinWait });
   const asked = { ...(query as unknown as Record<string, unknown>), ...((request.query ?? {}) as Record<string, unknown>) };
@@ -172,7 +234,9 @@ export async function handle(request: RawRequest): Promise<Response> {
     if (route.startsWith("/ether/files/")) return await files(host, decodeURIComponent(route.slice(13)));
     if (route.startsWith("/ether/open/")) return await open(host, decodeURIComponent(route.slice(12)));
     if (route === "/ether/schedule/index") return answer(200, { job: INDEX_JOB, title: "Finding where games are kept" });
-    if (job) return await readStep(ctx, typeof request.body === "string" ? request.body : JSON.stringify(request.body ?? {}));
+    const body = typeof request.body === "string" ? request.body : JSON.stringify(request.body ?? {});
+    if (route === INDEX_JOB) return await readStep(ctx, body);
+    if (route === PREPARE_JOB) return await prepare(ctx, body);
     if (route === "/ether/health") return answer(200, { status: "ok", reason: "" });
     if (route === "/ether/configure") return answer(200, { errors: {} });
     if (route === "/ether/test") return await test(host);

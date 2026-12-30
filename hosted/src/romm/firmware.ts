@@ -25,14 +25,14 @@ import { platformId } from "./payload.ts";
 /** The parsed manifest, built once. */
 let parsed: Manifest | null = null;
 
-function manifest(): Manifest {
+export function firmwareManifest(): Manifest {
   if (parsed === null) parsed = parseManifest(BIOS_MANIFEST_JSON);
   return parsed;
 }
 
 /** A store over the embedded manifest. */
 export async function firmwareStore(_host: Host): Promise<FirmwareStore> {
-  return new FirmwareStore(manifest());
+  return new FirmwareStore(firmwareManifest());
 }
 
 /**

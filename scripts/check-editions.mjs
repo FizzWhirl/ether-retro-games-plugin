@@ -60,8 +60,8 @@ function marketplace() {
 function sources() {
   equal(manifest.id, `${full.id}-sources`);
   equal(manifest.version, full.version);
-  deepEqual(keys, removedSettings.filter((key) => key !== "sourceNoPayStation"));
-  deepEqual(manifest.ether.permissions.network.filter((host) => /playstation|tic80|igdb/.test(host)), []);
+  deepEqual(keys, removedSettings);
+  deepEqual(manifest.ether.permissions.network.filter((host) => /tic80|igdb/.test(host)), []);
   deepEqual(manifest.ether.permissions.secrets, ["archiveOrgPassword"]);
   deepEqual(manifest.ether.capabilities, ["kind_resolver", "stream_source"]);
   deepEqual(Object.keys(manifest.ether.contributes), ["source", "mediaKinds", "setup"]);

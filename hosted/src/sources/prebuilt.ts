@@ -225,6 +225,8 @@ async function adoptWithHolders(
   if (
     installed !== null &&
     installed.format === format &&
+    // @marketplace // A catalogue the full plugin left names where its lists came from, and would be imported again for ever.
+    // @marketplace installed.source.url === "" &&
     installed.blob?.ref === ref &&
     installed.metadata?.ref === metadataRef &&
     (await store.probe(slug, installed))

@@ -50,7 +50,7 @@ const editions = {
     });
     step("sources").title = "Add your own indexers";
     step("sources").body = "Your indexers and debrid service can find more games, often faster.";
-    step("game").body = "On the device, open a game that is one file and download it. The first one can take a few minutes while a copy is found and checked.";
+    step("game").body = "On the device, open a game and download it. The first one can take a few minutes while a copy is found and checked.";
     for (const group of settings.groups) {
       group.fields = group.fields.filter((field) => !removedSettings.includes(field.key));
       if (group.id === "sources") group.description = "TIC-80 games come from the TIC-80 website. Others come from your indexers and any source plugin you install.";
@@ -70,14 +70,14 @@ const editions = {
     ether.summary = "Finds downloads for retro games";
     ether.capabilities = ["kind_resolver", "stream_source"];
     ether.schedule = [{ call: "/ether/schedule/index", every: "15m" }];
-    permissions.network = permissions.network.filter((host) => !["hasheous.org", "tic80.com", "nopaystation.com", "*.dl.playstation.net", "id.twitch.tv", "api.igdb.com", "retroachievements.org"].includes(host));
+    permissions.network = permissions.network.filter((host) => !["hasheous.org", "tic80.com", "id.twitch.tv", "api.igdb.com", "retroachievements.org"].includes(host));
     permissions.secrets = ["archiveOrgPassword"];
     delete permissions.catalog;
     delete permissions.ai;
     const [kind, ...temporary] = contributes.mediaKinds;
     const account = contributes.setup.steps.find((step) => step.key === "account");
     ether.contributes = {
-      source: { class: "indexer", scope: "shared", abilities: ["search"], search: { categories: [1000], lookups: ["rom"], background: true } },
+      source: { class: "indexer", scope: "shared", abilities: ["search"], search: { categories: [1000], lookups: ["rom", "bios"], background: true } },
       // Ether v0.4.2 caches files only for a kind with a library: this one holds the lists of where games are, and no
       // games, so no app shows it. Drop `library` once the oldest Ether supported caches without one (ADR-0128).
       mediaKinds: [{ key: kind.key, label: "Retro game sources", library: { name: "Retro game sources" }, present: noApps, levels: kind.levels, fields: [], match: kind.match }, ...temporary],
@@ -101,7 +101,7 @@ const editions = {
     };
     delete ether.strings;
     settings.groups = settings.groups
-      .map((group) => ({ ...group, fields: group.fields.filter((field) => removedSettings.includes(field.key) && field.key !== "sourceNoPayStation") }))
+      .map((group) => ({ ...group, fields: group.fields.filter((field) => removedSettings.includes(field.key)) }))
       .filter((group) => group.fields.length > 0);
   },
 };

@@ -9,6 +9,7 @@
 // its `origin`, which is the plugin's own.
 
 // @marketplace import { offeredCopies } from "../editions/marketplace.ts";
+// @marketplace import { sourcePluginIds } from "./source-plugins.ts";
 // @full-only
 import { mayBePatched } from "./patched.ts";
 // @end-full
@@ -597,7 +598,10 @@ export async function indexerChoice(host: Host): Promise<IndexerChoice> {
 
 /** The owner's sources as a "no source" verdict is recorded under (`sourcesPrint`). */
 export async function currentSources(host: Host): Promise<string> {
+  // @full-only
   return sourcesPrint((await providerOptions(host)).enabled, await indexerChoice(host));
+  // @end-full
+  // @marketplace return sourcesPrint([...((await providerOptions(host)).enabled ?? []), ...(await sourcePluginIds(host))], await indexerChoice(host));
 }
 
 /**

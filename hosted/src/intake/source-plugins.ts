@@ -3,14 +3,21 @@
 // This plugin names no source. It asks Ether for one file by its catalogue checksums, through Ether's category
 // search with a `rom` lookup (`contributes.source.search`), and Ether asks every installed plugin that declares it.
 // An answer is a lazy release holding the file, or a torrent the owner's debrid serves; Ether opens either, and
-// checks the bytes against the digests declared here before the device gets them.
+// checks the bytes against the digests declared here before the device gets them. A release may be *pending* while the
+// source plugin gets its file.
+//
+// A file of a game of several is copied into this plugin's own cache by `prepare-item` and checked there, since the
+// device gets them as one ZIP.
 
-import type { Host } from "../host.ts";
+import type { FetchCacheRequest, Host } from "../host.ts";
+import { LIBRARY_KEY } from "../library.ts";
 import { UNPACKED_IN_TIME_BYTES } from "../limits.ts";
 import { romMime, type Part, type ResolveResponse } from "./resolve.ts";
+import { BlobStore, guardedCacheWrite } from "../sources/blob.ts";
 import { utf8Encode } from "../sources/bytes.ts";
 import { containerFormat } from "../sources/containers.ts";
 import { STREAM_VERIFIED_ABOVE } from "../sources/debrid.ts";
+import { debridPassedBy, noteDebridOffered } from "../sources/debrid-offers.ts";
 import { declaredDigests } from "../sources/declared.ts";
 import { releaseHolds } from "../sources/release-files.ts";
 import type { PlayableSource } from "../sources/verify.ts";
@@ -32,6 +39,33 @@ export interface WantedFile {
   platformSlug: string;
   title: string;
   part: Part;
+  /** The names of all the game's files, when only the file itself will do and not an archive of it. */
+  set?: readonly string[];
+}
+
+/** Thrown by a job's look for a file while a source plugin is still getting it (`started`), or has yet to answer: the job asks again soon. */
+export class StillPreparing extends Error {
+  readonly started: boolean;
+  constructor(file: string, started: boolean) {
+    super(file);
+    this.started = started;
+  }
+}
+
+/** A file's offers as `debridPassedBy` keeps them: asked for again soon after one, the copy did not open. */
+const offerKey = ({ platformSlug, part }: WantedFile): string => `plugin:${platformSlug}:${part.sha1 || part.crc32}`;
+
+/**
+ * The file as a source plugin is asked for it now. Its copies that open where they are come first; when one offered a
+ * moment ago did not open, or was another file, the source plugin gets the file itself instead.
+ */
+export async function wantedNow(host: Host, wanted: WantedFile): Promise<WantedFile> {
+  const passed = await debridPassedBy(host, offerKey(wanted), Date.now(), { platform: wanted.platformSlug, sample: wanted.title, source: "a source plugin" });
+  return passed === null ? wanted : { ...wanted, set: [wanted.part.rom] };
+}
+
+export async function noteOffer(host: Host, wanted: WantedFile): Promise<void> {
+  if (wanted.set === undefined) await noteDebridOffered(host, offerKey(wanted));
 }
 
 interface Candidate {
@@ -51,6 +85,8 @@ interface Found {
 }
 
 interface Listed {
+  /** The source plugin is still getting the release. */
+  started?: boolean;
   candidates?: Array<{ files?: Array<{ path?: string; size?: number }> }>;
 }
 
@@ -61,10 +97,29 @@ export function lookupField(text: string): string {
   return out;
 }
 
+/** Ether takes eight fields in a lookup, and four of them may hold names. */
+const MAX_NAME_FIELDS = 4;
+const MAX_FIELDS = 8;
+
+/** The names of a game's files as fields: what they all begin with, then the rest of each, between bars. Those that do not fit are left out. */
+function nameFields(names: readonly string[], room: number): Record<string, string> {
+  let start = names[0] ?? "";
+  while (!names.every((name) => name.startsWith(start))) start = start.slice(0, -1);
+  start = lookupField(start).slice(0, 120);
+  const fields: string[] = [];
+  for (const name of names) {
+    const rest = `|${name.slice(start.length)}`;
+    const last = fields[fields.length - 1];
+    if (last !== undefined && utf8Encode(last + rest).length <= 250) fields[fields.length - 1] = last + rest;
+    else if (fields.length < room && utf8Encode(start + rest).length <= 250) fields.push(start + rest);
+  }
+  return Object.fromEntries(fields.map((field, at) => [`with${at}`, field]));
+}
+
 /** The lookup's fields: `check` is `<size>:<crc32>:<sha1>[,<sha1>…]`, whatever the catalogue has of it. */
-export function lookupFields({ platformSlug, title, part }: WantedFile): Record<string, string> {
+export function lookupFields({ platformSlug, title, part, set }: WantedFile): Record<string, string> {
   const sha1s = [part.sha1, ...(part.alt ?? [])].filter(Boolean).slice(0, 5).join(",");
-  return {
+  const fields = {
     platform: platformSlug,
     title: lookupField(title),
     file: lookupField(part.rom),
@@ -72,6 +127,7 @@ export function lookupFields({ platformSlug, title, part }: WantedFile): Record<
     ...(part.kind ? { kind: part.kind } : {}),
     ...(part.sets?.length ? { sets: lookupField(part.sets.join(",")) } : {}),
   };
+  return set === undefined ? fields : { ...fields, ...nameFields(set, Math.min(MAX_NAME_FIELDS, MAX_FIELDS - Object.keys(fields).length)) };
 }
 
 /** `Game.zip/Game.sfc` as the archive and its member; `Game.zip/*` as an archive of one file; a plain path as itself. */
@@ -86,38 +142,55 @@ export function memberOf(path: string): Pick<PlayableSource, "container"> & { fi
 const none = new Map<string, number>();
 const NONE_FOR_MS = 20_000;
 
+/** Files asked for ahead of their turn lately, by checksum. */
+const ahead = new Map<string, number>();
+const AHEAD_FOR_MS = 60_000;
+
 export function forgetSourcePlugins(): void {
   none.clear();
+  ahead.clear();
 }
 
-const ask = async <T>(host: Host, query: Record<string, unknown>): Promise<T> => (await (host.sources!.resolve as (query: Record<string, unknown>) => unknown)(query)) as T;
+export const askSources = async <T>(host: Host, query: Record<string, unknown>): Promise<T> => (await (host.sources!.resolve as (query: Record<string, unknown>) => unknown)(query)) as T;
 
 /** Whether a candidate is one this plugin can open: a lazy release, or a torrent whose name is a path in it. */
 const answers = (each: Candidate): boolean => each.pluginRelease !== undefined || (each.infoHash !== undefined && each.title?.includes("›") === true);
 
-async function search(host: Host, wanted: WantedFile, skip: readonly string[], timeoutMs: number): Promise<{ candidates: Candidate[]; waiting: boolean }> {
-  // Ether lists a source plugin among the indexers, under its own id. An install with none has nobody to ask.
-  const { indexers = [] } = (await ask<Found | null>(host, { kind: "indexers" })) ?? {};
-  const onlyIndexers = indexers.map((each) => each.indexerId ?? "").filter((id) => id.startsWith("plugin:") && !skip.includes(id)).slice(0, MAX_FILTERS);
-  if (onlyIndexers.length === 0) return { candidates: [], waiting: false };
-  const found = await ask<Found | null>(host, {
-    kind: "indexer_search",
-    query: `${wanted.title || wanted.part.rom} ${wanted.platformSlug}`,
-    category: ROM_CATEGORY,
-    firstResults: true,
-    timeoutMs,
-    lookup: { type: ROM_LOOKUP, fields: lookupFields(wanted) },
-    onlyIndexers,
-  });
-  return { candidates: (found?.candidates ?? []).filter(answers).slice(0, MAX_COPIES), waiting: (found?.pending ?? []).length > 0 };
+/** The installed source plugins, which Ether lists among the indexers under their own ids, but for those in `skip`. */
+export async function sourcePluginIds(host: Host, skip: readonly string[] = []): Promise<string[]> {
+  if (host.sources === undefined) return [];
+  const { indexers = [] } = (await askSources<Found | null>(host, { kind: "indexers" })) ?? {};
+  return indexers.map((each) => each.indexerId ?? "").filter((id) => id.startsWith("plugin:") && !skip.includes(id)).slice(0, MAX_FILTERS);
 }
 
-async function lazySource(host: Host, candidate: Candidate): Promise<Partial<PlayableSource> | null> {
-  const listed = await ask<Listed | null>(host, { kind: "release_files", candidate });
-  const path = listed?.candidates?.[0]?.files?.[0]?.path;
+/** What the source plugins answer to one lookup; an install with none has nobody to ask. */
+export async function searchSources(host: Host, query: string, lookup: { type: string; fields: Record<string, string> }, skip: readonly string[], timeoutMs: number): Promise<Found> {
+  const onlyIndexers = await sourcePluginIds(host, skip);
+  if (onlyIndexers.length === 0) return {};
+  return (await askSources<Found | null>(host, { kind: "indexer_search", query, category: ROM_CATEGORY, firstResults: true, timeoutMs, lookup, onlyIndexers })) ?? {};
+}
+
+async function search(host: Host, wanted: WantedFile, skip: readonly string[], timeoutMs: number): Promise<{ candidates: Candidate[]; waiting: boolean }> {
+  const query = `${wanted.title || wanted.part.rom} ${wanted.platformSlug}`;
+  const found = await searchSources(host, query, { type: ROM_LOOKUP, fields: lookupFields(wanted) }, skip, timeoutMs);
+  return { candidates: (found.candidates ?? []).filter(answers).slice(0, MAX_COPIES), waiting: (found.pending ?? []).length > 0 };
+}
+
+/** The files of a source plugin's release, or `preparing` while it is still getting them. */
+export async function releaseFiles(host: Host, candidate: Candidate): Promise<Array<{ path: string; size?: number }> | "preparing"> {
+  const listed = await askSources<Listed | null>(host, { kind: "release_files", candidate });
+  if (listed?.started === true) return "preparing";
+  return (listed?.candidates?.[0]?.files ?? []).flatMap(({ path, ...rest }) => (path === undefined ? [] : [{ path, ...rest }]));
+}
+
+async function lazySource(host: Host, candidate: Candidate): Promise<Partial<PlayableSource> | "preparing" | null> {
+  const files = await releaseFiles(host, candidate);
+  if (files === "preparing") return files;
+  const [{ path, size } = {}] = files;
   if (path === undefined) return null;
   const { file, ...inside } = memberOf(path);
-  return { origin: "plugin", id: `plugin:${candidate.pluginRelease!.id}`, label: candidate.indexer ?? "Source plugin", release: { candidate: candidate as never, file }, ...inside };
+  // Another good copy may have another size than the catalogue's own.
+  return { ...(size === undefined || inside.container !== undefined ? {} : { size }), origin: "plugin", id: `plugin:${candidate.pluginRelease!.id}`, label: candidate.indexer ?? "Source plugin", release: { candidate: candidate as never, file }, ...inside };
 }
 
 /** A torrent's release name is the file's path in it, its slashes written `›`: Ether keeps only a name's last segment. */
@@ -136,13 +209,21 @@ async function torrentSource(host: Host, candidate: Candidate): Promise<Partial<
   };
 }
 
-/** The copies the installed source plugins offer of one file, but for those the owner has indexer search `skip`; null when there is none. */
-export async function fromSourcePlugins(host: Host, wanted: WantedFile, skip: readonly string[], deadlineAt: number): Promise<ResolveResponse | null> {
+const wordsOf = (caught: unknown): string => String((caught as { message?: unknown })?.message ?? caught).slice(0, 200);
+
+/**
+ * The copies the installed source plugins offer of one file, but for those the owner has indexer search `skip`; null when
+ * there is none. *Pending* when none opens yet and a source plugin is getting one.
+ */
+export async function fromSourcePlugins(host: Host, wanted: WantedFile, skip: readonly string[], deadlineAt: number): Promise<(ResolveResponse & { unanswered?: true }) | null> {
   const { part } = wanted;
   const left = deadlineAt - Date.now();
-  if (host.sources === undefined || (!part.sha1 && !part.crc32) || left < LAST_READ_MS) return null;
+  if (host.sources === undefined || (!part.sha1 && !part.crc32)) return null;
   const file = `${wanted.platformSlug}:${part.sha1 || part.crc32}`;
   if (Date.now() - (none.get(file) ?? 0) < NONE_FOR_MS) return null;
+  // Ether asks once more as its wait for a job runs out, with no time left to look: that is no answer.
+  const unanswered = { sources: [], reasons: ["A source plugin has yet to answer"], pending: { platformSlug: wanted.platformSlug }, unanswered: true as const };
+  if (left < LAST_READ_MS) return unanswered;
   const { candidates, waiting } = await search(host, wanted, skip, Math.max(1_000, Math.min(SEARCH_MS, left - 500)));
   const about = {
     pattern: "release",
@@ -151,22 +232,94 @@ export async function fromSourcePlugins(host: Host, wanted: WantedFile, skip: re
     ...declaredDigests({ sha1: part.sha1, crc32: part.crc32, alt: part.alt ?? [] }),
   };
   const sources: PlayableSource[] = [];
+  const failed: string[] = [];
+  let preparing = false;
+  let unread = waiting;
   for (const candidate of candidates) {
-    if (deadlineAt - Date.now() < LAST_READ_MS) break;
+    if (deadlineAt - Date.now() < LAST_READ_MS) {
+      unread = true;
+      break;
+    }
     // One plugin that fails is no reason to pass by another's copy.
     const read = candidate.pluginRelease !== undefined ? lazySource : candidate.infoHash !== undefined ? torrentSource : null;
     const copy = await read?.(host, candidate).catch((caught: unknown) => {
-      console.log(`[source-plugins] ${part.rom}: ${String((caught as { message?: unknown })?.message ?? caught).slice(0, 200)}`);
+      console.log(`[source-plugins] ${part.rom}: ${wordsOf(caught)}`);
+      failed.push(wordsOf(caught));
       return null;
     });
+    if (copy === "preparing") {
+      preparing = true;
+      continue;
+    }
     // Ether reads a file of up to `maxBytes` whole before it serves a byte, and streams a larger one. An archive's member
     // cannot be streamed.
     if (copy) sources.push({ ...about, maxBytes: copy.container === undefined ? STREAM_VERIFIED_ABOVE : UNPACKED_IN_TIME_BYTES, ...copy } as PlayableSource);
   }
-  console.log(`[source-plugins] ${part.rom}: ${candidates.length} answers, ${sources.length} usable`);
+  console.log(`[source-plugins] ${part.rom}: ${candidates.length} answers, ${sources.length} usable${preparing ? ", one on its way" : ""}`);
   if (sources.length > 0) return { sources, reasons: [] };
-  if (waiting) return null;
+  if (preparing) return { sources, reasons: ["A source plugin is getting this file"], pending: { platformSlug: wanted.platformSlug } };
+  if (failed.length > 0) return { sources, reasons: failed };
+  if (unread) return unanswered;
   if (none.size > 200) none.clear();
   none.set(file, Date.now());
   return null;
+}
+
+/** Ether runs three jobs of a plugin at once: the file waited for, and the next two. */
+const AHEAD_FILES = 2;
+
+/** Have the source plugins start on the next files of a set while one is waited for, so the set takes the time of its slowest. */
+export async function askAhead(host: Host, wanted: Omit<WantedFile, "part">, next: readonly Part[], skip: readonly string[]): Promise<void> {
+  for (const part of next.slice(0, AHEAD_FILES)) {
+    const digest = part.sha1 || part.crc32;
+    if (!digest || Date.now() - (ahead.get(digest) ?? 0) < AHEAD_FOR_MS) continue;
+    if (ahead.size > 200) ahead.clear();
+    ahead.set(digest, Date.now());
+    try {
+      const { candidates } = await search(host, { ...wanted, part }, skip, JOB_SEARCH_MS);
+      for (const candidate of candidates) if (candidate.pluginRelease !== undefined && (await releaseFiles(host, candidate)) === "preparing") break;
+    } catch (caught) {
+      console.log(`[source-plugins] ${part.rom}: ${wordsOf(caught)}`);
+    }
+  }
+}
+
+/** The time a job allows one search. */
+const JOB_SEARCH_MS = 9_000;
+
+/**
+ * One file of a game of several, from a source plugin into this plugin's cache, for a job. The first copy with the
+ * catalogue's checksum is kept and answered; without one, why not. Throws {@link StillPreparing} while a source plugin
+ * is getting it. `limit` is the owner's, in bytes.
+ */
+export async function fetchFromSourcePlugins(host: Host, wanted: WantedFile, skip: readonly string[], limit: number): Promise<{ blob: string; size: number; from: string } | { reason: string }> {
+  const { part } = wanted;
+  const { candidates, waiting } = await search(host, wanted, skip, JOB_SEARCH_MS);
+  const digests = [part.sha1, ...(part.alt ?? [])].filter(Boolean).map((sha1) => sha1.toLowerCase());
+  const reasons: string[] = [];
+  let preparing = false;
+  for (const candidate of candidates) {
+    if (candidate.pluginRelease === undefined) continue;
+    try {
+      const files = await releaseFiles(host, candidate);
+      if (files === "preparing") preparing = true;
+      const [file] = files === "preparing" ? [] : files;
+      // An archive's member is no file to copy: only a play has Ether open one.
+      if (file === undefined || memberOf(file.path).container !== undefined) continue;
+      if ((file.size ?? 0) > limit) {
+        reasons.push("The copy is above your download limit");
+        continue;
+      }
+      const request = { release: candidate.pluginRelease, file: file.path, libraryKey: LIBRARY_KEY, name: part.rom } as unknown as FetchCacheRequest;
+      const got = await guardedCacheWrite(host, async () => await host.http.fetchToCache(request));
+      const same = digests.length > 0 ? digests.includes(got.sha1.toLowerCase()) : got.crc32.toLowerCase() === part.crc32.toLowerCase() && got.size === part.size;
+      if (same) return { blob: got.blob, size: got.size, from: candidate.indexer ?? "Source plugin" };
+      reasons.push("A source plugin's copy has another checksum");
+      await new BlobStore(host, LIBRARY_KEY).discard([got.blob], "a source plugin's copy with another checksum");
+    } catch (caught) {
+      reasons.push(wordsOf(caught));
+    }
+  }
+  if (preparing || (waiting && reasons.length === 0)) throw new StillPreparing(part.rom, preparing);
+  return { reason: reasons[0] ?? "No source plugin has it" };
 }
