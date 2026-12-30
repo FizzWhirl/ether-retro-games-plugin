@@ -99,8 +99,9 @@ async function basisOf(host: Host, slug: string, sets: string, catalogue: string
 /**
  * Work on the first platform of `slugs` that needs it until `stopAt`; null when every one is up to date. The platforms in
  * `first` come before the others, and one with fewer games before one with more: Commodore 64 has nearly as many as all the rest.
+ * One that fails is added to `failed` and passed by, so that it holds up no other.
  */
-export async function stockStep(host: Host, slugs: readonly string[], stopAt: number, first: ReadonlySet<string> = new Set(), most = Number.POSITIVE_INFINITY): Promise<string | null> {
+export async function stockStep(host: Host, slugs: readonly string[], stopAt: number, first: ReadonlySet<string> = new Set(), most = Number.POSITIVE_INFINITY, failed: string[] = []): Promise<string | null> {
   const listed = (await stored<string[]>(host, LISTED)) ?? [];
   const base = prebuiltBase(INGEST_FORMAT);
   const catalogue = await prebuiltIndex(host, base, INGEST_FORMAT);
@@ -109,29 +110,42 @@ export async function stockStep(host: Host, slugs: readonly string[], stopAt: nu
   // The largest takes hours and most take seconds, so one that was asked for does not hold up every other. Asked again
   // each step, and each platform keeps its own place: one just asked for comes before the one being worked out.
   const turn = (slug: string): number => catalogue.platforms[slug]!.games / (first.has(slug) ? ASKED_FIRST : 1);
-  const order = slugs.filter((slug) => listed.includes(slug) && catalogue.platforms[slug] !== undefined && turn(slug) <= most)
+  const order = slugs.filter((slug) => listed.includes(slug) && catalogue.platforms[slug] !== undefined && turn(slug) <= most && !failed.includes(slug))
     .sort((a, b) => turn(a) - turn(b));
   for (const slug of order) {
-    // No sets are read with the Internet Archive off: the other sources' part is worked out alone.
-    if (archiveOn && (await indexer.builtAt(slug)) === null) continue;
-    const kept = await stored<Kept>(host, `${STOCK}${slug}`);
-    const basis = await basisOf(host, slug, archiveOn ? await indexer.contents(slug) : "", catalogue.platforms[slug]!.sha256);
-    if (kept?.basis !== basis || !(await stands(host, kept))) {
-      try {
-        const run = await stored<Run>(host, `${RUN}${slug}`);
-        return await gamesStep(host, slug, basis, run?.basis === basis ? run : null, kept, indexer, stopAt);
-      } catch (caught) {
-        if (!blobGone(caught)) throw caught;
-        // The cache let go of what the slices before this one worked out.
-        await host.kv.delete(`${RUN}${slug}`);
-        return `${slug}: starting again`;
-      }
-    }
-    const week = Math.floor(Date.now() / WEEK_MS);
-    if (EXTRAS_SETS[slug] !== undefined && kept.extras?.week !== week) {
-      const note = await extrasStep(host, slug, kept, week, stopAt);
+    try {
+      const note = await platformStep(host, slug, catalogue.platforms[slug]!.sha256, indexer, archiveOn, stopAt);
       if (note !== null) return note;
+    } catch (caught) {
+      failed.push(slug);
+      const reason = `${slug}: ${String((caught as { message?: unknown })?.message ?? caught).slice(0, 200)}`;
+      console.log(`[stock] ${reason}`);
+      if (Date.now() >= stopAt) return reason;
     }
+  }
+  return null;
+}
+
+/** The next step of one platform; null when it is up to date, or cannot be worked out yet. */
+async function platformStep(host: Host, slug: string, catalogue: string, indexer: CollectionIndexer, archiveOn: boolean, stopAt: number): Promise<string | null> {
+  // No sets are read with the Internet Archive off: the other sources' part is worked out alone.
+  if (archiveOn && (await indexer.builtAt(slug)) === null) return null;
+  const kept = await stored<Kept>(host, `${STOCK}${slug}`);
+  const basis = await basisOf(host, slug, archiveOn ? await indexer.contents(slug) : "", catalogue);
+  if (kept?.basis !== basis || !(await stands(host, kept))) {
+    try {
+      const run = await stored<Run>(host, `${RUN}${slug}`);
+      return await gamesStep(host, slug, basis, run?.basis === basis ? run : null, kept, indexer, stopAt);
+    } catch (caught) {
+      if (!blobGone(caught)) throw caught;
+      // The cache let go of what the slices before this one worked out.
+      await host.kv.delete(`${RUN}${slug}`);
+      return `${slug}: starting again`;
+    }
+  }
+  const week = Math.floor(Date.now() / WEEK_MS);
+  if (EXTRAS_SETS[slug] !== undefined && kept.extras?.week !== week) {
+    return await extrasStep(host, slug, kept, week, stopAt);
   }
   return null;
 }

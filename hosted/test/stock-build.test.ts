@@ -114,7 +114,8 @@ describe("what the sources hold", () => {
     assert.notEqual((await read()).path, path);
   });
 
-  it("puts a platform games were asked of first, and goes on afterwards with the one it was working out", async () => {
+  /** Two platforms with their sets read; `other` has fewer games. */
+  const two = async () => {
     const other = PINNED_PLATFORMS.find(({ slug }) => slug === "vectrex")!;
     const catalogue = new CatalogueBuild("2026-12-10T00:00:00Z");
     Object.assign(catalogue.network, network, { [other.url!]: { bytes: utf8Encode(LIST.replace(/<software name="alpha[^]*?<\/software>/i, "")), contentType: "application/xml" } });
@@ -123,6 +124,25 @@ describe("what the sources hold", () => {
     await call("/ether/search", { query: "x", category: "1000", lookup: "stock", "lookup.platforms0": `${SLUG},${other.slug}` });
     await index(["Alpha (USA).zip"]);
     await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).build(other.slug, [{ identifier: "example-set", files: [{ name: "Beta (USA).zip", size: 900 }] }] as never);
+    return other;
+  };
+
+  it("passes by a platform it cannot work out, and goes on with the next", async () => {
+    const other = await two();
+    host.respond = ({ url }) => (url.includes(other.slug) ? { status: 404, body: "" } : undefined);
+    const failed: string[] = [];
+    const step = async () => await stockStep(host, [SLUG, other.slug], Date.now() + 5_000, new Set(), undefined, failed);
+    for (let steps = 0; (await step()) !== null; steps++) assert.ok(steps < 20);
+    assert.deepEqual(failed, [other.slug]);
+    assert.notEqual(await host.kv.get(`stock:v1:${SLUG}`), null);
+    host.respond = () => undefined;
+    failed.length = 0;
+    while ((await step()) !== null);
+    assert.notEqual(await host.kv.get(`stock:v1:${other.slug}`), null, "the next run of the job tries it again");
+  });
+
+  it("puts a platform games were asked of first, and goes on afterwards with the one it was working out", async () => {
+    const other = await two();
     const step = async (first: readonly string[]) => (await stockStep(host, [SLUG, other.slug], 0, new Set(first)))?.split(":")[0];
     assert.equal(await stockStep(host, [SLUG, other.slug], 0, new Set(), 1), null, "both have more games than that");
     assert.equal(await step([]), other.slug, "the one with fewer games");
@@ -159,7 +179,9 @@ describe("what the sources hold", () => {
       const [ref] = await blobsOf(`collections:lookup:v1:${SLUG}`);
       await host.cache.delete(ref!);
       clearParsedBuckets();
-      await assert.rejects(stockStep(host, [SLUG], Date.now() + 5_000), /could not be read/);
+      const failed: string[] = [];
+      assert.equal(await stockStep(host, [SLUG], Date.now() + 5_000, new Set(), undefined, failed), null);
+      assert.deepEqual(failed, [SLUG]);
       assert.equal(await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(SLUG), null);
       assert.deepEqual(await ask(), []);
     });

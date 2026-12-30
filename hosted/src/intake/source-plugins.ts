@@ -298,9 +298,10 @@ export async function debridCopy(host: Host, wanted: WantedFile, skip: readonly 
   for (const candidate of candidates.filter(({ infoHash }) => infoHash !== undefined)) {
     const copy = await torrentSource(host, candidate, true).catch(() => null);
     if (copy === null) continue;
+    // Its size and checksums stand for one matched by name too: the ZIP it goes into is written for the catalogue's own file.
     source = {
-      pattern: "release", mime: romMime(part.rom), size: part.size, ...declaredDigests({ sha1: part.sha1, crc32: part.crc32, alt: part.alt ?? [] }),
-      ...(copy.container === undefined && part.size > STREAM_VERIFIED_ABOVE ? { maxBytes: STREAM_VERIFIED_ABOVE } : {}), ...copy,
+      ...copy, pattern: "release", mime: romMime(part.rom), size: part.size, ...declaredDigests({ sha1: part.sha1, crc32: part.crc32, alt: part.alt ?? [] }),
+      ...(copy.container === undefined && part.size > STREAM_VERIFIED_ABOVE ? { maxBytes: STREAM_VERIFIED_ABOVE } : {}),
     } as PlayableSource;
     break;
   }

@@ -30,17 +30,18 @@ export { configure, dispatch } from "./src/plugin.ts";
 export { maintain } from "./src/intake/maintain.ts";
 export { decideCopy } from "./src/intake/listed-copy.ts";
 export { refreshStock, withFileDigest, platformFields } from "./src/editions/stock-refresh.ts";
-export { Stock, forgetStock, indexedChds, debridDisc, heldExactly, heldNamed, setsOn } from "./src/editions/stock-list.ts";
+export { Stock, forgetStock, indexedChds, debridDisc, heldExactly, heldNamed, indexBuiltAt, setsOn } from "./src/editions/stock-list.ts";
 export { stockRecord, copyRequest } from "./src/editions/stock-record.ts";
 export { countGames, readCensus } from "./src/editions/stock-census.ts";
 export { buildExtrasStep, extrasOf } from "./src/sources/extras-index.ts";
 export { extraSource } from "./src/routes/kinds.ts";
 export { sourceLabel, wireSource } from "./src/sources/source-label.ts";
-export { fromSourcePlugins, forgetSourcePlugins } from "./src/intake/source-plugins.ts";
+export { fromSourcePlugins, debridCopy, forgetSourcePlugins } from "./src/intake/source-plugins.ts";
 export { sourceRows, censusTotals } from "./src/intake/health-view.ts";
 export { BlobStore } from "./src/sources/blob.ts";
 export { publishedSelection } from "./src/intake/publish.ts";
 export { clearReleaseFilesMemo } from "./src/sources/release-files.ts";
+export { resetDiscards } from "./src/sources/discard.ts";
 export { publishWork, readPlatformState } from "./src/intake/platform-state.ts";
 `;
 type Library = typeof import("../src/plugin.ts") &
@@ -58,6 +59,7 @@ type Library = typeof import("../src/plugin.ts") &
   typeof import("../src/intake/health-view.ts") &
   typeof import("../src/sources/blob.ts") &
   typeof import("../src/intake/publish.ts") &
+  typeof import("../src/sources/discard.ts") &
   typeof import("../src/sources/release-files.ts");
 
 let library: Library;
@@ -253,6 +255,53 @@ describe("the lists' refresh", () => {
     assert.equal(await library.setsOn(made), false);
   });
 
+  it("takes no list with a row it could not read later", async () => {
+    const sha1 = "a".repeat(40);
+    const wrong: Record<string, unknown>[] = [{ [`g:${sha1}`]: [3, null] }, { [`g:${sha1}`]: [1, { kind: "zip" }] }, { "c:x": ["set", "x.chd"] }, { "z:x.cue": "x" }, { "z:x.cue": [null, [0, "x.zip"]] }];
+    for (const rows of wrong) assert.throws(() => new library.Stock(listText(head("snes"), {}, rows)).check(), JSON.stringify(rows));
+    assert.throws(() => new library.Stock(`${listText(head("snes"), {}, {})}\ng:${sha1}\t[1,`).check());
+    assert.throws(() => new library.Stock(`${listText(head("snes"), {}, {})}\nz:b\t[null,null]\nc:a\t["","",1,"",""]`).check(), /order/);
+    const { host: made } = host();
+    await library.refreshStock(made, ["snes"], Date.now() + 5_000);
+    texts["snes.dddddddddddd.txt"] = listText(head("snes"), {}, wrong[0]!);
+    listing = [{ path: "snes.dddddddddddd.txt" }];
+    assert.deepEqual((await library.refreshStock(made, ["snes"], Date.now() + 5_000)).changed, []);
+    assert.equal((await library.stockRecord(made))!.platforms.snes!.file, "snes.aaaaaaaaaaaa.txt");
+  });
+
+  it("keeps to the source plugin it knows while that is on, and takes all of another's in its place after", async () => {
+    const { host: made, plugins } = host();
+    await library.refreshStock(made, ["snes", "psx"], Date.now() + 5_000);
+    const { resolve } = (made as unknown as { sources: unknown }).sources as { resolve: (query: Query) => Promise<unknown> };
+    const other = { candidates: [{ title: "Lists", pluginRelease: { plugin: "third.sources", id: "stock.1" } }] };
+    (made as unknown as { sources: unknown }).sources = { resolve: async (query: Query) => (query.kind === "indexer_search" ? other : await resolve(query)) };
+    plugins.push({ indexerId: "plugin:third.sources" });
+    listing = [{ path: "snes.bbbbbbbbbbbb.txt" }];
+    const run = async () => await library.refreshStock(made, ["snes", "psx"], Date.now() + 5_000);
+    assert.deepEqual(await run(), { changed: [], left: 0 });
+    assert.deepEqual(Object.keys((await library.stockRecord(made))!.platforms), ["snes", "psx"]);
+    const refs = Object.values((await library.stockRecord(made))!.platforms).map(({ ref }) => ref);
+    plugins.shift();
+    library.resetDiscards();
+    assert.deepEqual((await run()).changed, ["snes"]);
+    const record = (await library.stockRecord(made))!;
+    assert.deepEqual([record.plugin, Object.keys(record.platforms)], ["third.sources", ["snes"]]);
+    for (const ref of refs) await assert.rejects(async () => await made.cache.read(ref, { offset: 0, length: 1 }));
+  });
+
+  it("publishes a platform again after the cache let go of its list, whose sign-in is as old as it was", async () => {
+    const { host: made } = host();
+    const run = async () => await library.refreshStock(made, ["snes"], Date.now() + 5_000);
+    await run();
+    const [before, record] = [await library.indexBuiltAt(made, "snes"), (await library.stockRecord(made))!];
+    await run();
+    assert.equal(await library.indexBuiltAt(made, "snes"), before);
+    await made.cache.delete(record.platforms.snes!.ref);
+    assert.deepEqual((await run()).changed, ["snes"]);
+    assert.notEqual(await library.indexBuiltAt(made, "snes"), before);
+    assert.equal((await library.stockRecord(made))!.platforms.snes!.at, record.platforms.snes!.at);
+  });
+
   it("names the platforms in fields no longer than Ether takes", () => {
     const slugs = PINNED_PLATFORMS.map(({ slug }) => slug);
     const fields = library.platformFields(slugs);
@@ -421,6 +470,22 @@ describe("a source plugin's copy", () => {
   it("is not held to a checksum when it was matched by its name", async () => {
     const { source, label } = await offered(withOrigin("Some Archive", PART.rom, true));
     assert.deepEqual([source.sha1s, source.crc32s, label], [undefined, undefined, "Some Archive · matched by name"]);
+  });
+});
+
+describe("a disc of several from the debrid service", () => {
+  it("is held to the catalogue's checksums, matched by name or not", async () => {
+    const PART = { rom: "Example Quest (USA) (Disc 1).iso", sha1: "a".repeat(40), alt: [], crc32: "0a1b2c3d", size: 524_288 };
+    const path = "Set/Example Quest (USA) (Disc 1).zip";
+    for (const byName of [true, false]) {
+      library.forgetSourcePlugins();
+      library.clearReleaseFilesMemo();
+      const host = new MemoryHost();
+      answering(host, ({ kind }) =>
+        kind === "indexers" ? { indexers: [{ indexerId: `plugin:${PLUGIN}` }] } : kind === "indexer_search" ? { candidates: [{ title: withOrigin("Some Tracker", `${path}/*`, byName).replace(/\//g, "›"), infoHash: HASH }] } : { candidates: [{ infoHash: HASH, cached: true, files: [{ path, size: 400_000 }] }] });
+      const copy = (await library.debridCopy(host, { platformSlug: "ps2", title: "Example Quest (USA)", part: PART }, [], Date.now() + 10_000))!;
+      assert.deepEqual([copy.release!.file, copy.size, copy.sha1s, copy.crc32s], [path, PART.size, [PART.sha1], [PART.crc32]]);
+    }
   });
 });
 

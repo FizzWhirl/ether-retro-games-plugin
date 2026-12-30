@@ -18,8 +18,10 @@ export interface HeldFile {
 export interface PlatformStock extends HeldFile {
   extras?: HeldFile;
   signedIn: boolean;
-  /** When it was fetched. */
+  /** When this list was first fetched. */
   at: number;
+  /** Times the cache had let go of it: what was published meanwhile did without it, and is published again. */
+  again?: number;
 }
 
 export interface StockRecord {

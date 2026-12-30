@@ -14,11 +14,30 @@ import { debridWholeSource, type DebridCopy } from "../sources/debrid-whole.ts";
 import type { WholeCandidate } from "../sources/disc-archive.ts";
 import { passedBy } from "../sources/remote-streams.ts";
 import type { PlayableSource } from "../sources/verify.ts";
-import { copyUrl, namedKey, type StockCensus, type StockChd, type StockDisc, type StockExtras, type StockGame, type StockHead, type StockTorrentFile } from "./stock.ts";
+import { copyUrl, namedKey, type StockCensus, type StockChd, type StockDisc, type StockExtras, type StockGame, type StockHead, type StockQuicker, type StockTorrentFile } from "./stock.ts";
 import { stockRecord, type PlatformStock } from "./stock-record.ts";
 
 export { sourcedGame } from "../intake/sourced-game.ts";
 export { copyUrl as itemFileUrl } from "./stock.ts";
+
+const isText = (value: unknown): boolean => typeof value === "string";
+const isSize = (value: unknown): boolean => typeof value === "number" && value >= 0;
+const isSetFile = (value: unknown): boolean => Array.isArray(value) && isText(value[0]) && isText(value[1]) && isSize(value[2]);
+const isTorrentFile = (value: unknown): boolean => Array.isArray(value) && isSize(value[0]) && isText(value[1]) && isSize(value[2]) && isText(value[3]) && isText(value[4]);
+const isQuicker = (value: Partial<StockQuicker>): boolean =>
+  (value.kind === "zip" || value.kind === "xiso") && isSetFile([value.identifier, value.name, value.size]) && (!value.proven || isSetFile([value.proven.identifier, value.proven.name, value.proven.size])) && (!value.debrid || isTorrentFile(value.debrid));
+
+/** Whether a row's value has the shape its key says ({@link StockGame}, {@link StockChd}, {@link StockDisc}). */
+const ROWS: Partial<Record<string, (value: unknown) => boolean>> = {
+  "g:": (value) => {
+    if (!Array.isArray(value) || ![0, 1, 2].includes(value[0])) return false;
+    const copy: unknown = value[1];
+    if (copy === null || copy === 1) return true;
+    return typeof copy === "object" && ("torrent" in copy! ? isTorrentFile(copy.torrent) : isQuicker(copy as Partial<StockQuicker>));
+  },
+  "c:": (value) => isSetFile(value) && isText((value as unknown[])[3]) && isText((value as unknown[])[4]),
+  "z:": (value) => Array.isArray(value) && (value[0] === null || isSetFile(value[0])) && (value[1] === null || isTorrentFile(value[1])),
+};
 
 /**
  * One platform's list. Its rows are looked up in the text itself, which the source plugin sorts by their keys, so one
@@ -40,6 +59,28 @@ export class Stock {
     this.censusRow = census === end ? "{}" : text.slice(end + 3, census < 0 ? undefined : census);
     this.text = text;
     this.rows = end < 0 || census < 0 ? text.length : census + 1;
+  }
+
+  /**
+   * Throws unless every row is what this version reads: any source plugin may have written the list, and one bad row
+   * would stop its platform from being published.
+   */
+  check(): void {
+    const bad = (what: string): never => {
+      throw new Error(`a list with ${what}`);
+    };
+    if (!Object.values(this.census()).every((bits) => Number.isInteger(bits))) bad("a wrong count");
+    if (!this.head.torrents.every((each) => Array.isArray(each) && typeof each[0] === "string" && typeof each[1] === "string")) bad("a wrong torrent");
+    let before = "";
+    for (let at = this.rows; at < this.text.length; ) {
+      const end = this.text.indexOf("\n", at);
+      const [key = "", value = ""] = this.text.slice(at, end < 0 ? undefined : end).split("\t");
+      if (key <= before) bad("rows out of order");
+      const wrong = ROWS[key.slice(0, 2)]?.(JSON.parse(value)) === false;
+      if (wrong) bad("a wrong row");
+      before = key;
+      at = end < 0 ? this.text.length : end + 1;
+    }
   }
 
   /** The first row whose key is `key` or after it, as a position in the text. */
@@ -204,8 +245,9 @@ export async function setsOn(host: Host): Promise<boolean> {
 
 /** Which list is held, as a number: a platform is published and planned again when it is another. */
 export async function indexBuiltAt(host: Host, slug: string): Promise<number | null> {
-  const revision = /\.([0-9a-f]{12})\.txt$/.exec((await held(host, slug))?.file ?? "")?.[1];
-  return revision === undefined ? null : Number.parseInt(revision, 16);
+  const { file = "", again = 0 } = (await held(host, slug)) ?? {};
+  const revision = /\.([0-9a-f]{12})\.txt$/.exec(file)?.[1];
+  return revision === undefined ? null : Number.parseInt(revision, 16) + (again % 16) * 2 ** 48;
 }
 
 export async function indexedChd(host: Host, disc: { platformSlug: string; stem: string }): Promise<IndexedChd | null> {

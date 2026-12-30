@@ -70,4 +70,19 @@ describe("the Marketplace edition's BIOS files", () => {
     assert.equal(fetches, 2);
     assert.equal((await firmwareContent(host, row!.id, "other.bin")).status, 404);
   });
+
+  it("asks the next source plugin when the first has another file", async () => {
+    const host = linked(["plugin:other.sources"]);
+    const [row] = await rowsOf(host);
+    const { resolve } = (host as unknown as { sources: unknown }).sources as { resolve: (query: { kind: string }) => Promise<{ candidates?: object[] }> };
+    (host as unknown as { sources: unknown }).sources = {
+      resolve: async (query: { kind: string }) => {
+        const answer = await resolve(query);
+        return query.kind === "indexer_search" ? { candidates: [...answer.candidates!, ...answer.candidates!] } : answer;
+      },
+    };
+    const sums = [sha1Hex(new Uint8Array([9])), row!.sha1_hash];
+    (host.http as unknown as { fetchToCache: unknown }).fetchToCache = async () => ({ blob: host.putBlob(new Uint8Array([sums.length])), size: 1, sha1: sums.shift(), md5: "", crc32: "" });
+    assert.equal((await firmwareContent(host, row!.id, row!.file_name)).status, 200);
+  });
 });

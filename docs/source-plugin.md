@@ -80,4 +80,6 @@ versions by what can be downloaded. The format is in [`stock.ts`](../hosted/src/
 
 You may begin a listed file's path with where the copy came from and a `¦` (`Internet Archive¦Game.zip/*`), which History then shows.
 
-Every copy is checked against the catalogue's checksums, so a wrong file is refused and the next copy is tried.
+Every copy is checked against the catalogue's checksums, so a wrong file is refused and the next copy is tried. The exception
+is a copy you mark as matched by its name alone, with `≈` before the bar (`Internet Archive≈¦Game.zip/*`): nothing is checked, and
+History says so. Leave the mark out wherever you know a checksum.

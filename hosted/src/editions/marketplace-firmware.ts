@@ -30,13 +30,19 @@ interface Listed {
   rows: Array<[row: string, size: number]>;
 }
 
-async function releaseOf(host: Host, sha1: string): Promise<{ candidate: Parameters<typeof releaseFiles>[1]; files: Array<{ path: string; size?: number }> } | null> {
+type Offer = Parameters<typeof releaseFiles>[1];
+
+/** The source plugins' answers to a search for the file with this SHA-1, or for their lists with none. */
+async function offersOf(host: Host, sha1: string): Promise<Offer[]> {
   const { skip } = await indexerChoice(host);
   const { candidates = [] } = await searchSources(host, "BIOS files", { type: LOOKUP, fields: sha1 === "" ? { list: "all" } : { file: sha1 } }, skip, SEARCH_MS);
-  for (const candidate of candidates) {
-    if (candidate.pluginRelease === undefined) continue;
-    const files = await releaseFiles(host, candidate);
-    if (files !== "preparing" && files.length > 0) return { candidate, files };
+  return candidates.filter(({ pluginRelease }) => pluginRelease !== undefined);
+}
+
+async function listOf(host: Host): Promise<Array<{ path: string; size?: number }> | null> {
+  for (const offer of await offersOf(host, "")) {
+    const files = await releaseFiles(host, offer);
+    if (files !== "preparing" && files.length > 0) return files;
   }
   return null;
 }
@@ -51,12 +57,12 @@ async function store(host: Host): Promise<FirmwareStore> {
   const age = kept === null ? Infinity : Date.now() - kept.at;
   if (plugins === "") return new FirmwareStore(new Map());
   if (kept === null || kept.plugins !== plugins || age >= (kept.rows.length > 0 ? LIST_FRESH_MS : EMPTY_FRESH_MS)) {
-    const found = await releaseOf(host, "").catch((caught: unknown) => {
+    const found = await listOf(host).catch((caught: unknown) => {
       console.log(`[firmware] not listed: ${String((caught as { message?: unknown })?.message ?? caught).slice(0, 200)}`);
       return null;
     });
     // What was listed before stands when nobody answers now.
-    const rows = found?.files.map(({ path, size }): [string, number] => [path, size ?? 0]) ?? (kept?.plugins === plugins ? kept.rows : []);
+    const rows = found?.map(({ path, size }): [string, number] => [path, size ?? 0]) ?? (kept?.plugins === plugins ? kept.rows : []);
     text = JSON.stringify({ at: Date.now(), plugins, rows } satisfies Listed);
     await host.kv.put(LIST_KEY, text);
   }
@@ -105,20 +111,24 @@ async function fileOf(host: Host, name: string, sha1: string): Promise<{ ref: st
       // Evicted: fetched again below.
     }
   }
+  let reason = "No source plugin has it now.";
   try {
-    const found = await releaseOf(host, sha1);
-    if (found === null) return { reason: "No source plugin has it now." };
-    const request = { release: found.candidate.pluginRelease, file: found.files[0]!.path, libraryKey: LIBRARY_KEY, name, timeoutMs: FETCH_MS } as unknown as FetchCacheRequest;
-    const got = await guardedCacheWrite(host, async () => await host.http.fetchToCache(request));
-    if (got.sha1.toLowerCase() !== sha1) {
+    for (const offer of await offersOf(host, sha1)) {
+      const files = await releaseFiles(host, offer);
+      if (files === "preparing" || files.length === 0) continue;
+      const request = { release: offer.pluginRelease, file: files[0]!.path, libraryKey: LIBRARY_KEY, name, timeoutMs: FETCH_MS } as unknown as FetchCacheRequest;
+      const got = await guardedCacheWrite(host, async () => await host.http.fetchToCache(request));
+      if (got.sha1.toLowerCase() === sha1) {
+        await host.kv.put(`${FILE_KEY}${sha1}`, got.blob);
+        return { ref: got.blob };
+      }
       await host.cache.delete(got.blob);
-      return { reason: "The source plugin's file has another checksum, so it was not served." };
+      reason = "The source plugin's file has another checksum, so it was not served.";
     }
-    await host.kv.put(`${FILE_KEY}${sha1}`, got.blob);
-    return { ref: got.blob };
   } catch (caught) {
-    return { reason: `It could not be fetched: ${String((caught as { message?: unknown })?.message ?? caught)}` };
+    reason = `It could not be fetched: ${String((caught as { message?: unknown })?.message ?? caught)}`;
   }
+  return { reason };
 }
 
 export async function firmwareContent(host: Host, id: number, filename: string): Promise<Response> {

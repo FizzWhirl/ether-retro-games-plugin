@@ -228,15 +228,15 @@ async function prepare(ctx: Context, body: string): Promise<Response> {
 /** One step of the job: a platform's sets, the platforms asked for lately first and disc platforms last, then the torrent sets' listings. */
 async function readStep(ctx: Context, body: string): Promise<Response> {
   const { host } = ctx;
-  // Platforms whose sets could not be read this time: the next run of the job tries them again.
-  const failed = (safeJson(body) as { continuation?: { failed?: string[] } } | null)?.continuation?.failed ?? [];
-  const next = (progress: string): Response => answer(200, { continueInMs: 0, continuation: { failed }, progress: progress.slice(0, 900) });
+  // Platforms whose sets could not be read, or whose list could not be worked out, this time: the next run of the job tries them again.
+  const { failed = [], notWorkedOut = [] } = (safeJson(body) as { continuation?: { failed?: string[]; notWorkedOut?: string[] } } | null)?.continuation ?? {};
+  const next = (progress: string): Response => answer(200, { continueInMs: 0, continuation: { failed, notWorkedOut }, progress: progress.slice(0, 900) });
   // Disc platforms last: few of their games open where they are, and their lists are the longest.
   const known = ingestable().map(({ slug }) => slug).sort((a, b) => Number(isDiscPlatform(a)) - Number(isDiscPlatform(b)));
   const wanted = ((await stored<string[]>(host, WANTED)) ?? []).filter((slug) => known.includes(slug));
   const slugs = [...new Set([...wanted, ...known])];
   const workOut = async (most?: number): Promise<string | null> =>
-    await stockStep(host, slugs, Date.now() + STOCK_SLICE_MS, new Set(wanted), most).catch((caught: unknown) => {
+    await stockStep(host, slugs, Date.now() + STOCK_SLICE_MS, new Set(wanted), most, notWorkedOut).catch((caught: unknown) => {
       console.log(`[stock] ${caught instanceof Error ? caught.message : String((caught as { message?: unknown })?.message ?? caught)}`);
       return null;
     });

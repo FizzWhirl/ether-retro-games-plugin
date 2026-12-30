@@ -4,7 +4,7 @@
 import type { FetchCacheRequest, Host } from "../host.ts";
 import { indexerChoice } from "../intake/play.ts";
 import { releaseFiles, searchSources, sourcePluginIds } from "../intake/source-plugins.ts";
-import { LIBRARY_KEY } from "../library.ts";
+import { LIBRARY_KEY, PLUGIN_ID } from "../library.ts";
 import { BlobStore, guardedCacheWrite } from "../sources/blob.ts";
 import { toBytes, utf8Decode, utf8Encode } from "../sources/bytes.ts";
 import type { DebridCopy } from "../sources/debrid-whole.ts";
@@ -16,6 +16,8 @@ import { STOCK_KEY, stockRecord, stockRefs, type HeldFile, type PlatformStock, t
 const SEARCH_MS = 9_000;
 /** One list: the longest, PlayStation's, is a few megabytes. */
 const FETCH_MS = 60_000;
+/** A longer list is not taken: Commodore 64's, the longest there is, is a tenth of it. */
+const MAX_LIST_BYTES = 64 * 1024 * 1024;
 /** Ether's own limit on a lookup's field is 256 bytes. */
 const FIELD_BYTES = 250;
 
@@ -42,16 +44,20 @@ interface Release {
   id: string;
 }
 
-/** The lists a source plugin has now, by platform; null when none answered. The plugin asked last time is asked first. */
+/**
+ * The lists a source plugin has now, by platform; null when it did not answer. The one asked last time, `known`, is asked
+ * as long as it is on: another that answers sooner does not take its place.
+ */
 async function listing(host: Host, slugs: readonly string[], skip: readonly string[], known: string | undefined): Promise<{ release: Release; files: Map<string, { text?: string; extras?: string }> } | null> {
   const { candidates = [] } = await searchSources(host, "Games the sources hold", { type: STOCK_LOOKUP, fields: platformFields(slugs) }, skip, SEARCH_MS);
   const releases = candidates.flatMap(({ pluginRelease }) => (pluginRelease?.id.startsWith(STOCK_PREFIX) ? [pluginRelease] : []));
-  const release = releases.find(({ plugin }) => plugin === known) ?? releases[0];
+  const release = known !== undefined ? releases.find(({ plugin }) => plugin === known) : (releases.find(({ plugin }) => plugin === `${PLUGIN_ID}-sources`) ?? releases[0]);
   if (release === undefined) return null;
   const listed = await releaseFiles(host, { pluginRelease: release });
   if (listed === "preparing" || listed.length === 0) return null;
   const files = new Map<string, { text?: string; extras?: string }>();
-  for (const { path } of listed) {
+  for (const { path, size = 0 } of listed) {
+    if (size > MAX_LIST_BYTES) continue;
     const [, slug = "", kind] = /^([a-z0-9-]+)\.[0-9a-f]{12}\.(txt|extras\.json)$/.exec(path) ?? [];
     if (slug !== "") files.set(slug, { ...files.get(slug), [kind === "txt" ? "text" : "extras"]: path });
   }
@@ -81,13 +87,14 @@ export async function refreshStock(host: Host, slugs: readonly string[], stopAt:
   const before = await stockRecord(host);
   const { skip } = await indexerChoice(host);
   const blobs = new BlobStore(host, LIBRARY_KEY);
-  if ((await sourcePluginIds(host, skip)).length === 0) {
+  const plugins = await sourcePluginIds(host, skip);
+  if (plugins.length === 0) {
     if (before === null) return { changed: [], left: 0 };
     await host.kv.delete(STOCK_KEY);
     await blobs.discard(stockRefs(before), "the lists of a source plugin no longer on", [STOCK_KEY]);
     return { changed: Object.keys(before.platforms), left: 0 };
   }
-  const found = slugs.length === 0 ? null : await listing(host, slugs, skip, before?.plugin);
+  const found = slugs.length === 0 ? null : await listing(host, slugs, skip, plugins.includes(`plugin:${before?.plugin}`) ? before!.plugin : undefined);
   if (found === null) return { changed: [], left: 0 };
   const same = before?.plugin === found.release.plugin;
   let record: StockRecord = { plugin: found.release.plugin, ...(same && before.from !== undefined ? { from: before.from } : {}), platforms: same ? { ...before.platforms } : {} };
@@ -108,14 +115,20 @@ export async function refreshStock(host: Host, slugs: readonly string[], stopAt:
     try {
       const list = newText ? await fetchList(host, found.release, text) : { file: had!.file, ref: had!.ref };
       // Read once here: a list this version cannot read is never put in the place of one it can.
-      const head = newText ? new Stock(utf8Decode(await blobs.read(list.ref))).head : null;
+      const stock = newText ? new Stock(utf8Decode(await blobs.read(list.ref))) : null;
+      stock?.check();
+      const head = stock?.head ?? null;
       const more = newExtras ? await fetchList(host, found.release, extras) : had?.extras;
-      const entry: PlatformStock = { ...list, ...(more === undefined ? {} : { extras: more }), signedIn: head?.signedIn ?? had!.signedIn, at: Date.now() };
+      const anew = had?.file !== text;
+      const entry: PlatformStock = { ...list, ...(more === undefined ? {} : { extras: more }), signedIn: head?.signedIn ?? had!.signedIn, at: anew ? Date.now() : had.at };
+      if (!anew && (newText || had.again !== undefined)) entry.again = (had.again ?? 0) + (newText ? 1 : 0);
       record = { ...record, ...(head?.from === undefined ? {} : { from: head.from }), platforms: { ...record.platforms, [slug]: entry } };
       await host.kv.put(STOCK_KEY, JSON.stringify(record));
       changed.push(slug);
       const now = new Set(stockRefs(record));
-      const replaced = had === undefined ? [] : [had.ref, had.extras?.ref ?? ""].filter((ref) => ref !== "" && !now.has(ref));
+      // The first list of another source plugin takes the place of all the lists of the one before.
+      const old = !same && changed.length === 1 && before !== null ? stockRefs(before) : had === undefined ? [] : [had.ref, had.extras?.ref ?? ""];
+      const replaced = old.filter((ref) => ref !== "" && !now.has(ref));
       await blobs.discard(replaced, "a source plugin's list now replaced", [STOCK_KEY]);
     } catch (caught) {
       const reason = String((caught as { message?: unknown })?.message ?? caught);
