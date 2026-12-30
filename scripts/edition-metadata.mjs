@@ -7,9 +7,8 @@ const [edition, stage] = process.argv.slice(2);
 const read = async (name) => JSON.parse(await readFile(name, "utf8"));
 const write = (name, value) => writeFile(join(stage, name), JSON.stringify(value, null, 2) + "\n");
 
-const RELEASES = "https://github.com/FizzWhirl/ether-retro-games-plugin/releases";
 /** Always the newest version (`release.yml`), so that Ether finds updates at the address the owner installed from. */
-const SOURCE_PLUGIN = `${RELEASES}/download/sources/sources.etherpkg`;
+const SOURCE_PLUGIN_PAGE = "https://github.com/FizzWhirl/ether-retro-games-plugin/blob/main/docs/source-plugin.md";
 
 const manifest = await read("manifest.json");
 const settings = await read("settings.schema.json");
@@ -36,9 +35,9 @@ const editions = {
     setup.steps.splice(setup.steps.indexOf(step("sources")), 0, {
       key: "sourcePlugin",
       title: "Add the sources plugin",
-      // Ether takes 300 characters and shows links only, so the address is there to copy. No `link` to "/plugins?add=link":
-      // Ether v0.4.2 opens that box only from another page, and the setup is on this one.
-      body: `Most games need a second plugin, which isn't part of the Marketplace. Copy this link: ${SOURCE_PLUGIN} Then open Plugins in Ether's menu, press "Add" (+) at the top right, choose "From a link" and paste it.`,
+      // A link to the page and not to the package, so that people read what it is before they add it: the Marketplace asks
+      // for that. No `link` to "/plugins?add=link": Ether v0.4.2 opens that box only from another page than this one.
+      body: `Most games need a second plugin, which isn't part of the Marketplace. [Open its page](${SOURCE_PLUGIN_PAGE}) to read what it does and copy its address. Then open Plugins in Ether, press "Add" (+), choose "From a link" and paste it.`,
       fields: [],
       test: "/ether/v1/setup/sourcePlugin/test",
       waitFor: true,

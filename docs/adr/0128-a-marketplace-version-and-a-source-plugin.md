@@ -38,14 +38,14 @@ both, and lets the library copy a release's file into its own cache. The two plu
    version over a higher one, so it cannot be done by hand either.
 6. **The two are published in a release of their own**, `marketplace-v<version>`, never marked latest. Ether installs and
    updates a plugin added by its GitHub link from the first package in the latest release, which has to be the full one. The newest source plugin is
-   also always at one address, in the release `sources`. The Marketplace version's setup gives that address in a step of its
-   own, since most games need the source plugin, and Ether looks there again when the owner presses **Check for updates**. The
-   step has no button for Ether's address box: Ether v0.4.2 opens that box from a link only when coming from another page than
-   Plugins, where the setup is. We asked Ether for a step that installs another plugin.
-   It will do so only for plugins in the Marketplace, by id. For the source plugin the step would show a card with a link to
-   its page and no install button; once the owner has added it, its own setup steps join the list. Whether Ether takes that
-   card is still open. If a finished Ether has it, `plugin` replaces the step's address, `test` and `waitFor`, and
-   `sourcePluginStep` and its route go.
+   also always at one address, in the release `sources`. The Marketplace version's setup has a step of its own that links
+   to the source plugin's page, where the address is, since most games need it; the Marketplace asked for the page and not
+   the package. Ether looks there again when the owner presses **Check for updates**. The step has no button for Ether's
+   address box: Ether v0.4.2 opens that box from a link only when coming from another page than Plugins, where the setup
+   is. We asked Ether for a step that installs another plugin. It will do so only for plugins in the Marketplace, by id.
+   For the source plugin the step would show a card with a link to its page and no install button; once the owner has
+   added it, its own setup steps join the list. Whether Ether takes that card is still open. If a finished Ether has it,
+   `plugin` replaces the step's link, `test` and `waitFor`, and `sourcePluginStep` and its route go.
 7. **A file of a game of several is copied into the library's cache and checked there**, since the device gets them all as one
    ZIP. While one is waited for, the next two are asked for too. **BIOS files** are a lookup of their own: the source plugin
    lists them with their checksums, and the library, which names none, shows what is listed. The owner decided on 2026-12-30
