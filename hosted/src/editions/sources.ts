@@ -19,7 +19,7 @@ import type { Context } from "../romm/routes.ts";
 import { headerMap, splitPath, type RawRequest } from "../routes/envelope.ts";
 import { buildPlatformIndex, ingestable } from "../routes/jobs.ts";
 import { setupAccountTest } from "../routes/owner.ts";
-import { accountConfigured, accountRefused, bindCall, signSources, type SignableSource } from "../sources/archive-account.ts";
+import { accountConfigured, accountRefused, bindCall, signSources, signWithHeldSession, type SignableSource } from "../sources/archive-account.ts";
 import { BlobStore, setCacheWriteGuard } from "../sources/blob.ts";
 import { utf8Encode } from "../sources/bytes.ts";
 import { setKeptRefs } from "../sources/discard.ts";
@@ -30,6 +30,7 @@ import { readFileDigests } from "../sources/minerva-page.ts";
 import { MINERVA_SITE } from "../sources/extras-sources.ts";
 import { isDiscPlatform } from "../sources/platforms.ts";
 import { repairRRoms } from "../sources/rroms.ts";
+import { identifierOf, restrictedItems } from "../sources/restricted.ts";
 import { placeOf } from "../sources/source-label.ts";
 import { sha1Hex } from "../sources/sha1.ts";
 import { biosStreams, biosFiles, biosUrlOf, isBiosRelease } from "./bios-shelf.ts";
@@ -157,14 +158,37 @@ async function noteOpened(host: Host, id: string): Promise<void> {
   await host.kv.put(key, JSON.stringify({ ...offer, opened: { ...offer.opened, [place]: Date.now() } } satisfies Offer));
 }
 
+interface OfferedCopy {
+  copy: Copy;
+  ask: Ask;
+  openedAt: number;
+}
+
 /** What a lazy release stands for, a copy or the file a job gets, or null once it is no longer kept. */
-async function offerOf(host: Host, id: string): Promise<{ copy: Copy; ask: Ask; openedAt: number } | { ask: Ask } | null> {
+async function offerOf(host: Host, id: string): Promise<OfferedCopy | { ask: Ask } | null> {
   const at = id.lastIndexOf(".");
   const offer = await stored<Offer>(host, `${OFFERS}${id.slice(0, at)}`);
   if (offer === null) return null;
   if (id.slice(at + 1) === PREPARED) return { ask: offer.ask };
   const copy = offer.copies[Number(id.slice(at + 1))];
   return copy === undefined ? null : { copy, ask: offer.ask, openedAt: offer.opened?.[id.slice(at + 1)] ?? 0 };
+}
+
+/**
+ * What Ether is told of a copy that it cannot open, or could not a moment ago: *pending*, while a job signs in and gets
+ * the file, or the file once it is here. Null for a copy to open as it is. A job that found nothing leaves the copy.
+ *
+ * An opening has three seconds, too few to sign in, and Ether goes on opening a copy it was refused.
+ */
+async function jobInstead(host: Host, { copy, ask, openedAt }: OfferedCopy): Promise<object | null> {
+  if (proofKey(ask.part) === "") return null;
+  const since = Date.now() - openedAt;
+  const failed = since >= FAILED_AFTER_MS && since < FAILED_WITHIN_MS;
+  const item = identifierOf(copy.url);
+  const closed = item !== null && (await restrictedItems(host.kv)).has(item) && (await signWithHeldSession(host, [{ url: copy.url }])) === null;
+  if (!failed && !closed) return null;
+  const got = await preparedFiles(host, ask);
+  return "files" in got && (await heldFile(host, ask)) === null ? null : got;
 }
 
 async function files(host: Host, id: string): Promise<Response> {
@@ -180,13 +204,9 @@ async function files(host: Host, id: string): Promise<Response> {
   }
   const offer = await offerOf(host, id);
   if (offer !== null && !("copy" in offer)) return answer(200, await preparedFiles(host, offer.ask));
+  const instead = offer === null ? null : await jobInstead(host, offer);
+  if (instead !== null) return answer(200, instead);
   const copy = offer?.copy ?? null;
-  const since = Date.now() - (offer?.openedAt ?? 0);
-  if (offer !== null && since >= FAILED_AFTER_MS && since < FAILED_WITHIN_MS && proofKey(offer.ask.part) !== "") {
-    // Its opening may have failed, so a job gets the file while the client waits. It may as well be a second download.
-    const got = await preparedFiles(host, offer.ask);
-    if (!("files" in got) || (await heldFile(host, offer.ask)) !== null) return answer(200, got);
-  }
   return answer(200, { files: copy === null ? [] : [{ path: withOrigin(placeOf(copy.url) ?? NAME, copy.path, copy.byName), ...(copy.size === undefined ? {} : { size: copy.size }) }] });
 }
 
@@ -199,14 +219,17 @@ async function stockedCopy(host: Host, id: string): Promise<Copy | null> {
   return cut > 0 && path.split("/").every((step) => !["", ".", ".."].includes(step)) && (await isStocked(host, set)) ? { path: baseOf(path), url: itemFileUrl(set, path) } : null;
 }
 
-/** The file a job has got, which is quicker than any copy of it, or else the copy the release stands for. */
-async function offeredCopy(host: Host, id: string): Promise<{ blob: string } | Copy | null> {
+/** The file a job has got, which is quicker than any copy of it, or else the copy the release stands for, or *pending*. */
+async function offeredCopy(host: Host, id: string): Promise<{ blob: string } | Copy | { pending: true } | null> {
   const offer = await offerOf(host, id);
   if (offer === null) return null;
   if (!("copy" in offer)) return await preparedCopy(host, offer.ask);
   const held = await heldFile(host, offer.ask);
-  if (held === null) await noteOpened(host, id);
-  return held ?? offer.copy;
+  if (held !== null) return held;
+  const instead = await jobInstead(host, offer);
+  if (instead !== null && "pending" in instead) return instead as { pending: true };
+  await noteOpened(host, id);
+  return offer.copy;
 }
 
 async function open(host: Host, id: string, file: string): Promise<Response> {
@@ -221,6 +244,7 @@ async function open(host: Host, id: string, file: string): Promise<Response> {
   const copy = isBiosRelease(id) ? biosUrlOf(id) : await offeredCopy(host, id);
   if (copy !== null && "blob" in copy) return answer(200, { blobRef: copy.blob });
   if (copy === null) return answer(404, { error: { code: "not_offered", message: "This copy is no longer offered" } });
+  if ("pending" in copy) return answer(200, copy);
   const [signed] = await signSources<SignableSource>(host, [{ url: copy.url }]);
   return answer(200, { url: signed!.url, ...(signed!.headers === undefined ? {} : { headers: signed!.headers }) });
 }

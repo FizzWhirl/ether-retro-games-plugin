@@ -1,6 +1,7 @@
 // A game found by one plugin and downloaded from another (ADR-0128): what the source plugin answers
 // (`editions/sources.ts`), and what the Marketplace edition makes of it (`intake/source-plugins.ts`).
 
+import { RESTRICTED_KEY } from "../src/sources/restricted.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -224,6 +225,15 @@ describe("the source plugin", () => {
     assert.deepEqual((await call(`/ether/open/${id}`)).body, { blobRef: blob });
   });
 
+  it("has a job sign in for a copy only signed-in users can download", async () => {
+    const { body } = await call("/ether/search", lookup());
+    const one = body.streams.find(({ ether }) => ether.lazy === true)!.ether.id;
+    assert.equal(((await call(`/ether/open/${one}`)).body as { pending?: boolean }).pending, undefined);
+    await host.kv.put(RESTRICTED_KEY, JSON.stringify(["set-one", "set-two"]));
+    const opened = (await call(`/ether/open/${one}`)).body as { pending?: boolean; job?: string };
+    assert.deepEqual([opened.pending, opened.job], [true, "/ether/job/prepare-release"]);
+  });
+
   it("has a job get the file when a copy is asked for again too soon to have been opened well", async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
     const { body } = await call("/ether/search", lookup());
@@ -236,7 +246,8 @@ describe("the source plugin", () => {
     assert.equal((await listed()).files?.length, 1);
     t.mock.timers.tick(31_000);
     assert.equal((await listed()).pending, true, "the client waits rather than being told there is no copy");
-    assert.equal(await open(), 200);
+    // Ether goes on opening a copy it has listed.
+    assert.equal(((await call(`/ether/open/${id}`)).body as { pending?: boolean }).pending, true);
     t.mock.timers.tick(5 * 60_000);
     assert.equal((await listed()).files?.length, 1, "long enough after to be another download");
   });
