@@ -14,7 +14,7 @@ const manifest = await read("manifest.json");
 const settings = await read("settings.schema.json");
 const { ether } = manifest;
 const { contributes, permissions } = ether;
-ether.icon = "icon-marketplace.svg";
+ether.icon = `icon-${edition}.svg`;
 
 const editions = {
   marketplace() {

@@ -53,10 +53,10 @@ for f in "${files[@]}"; do
 done
 if [[ $edition != full ]]; then
   node scripts/edition-metadata.mjs "$edition" "$stage"
-  cp icon-marketplace.svg "$stage/icon-marketplace.svg"
-  touch -t 202601010000 "$stage/manifest.json" "$stage/settings.schema.json" "$stage/icon-marketplace.svg"
+  cp "icon-$edition.svg" "$stage/icon-$edition.svg"
+  touch -t 202601010000 "$stage/manifest.json" "$stage/settings.schema.json" "$stage/icon-$edition.svg"
   for i in "${!files[@]}"; do
-    if [[ ${files[$i]} == "$icon" ]]; then files[$i]=icon-marketplace.svg; fi
+    if [[ ${files[$i]} == "$icon" ]]; then files[$i]="icon-$edition.svg"; fi
   done
 fi
 (cd "$stage" && zip -X -q -D "$root/$out" "${files[@]}")
