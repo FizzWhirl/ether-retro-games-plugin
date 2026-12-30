@@ -12351,6 +12351,11 @@ ${zip}`;
       const at = Date.parse(record.builtAt);
       return Number.isFinite(at) ? at : 0;
     }
+    /** What the published index says, by its pieces: the same for one built again from sets that did not change. */
+    async contents(platformSlug) {
+      const { query: query2, refs, digests, images, packed, packedNames } = await this.lookupRecord(platformSlug) ?? {};
+      return JSON.stringify([query2, refs, digests, images, packed, packedNames]);
+    }
     /**
      * The archive this platform's index holds for one lookup key, from its bucket blob.
      *

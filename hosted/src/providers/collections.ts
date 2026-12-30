@@ -1391,6 +1391,14 @@ export class CollectionIndexer {
     return Number.isFinite(at) ? at : 0;
   }
 
+  // @full-only
+  /** What the published index says, by its pieces: the same for one built again from sets that did not change. */
+  async contents(platformSlug: string): Promise<string> {
+    const { query, refs, digests, images, packed, packedNames } = (await this.lookupRecord(platformSlug)) ?? {};
+    return JSON.stringify([query, refs, digests, images, packed, packedNames]);
+  }
+  // @end-full
+
   /**
    * The archive this platform's index holds for one lookup key, from its bucket blob.
    *

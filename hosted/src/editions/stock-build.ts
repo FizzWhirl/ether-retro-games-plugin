@@ -89,27 +89,30 @@ export async function noteListed(host: Host, slugs: readonly string[]): Promise<
 }
 
 /** What a platform's stock is worked out from: any change works it out again. */
-async function basisOf(host: Host, slug: string, builtAt: number, catalogue: string): Promise<string> {
+async function basisOf(host: Host, slug: string, sets: string, catalogue: string): Promise<string> {
   const { enabled = [] } = await providerOptions(host);
-  const parts = [FORMAT, builtAt, catalogue, (await host.kv.get(minervaKey(slug))) ?? "", await accountConfigured(host), enabled, slug === "xbox" ? await host.kv.get(XISO_REFUSED_KEY) : ""];
+  const parts = [FORMAT, sets, catalogue, (await host.kv.get(minervaKey(slug))) ?? "", await accountConfigured(host), enabled, slug === "xbox" ? await host.kv.get(XISO_REFUSED_KEY) : ""];
   return sha1Hex(utf8Encode(JSON.stringify(parts))).slice(0, 16);
 }
 
-/** Work on the first platform of `slugs` that needs it until `stopAt`; null when every one is up to date. */
-export async function stockStep(host: Host, slugs: readonly string[], stopAt: number): Promise<string | null> {
+/**
+ * Work on the first platform of `slugs` that needs it until `stopAt`; null when every one is up to date. The platforms in
+ * `first` come before the others, and one with fewer games before one with more: Commodore 64 has nearly as many as all the rest.
+ */
+export async function stockStep(host: Host, slugs: readonly string[], stopAt: number, first: ReadonlySet<string> = new Set()): Promise<string | null> {
   const listed = (await stored<string[]>(host, LISTED)) ?? [];
   const base = prebuiltBase(INGEST_FORMAT);
   const catalogue = await prebuiltIndex(host, base, INGEST_FORMAT);
   const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
   const archiveOn = ((await providerOptions(host)).enabled ?? []).includes("archive_org");
   const running = await stored<Run>(host, RUN);
-  const order = slugs.filter((slug) => listed.includes(slug) && catalogue.platforms[slug] !== undefined);
+  const order = slugs.filter((slug) => listed.includes(slug) && catalogue.platforms[slug] !== undefined)
+    .sort((a, b) => Number(first.has(b)) - Number(first.has(a)) || catalogue.platforms[a]!.games - catalogue.platforms[b]!.games);
   for (const slug of running !== null && order.includes(running.slug) ? [running.slug, ...order] : order) {
     // No sets are read with the Internet Archive off: the other sources' part is worked out alone.
-    const builtAt = archiveOn ? await indexer.builtAt(slug) : 0;
-    if (builtAt === null) continue;
+    if (archiveOn && (await indexer.builtAt(slug)) === null) continue;
     const kept = await stored<Kept>(host, `${STOCK}${slug}`);
-    const basis = await basisOf(host, slug, builtAt, catalogue.platforms[slug]!.sha256);
+    const basis = await basisOf(host, slug, archiveOn ? await indexer.contents(slug) : "", catalogue.platforms[slug]!.sha256);
     if (kept?.basis !== basis || !(await stands(host, kept))) {
       try {
         return await gamesStep(host, slug, basis, running?.basis === basis && running.slug === slug ? running : null, kept, indexer, stopAt);

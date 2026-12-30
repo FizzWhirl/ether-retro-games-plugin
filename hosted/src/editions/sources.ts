@@ -234,7 +234,7 @@ async function readStep(ctx: Context, body: string): Promise<Response> {
   const wanted = ((await stored<string[]>(host, WANTED)) ?? []).filter((slug) => known.includes(slug));
   const slugs = [...new Set([...wanted, ...known])];
   // What is read already is of use to the library at once, so it is worked out before the next platform is read.
-  const stock = await stockStep(host, slugs, Date.now() + STOCK_SLICE_MS).catch((caught: unknown) => {
+  const stock = await stockStep(host, slugs, Date.now() + STOCK_SLICE_MS, new Set(wanted)).catch((caught: unknown) => {
     console.log(`[stock] ${caught instanceof Error ? caught.message : String((caught as { message?: unknown })?.message ?? caught)}`);
     return null;
   });

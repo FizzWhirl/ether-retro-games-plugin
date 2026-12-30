@@ -118,7 +118,10 @@ export async function refreshStock(host: Host, slugs: readonly string[], stopAt:
       const replaced = had === undefined ? [] : [had.ref, had.extras?.ref ?? ""].filter((ref) => ref !== "" && !now.has(ref));
       await blobs.discard(replaced, "a source plugin's list now replaced", [STOCK_KEY]);
     } catch (caught) {
-      console.log(`[stock] ${slug}: ${String((caught as { message?: unknown })?.message ?? caught).slice(0, 200)}`);
+      const reason = String((caught as { message?: unknown })?.message ?? caught);
+      console.log(`[stock] ${slug}: ${reason.slice(0, 200)}`);
+      // Ether asks the owner by itself, once; until they allow it every list is refused alike.
+      if (/not allowed copying/.test(reason)) break;
     }
   }
   return { changed, left };
