@@ -25355,6 +25355,28 @@ ${zip}`;
       }
       return false;
     };
+    const countCopies = async (budget) => {
+      const indexer = enabledSources(await readSettings(host)).includes("archive_org") ? new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }) : null;
+      const counted = [];
+      for (const { slug } of sources) {
+        const state2 = stateFor(slug);
+        if (state2.ingest.state !== "ingested" || state2.publish === null || state2.meta?.lost === true) continue;
+        if (await publishedRecord(host, slug) === null) continue;
+        if (indexer !== null && await indexer.builtAt(slug) === null) continue;
+        counted.push(slug);
+      }
+      const notes2 = [];
+      while (budget.canStart(CENSUS_ESTIMATE_MS)) {
+        const step = await censusStep(host, store, counted, now() + budget.remaining() - budget.reserveMs, now, sources.map(({ slug }) => slug)).catch((caught) => {
+          recordFailure(`the health census failed (${messageOf3(caught)})`);
+          return null;
+        });
+        if (step === null || step.outcome === "idle") break;
+        notes2.push(`${step.slug} ${step.outcome === "done" ? "counted" : "part-counted"}`);
+        if (step.outcome === "more") break;
+      }
+      return notes2;
+    };
     const indexTurn = await host.kv.get(INDEX_FIRST_KEY) === "1";
     await Promise.resolve(host.kv.put(INDEX_FIRST_KEY, indexTurn ? "0" : "1")).catch(() => void 0);
     const indexFirst = indexTurn && !await firstListingDue();
@@ -25764,26 +25786,8 @@ ${zip}`;
         name: "health census",
         run: async (budget) => {
           if (!budget.canStart(CENSUS_ESTIMATE_MS) || staleIndexes > 0 || await listingLeft()) return false;
-          const indexer = enabledSources(await readSettings(host)).includes("archive_org") ? new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }) : null;
-          const counted = [];
-          for (const { slug } of sources) {
-            const state2 = stateFor(slug);
-            if (state2.ingest.state !== "ingested" || state2.publish === null || state2.meta?.lost === true) continue;
-            if (await publishedRecord(host, slug) === null) continue;
-            if (indexer !== null && await indexer.builtAt(slug) === null) continue;
-            counted.push(slug);
-          }
-          const notes2 = [];
-          while (budget.canStart(CENSUS_ESTIMATE_MS)) {
-            const step = await censusStep(host, store, counted, now() + budget.remaining() - budget.reserveMs, now, sources.map(({ slug }) => slug)).catch((caught) => {
-              recordFailure(`the health census failed (${messageOf3(caught)})`);
-              return null;
-            });
-            if (step === null || step.outcome === "idle") break;
-            notes2.push(`${step.slug} ${step.outcome === "done" ? "counted" : "part-counted"}`);
-            if (step.outcome === "more") break;
-          }
-          censusNote = notes2.join(", ");
+          const notes2 = await countCopies(budget);
+          if (notes2.length > 0) censusNote = notes2.join(", ");
           return notes2.length > 0;
         }
       }

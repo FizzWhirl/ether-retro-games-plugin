@@ -429,12 +429,13 @@ describe("what the health page counts", () => {
     const pinned = PINNED_PLATFORMS.find((platform) => platform.slug === slug)!;
     const softlist = `<softwarelist name="x" description="Test"><software name="beta (USA)"><description>Beta</description><part name="cart"><dataarea name="rom"><rom name="beta.bin" size="1024" crc="22222222" sha1="${"2".repeat(40)}"/></dataarea></part></software></softwarelist>`;
     let text = "";
+    let revision = "a";
     const host = new MemoryHost({
       network: { [pinned.url!]: { bytes: utf8Encode(softlist) } },
       respond: (asked) => ((asked as unknown as { file?: string }).file === undefined ? undefined : { status: 200, body: text }),
     });
     answering(host, ({ kind }) =>
-      kind === "indexers" ? { indexers: [{ indexerId: `plugin:${PLUGIN}` }] } : kind === "indexer_search" ? { candidates: [{ title: "Lists", pluginRelease: { plugin: PLUGIN, id: "stock.1" } }] } : kind === "debrid" ? { enabled: false } : { candidates: [{ files: [{ path: `${slug}.aaaaaaaaaaaa.txt` }] }] });
+      kind === "indexers" ? { indexers: [{ indexerId: `plugin:${PLUGIN}` }] } : kind === "indexer_search" ? { candidates: [{ title: "Lists", pluginRelease: { plugin: PLUGIN, id: "stock.1" } }] } : kind === "debrid" ? { enabled: false } : { candidates: [{ files: [{ path: `${slug}.${revision.repeat(12)}.txt` }] }] });
     await host.kv.put(BUILD_STARTED_KEY, "1");
     const run = async () => await library.maintain(host, { sources: [{ slug, url: pinned.url! }], prebuilt: null, cloneLists: false, budgetMs: 60_000 });
     text = listText(head(slug), {}, {});
@@ -449,5 +450,10 @@ describe("what the health page counts", () => {
     const { detail } = await run();
     const counted = (await library.readCensus(host.kv))[slug];
     assert.deepEqual([counted?.listed, counted?.playable, counted?.by], [1, 1, { "Some Archive": 1 }], detail);
+    // And while a Build still has platforms to list: the lists come over hours.
+    [text, revision] = [listText(head(slug), {}, {}), "b"];
+    const buildRun = { startedAt: Date.now() + 3_600_000, aliveUntil: Date.now() + 7_200_000 };
+    for (let slice = 0; slice < 2; slice += 1) await library.maintain(host, { sources: [{ slug, url: pinned.url! }], prebuilt: null, cloneLists: false, budgetMs: 60_000, buildRun });
+    assert.equal((await library.readCensus(host.kv))[slug]?.playable, 0);
   });
 });

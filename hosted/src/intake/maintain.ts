@@ -853,6 +853,8 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
     // @marketplace });
     // @marketplace staleIndexes = lists.left;
     // @marketplace indexAdvanced += lists.changed.length;
+    // Counted here too, which takes moments: the lists come over hours, and until the last the health page would show none.
+    // @marketplace censusNote = (await countCopies(budget)).join(", ");
     // @marketplace return reindexed + indexAdvanced > advancedBefore;
   }
   // @full-only
@@ -878,6 +880,35 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
       if (state.publish === null && publishWork(state, at()) !== null && state.meta?.lost !== true && !(await publishFailedLately(slug))) return true;
     }
     return false;
+  };
+
+  /** Count platforms for the health page until the time is up; answers what was counted. */
+  const countCopies = async (budget: Pick<PhaseBudget, "canStart" | "remaining" | "reserveMs">): Promise<string[]> => {
+    // @full-only
+    const indexer = enabledSources(await readSettings(host)).includes("archive_org") ? new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }) : null;
+    // @end-full
+    const counted: string[] = [];
+    for (const { slug } of sources) {
+      const state = stateFor(slug);
+      if (state.ingest.state !== "ingested" || state.publish === null || state.meta?.lost === true) continue;
+      // Put back after a removal cut off part-way, and not listed again yet: it would count as empty.
+      if ((await publishedRecord(host, slug)) === null) continue;
+      // @full-only
+      if (indexer !== null && (await indexer.builtAt(slug)) === null) continue;
+      // @end-full
+      counted.push(slug);
+    }
+    const notes: string[] = [];
+    while (budget.canStart(CENSUS_ESTIMATE_MS)) {
+      const step = await censusStep(host, store, counted, now() + budget.remaining() - budget.reserveMs, now, sources.map(({ slug }) => slug)).catch((caught: unknown) => {
+        recordFailure(`the health census failed (${messageOf(caught)})`);
+        return null;
+      });
+      if (step === null || step.outcome === "idle") break;
+      notes.push(`${step.slug} ${step.outcome === "done" ? "counted" : "part-counted"}`);
+      if (step.outcome === "more") break;
+    }
+    return notes;
   };
 
   // Alternate slices build the set index first ("early index" below), once every platform is listed: a
@@ -1491,31 +1522,8 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         //    what a platform's count reads first is kept by the one instance, so many short turns read it
         //    again and again.
         if (!budget.canStart(CENSUS_ESTIMATE_MS) || staleIndexes > 0 || (await listingLeft())) return false;
-        // @full-only
-        const indexer = enabledSources(await readSettings(host)).includes("archive_org") ? new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }) : null;
-        // @end-full
-        const counted: string[] = [];
-        for (const { slug } of sources) {
-          const state = stateFor(slug);
-          if (state.ingest.state !== "ingested" || state.publish === null || state.meta?.lost === true) continue;
-          // Put back after a removal cut off part-way, and not listed again yet: it would count as empty.
-          if ((await publishedRecord(host, slug)) === null) continue;
-          // @full-only
-          if (indexer !== null && (await indexer.builtAt(slug)) === null) continue;
-          // @end-full
-          counted.push(slug);
-        }
-        const notes: string[] = [];
-        while (budget.canStart(CENSUS_ESTIMATE_MS)) {
-          const step = await censusStep(host, store, counted, now() + budget.remaining() - budget.reserveMs, now, sources.map(({ slug }) => slug)).catch((caught: unknown) => {
-            recordFailure(`the health census failed (${messageOf(caught)})`);
-            return null;
-          });
-          if (step === null || step.outcome === "idle") break;
-          notes.push(`${step.slug} ${step.outcome === "done" ? "counted" : "part-counted"}`);
-          if (step.outcome === "more") break;
-        }
-        censusNote = notes.join(", ");
+        const notes = await countCopies(budget);
+        if (notes.length > 0) censusNote = notes.join(", ");
         // Work: a platform counted, or one being counted, so the job goes on to the next.
         return notes.length > 0;
       },
