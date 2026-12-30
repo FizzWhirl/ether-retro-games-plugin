@@ -70,6 +70,7 @@ jobs:
           # The gate built the other two editions' bundles (ADR-0128).
           for edition in marketplace sources; do scripts/pack.sh --edition "$edition" "${pkg%.etherpkg}-$edition.etherpkg"; done
           (cd dist && for file in *.etherpkg; do sha256sum "$file" > "$file.sha256"; done)
+          echo "path=$pkg" >> "$GITHUB_OUTPUT"
 
       - name: Ether conformance kit
         env:
