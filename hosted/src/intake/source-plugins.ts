@@ -188,6 +188,12 @@ export async function releaseFiles(host: Host, candidate: Candidate): Promise<Ar
 /** A copy matched by its name alone has no checksum of the catalogue's to be held to: Ether would refuse it for one. */
 const UNCHECKED = { sha1s: undefined, crc32s: undefined, size: undefined } as const;
 
+/**
+ * How long Ether may open a copy again without asking for it afresh, where it would for fifteen minutes. A source plugin
+ * is only heard when asked: by then it may have the file itself, or have been refused the copy.
+ */
+const LISTED_FOR_S = 30;
+
 /** A release's file is opened by the path its list gives, which may begin with where the copy came from ({@link originOf}). */
 async function lazySource(host: Host, candidate: Candidate): Promise<Partial<PlayableSource> | "preparing" | null> {
   const files = await releaseFiles(host, candidate);
@@ -198,7 +204,7 @@ async function lazySource(host: Host, candidate: Candidate): Promise<Partial<Pla
   const { file, ...inside } = memberOf(place.path);
   const prefix = path.slice(0, path.length - place.path.length);
   // Another good copy may have another size than the catalogue's own.
-  return { ...(place.byName ? UNCHECKED : {}), ...(size === undefined || inside.container !== undefined ? {} : { size }), origin: "plugin", id: `plugin:${candidate.pluginRelease!.id}`, label: candidate.indexer ?? "Source plugin", release: { candidate: candidate as never, file: `${prefix}${file}` }, ...inside };
+  return { ...(place.byName ? UNCHECKED : {}), ...(size === undefined || inside.container !== undefined ? {} : { size }), origin: "plugin", id: `plugin:${candidate.pluginRelease!.id}`, label: candidate.indexer ?? "Source plugin", release: { candidate: candidate as never, file: `${prefix}${file}` }, expiresAt: Math.floor(Date.now() / 1000) + LISTED_FOR_S, ...inside };
 }
 
 /** A torrent's release name is the file's path in it, its slashes written `›`: Ether keeps only a name's last segment. */

@@ -230,8 +230,9 @@ describe("the source plugin", () => {
     const one = body.streams.find(({ ether }) => ether.lazy === true)!.ether.id;
     assert.equal(((await call(`/ether/open/${one}`)).body as { pending?: boolean }).pending, undefined);
     await host.kv.put(RESTRICTED_KEY, JSON.stringify(["set-one", "set-two"]));
-    const opened = (await call(`/ether/open/${one}`)).body as { pending?: boolean; job?: string };
-    assert.deepEqual([opened.pending, opened.job], [true, "/ether/job/prepare-release"]);
+    const listed = (await call(`/ether/files/${one}`)).body as { pending?: boolean; job?: string };
+    assert.deepEqual([listed.pending, listed.job], [true, "/ether/job/prepare-release"]);
+    assert.equal((await call(`/ether/open/${one}`)).status, 404, "an archive cannot become the file it holds");
   });
 
   it("has a job get the file when a copy is asked for again too soon to have been opened well", async (t) => {
@@ -246,8 +247,7 @@ describe("the source plugin", () => {
     assert.equal((await listed()).files?.length, 1);
     t.mock.timers.tick(31_000);
     assert.equal((await listed()).pending, true, "the client waits rather than being told there is no copy");
-    // Ether goes on opening a copy it has listed.
-    assert.equal(((await call(`/ether/open/${id}`)).body as { pending?: boolean }).pending, true);
+    assert.equal(await open(), 404);
     t.mock.timers.tick(5 * 60_000);
     assert.equal((await listed()).files?.length, 1, "long enough after to be another download");
   });

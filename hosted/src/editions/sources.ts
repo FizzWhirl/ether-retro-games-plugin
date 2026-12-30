@@ -13,6 +13,7 @@ import { offered, type Ask, type Copy } from "../intake/offered.ts";
 import { warmMinervaListing } from "../intake/minerva-warm.ts";
 import { safeJson } from "../intake/request.ts";
 import { proofKey, type Part } from "../intake/resolve.ts";
+import { memberOf } from "../intake/source-plugins.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { CollectionIndexer } from "../providers/collections.ts";
 import type { Context } from "../romm/routes.ts";
@@ -219,14 +220,19 @@ async function stockedCopy(host: Host, id: string): Promise<Copy | null> {
   return cut > 0 && path.split("/").every((step) => !["", ".", ".."].includes(step)) && (await isStocked(host, set)) ? { path: baseOf(path), url: itemFileUrl(set, path) } : null;
 }
 
-/** The file a job has got, which is quicker than any copy of it, or else the copy the release stands for, or *pending*. */
+/**
+ * The file a job has got, which is quicker than any copy of it, or else the copy the release stands for, or *pending*.
+ * Ether opens an archive for the member it was told of, so where the file itself is to come instead it has to ask again.
+ */
 async function offeredCopy(host: Host, id: string): Promise<{ blob: string } | Copy | { pending: true } | null> {
   const offer = await offerOf(host, id);
   if (offer === null) return null;
   if (!("copy" in offer)) return await preparedCopy(host, offer.ask);
   const held = await heldFile(host, offer.ask);
-  if (held !== null) return held;
+  const packed = memberOf(offer.copy.path).container !== undefined;
+  if (held !== null) return packed ? null : held;
   const instead = await jobInstead(host, offer);
+  if (instead !== null && packed) return null;
   if (instead !== null && "pending" in instead) return instead as { pending: true };
   await noteOpened(host, id);
   return offer.copy;
