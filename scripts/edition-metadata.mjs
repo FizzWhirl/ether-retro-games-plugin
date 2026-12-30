@@ -38,10 +38,10 @@ const editions = {
     step("catalogue").body = step("catalogue").body.replace("the games you can download; it does not download them", "verified games; it does not download them");
     setup.steps.splice(setup.steps.indexOf(step("sources")), 0, {
       key: "sourcePlugin",
-      title: "Add the Retro Games Sources plugin",
+      title: "Add the sources plugin",
       // Ether takes 300 characters and shows links only, so the address is there to copy. No `link` to "/plugins?add=link":
       // Ether v0.4.2 opens that box only from another page, and the setup is on this one.
-      body: `Finds most games. It has [its own page](${RELEASES}/tag/sources) and isn't part of the Marketplace. Copy this, close setup, press Add and From a link: ${SOURCE_PLUGIN}`,
+      body: `Most games need this [separate plugin](${RELEASES}/tag/sources), not part of the Marketplace. Close setup, press Add, then From a link, and paste: ${SOURCE_PLUGIN}`,
       fields: [],
       test: "/ether/v1/setup/sourcePlugin/test",
       waitFor: true,
@@ -49,7 +49,7 @@ const editions = {
       optional: true,
     });
     step("sources").title = "Add your own indexers";
-    step("sources").body = "Indexers and a debrid service in Ether find more games and are often faster. TIC-80 games need neither. Disc games and patched games come later.";
+    step("sources").body = "Your indexers and debrid service can find more games, often faster. Disc games and patched games come later.";
     step("game").body = "On the device, open a game that is one file and download it. The first one can take a few minutes while a copy is found and checked.";
     for (const group of settings.groups) {
       group.fields = group.fields.filter((field) => !removedSettings.includes(field.key));
@@ -82,15 +82,15 @@ const editions = {
       // games, so no app shows it. Drop `library` once the oldest Ether supported caches without one (ADR-0128).
       mediaKinds: [{ key: kind.key, label: "Retro game sources", library: { name: "Retro game sources" }, present: noApps, levels: kind.levels, fields: [], match: kind.match }, ...temporary],
       setup: {
-        intro: "Lets the Retro Games plugin from the Ether Marketplace download from more places. Install that plugin too, if you haven't.",
-        closing: "You're set up. Download a game on your device as usual; the lists are read again every week.",
+        intro: "Finds downloads for the Retro Games plugin from the Marketplace. You need both.",
+        closing: "You're set up. Download games on your device as usual.",
         steps: [
-          account,
+          { ...account, body: "Some games need a free [archive.org](https://archive.org/account/signup) account." },
           {
             key: "index",
-            title: "Find where games are kept",
+            title: "Get the download lists",
             // Ether runs a schedule for the first time within seconds of installing, so there is nothing to press.
-            body: "This starts by itself and runs in the background, so you can go on. It reads lists, not games: the main cartridge consoles take about half an hour, and the rest a few hours. Each platform works as soon as its list is read.",
+            body: "This runs in the background, so you can continue. Most cartridge consoles are ready in about half an hour, the rest in a few hours.",
             fields: [],
             test: "/ether/v1/setup/index/test",
             waitFor: true,

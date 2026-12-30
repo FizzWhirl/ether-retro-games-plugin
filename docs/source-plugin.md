@@ -18,7 +18,7 @@ more ([compared below](#which-one-to-install)).
    ```
 3. Run its setup:
    1. **Sign in to the Internet Archive** (optional). Some games are only available to its members.
-   2. **Find where games are kept.** This starts by itself once the plugin is installed and runs in the background: the main
+   2. **Get the download lists.** This starts by itself once the plugin is installed and runs in the background: the main
       cartridge consoles take about half an hour, and the rest a few hours. Each platform works as soon as its list is read.
 
 Then download games on your device as usual. There is nothing to choose: Retro Games asks every source plugin you have.

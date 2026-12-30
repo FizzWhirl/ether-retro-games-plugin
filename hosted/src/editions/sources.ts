@@ -137,7 +137,7 @@ async function readStep(ctx: Context, body: string): Promise<Response> {
 async function readSoFar(host: Host): Promise<string | null> {
   const slugs = ingestable().map(({ slug }) => slug);
   const read = (await Promise.all(slugs.map(async (slug) => (await indexOf(host).builtAt(slug)) !== null))).filter(Boolean).length;
-  return read === 0 ? null : `${read} of ${slugs.length} platforms read.`;
+  return read === 0 ? null : `${read} of ${slugs.length} platforms ready.`;
 }
 
 async function test(host: Host): Promise<Response> {
@@ -150,7 +150,7 @@ async function test(host: Host): Promise<Response> {
 /** Passes at once: Ether starts the reading itself within seconds of installing, and nobody has to wait for it here. */
 async function indexStep(host: Host): Promise<Response> {
   const read = await readSoFar(host);
-  return answer(200, { ok: true, detail: read === null ? "It has started. The first lists are ready in a few minutes." : `${read} You can download their games now.` });
+  return answer(200, { ok: true, detail: read === null ? "Started." : read });
 }
 
 export async function handle(request: RawRequest): Promise<Response> {

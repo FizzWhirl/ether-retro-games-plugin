@@ -187,7 +187,7 @@ export async function sourcePluginStep(host: Host): Promise<SetupReply> {
     const listed = (await host.sources?.resolve({ kind: "indexers" })) as { indexers?: ListedIndexer[] } | undefined;
     if (listed === undefined) throw new Error("no answer");
     return sortIndexers(listed.indexers ?? []).sourcePlugin
-      ? { ok: true, detail: "Retro Games Sources is installed. Run its setup too: it has to read where games are kept before it can find them." }
+      ? { ok: true, detail: "Retro Games Sources is installed." }
       : { ok: false, detail: "Retro Games Sources is not installed yet, or it is turned off." };
   } catch {
     return { ok: false, detail: "Ether did not say which plugins it has. Checking again." };
