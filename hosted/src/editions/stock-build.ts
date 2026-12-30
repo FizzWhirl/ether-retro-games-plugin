@@ -173,6 +173,14 @@ async function stands(host: Host, kept: Kept): Promise<boolean> {
   return kept.sets.every((set) => !closed.has(set) || kept.closed?.includes(set) === true);
 }
 
+/**
+ * How long a slice goes on that took from `began` until now to open what it works on: several times as long. Commodore
+ * 64's sets and rows take a minute each, and the next slice may have to open them again.
+ */
+function worthOpening(began: number, stopAt: number): number {
+  return Math.max(stopAt, Math.min(Date.now() + OPENED_FOR * (Date.now() - began), began + LONGEST_SLICE_MS));
+}
+
 async function gamesStep(host: Host, slug: string, basis: string, prior: Run | null, kept: Kept | null, indexer: CollectionIndexer, stopAt: number): Promise<string> {
   const began = Date.now();
   const blobs = new BlobStore(host, LIBRARY_KEY);
@@ -188,9 +196,8 @@ async function gamesStep(host: Host, slug: string, basis: string, prior: Run | n
   if (run.at < meta.games) {
     const rows: string[] = [];
     const work = await worker(host, slug, run, indexer, blobs, closed);
-    // Commodore 64's sets take a minute to open and the next slice may have to open them again, so a slice goes on for
-    // several times as long as that took, and always gets past one shard of games.
-    const until = Math.max(stopAt, Math.min(Date.now() + OPENED_FOR * (Date.now() - began), began + LONGEST_SLICE_MS));
+    const until = worthOpening(began, stopAt);
+    // A slice always gets past one shard of games.
     do {
       for (const game of await store.games(slug, run.at, BLOB_GAMES_PER_SHARD)) {
         if (!isFirmware(game.title)) appendRows(rows, await work(game));
@@ -224,12 +231,13 @@ async function gamesStep(host: Host, slug: string, basis: string, prior: Run | n
     else if (key !== "" && !out.has(key)) out.set(key, value);
   }
   const wanted = new Set([...packed.keys(), ...[...pending.values()].flat().map(([, key]) => key).filter(Boolean)]);
+  const until = worthOpening(began, stopAt);
   while (wanted.size > 0 && run.bucket >= 0 && (await indexer.hasPacked(slug))) {
-    const matches = await indexer.exactMatches(slug, blobs, { sha1: new Set(), packed: wanted }, run.bucket, () => Date.now() >= stopAt);
+    const matches = await indexer.exactMatches(slug, blobs, { sha1: new Set(), packed: wanted }, run.bucket, () => Date.now() >= until);
     if (matches === null) return await unreadable(slug, indexer, blobs);
     matches.packed.forEach((key, at) => (run.inPacks[key] = (run.inPacks[key] ?? 0) | bits([placeOf(matches.packedIn[at]!, closed)])));
     run.bucket = matches.next ?? -1;
-    if (run.bucket >= 0 && Date.now() >= stopAt) return await save([]);
+    if (run.bucket >= 0 && Date.now() >= until) return await save([]);
   }
   for (const [key, sha1s] of packed) if (run.inPacks[key] !== undefined) for (const sha1 of sha1s) for (const each of [`g:${sha1}`, ...(twins.get(`g:${sha1}`) ?? [])]) games.set(each, [1, games.get(each)?.[1] ?? null]);
   const census: StockCensus = {};
