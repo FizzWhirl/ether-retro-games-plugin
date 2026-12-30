@@ -12,7 +12,7 @@ import { XISO_REFUSED_KEY } from "../intake/xiso-checks.ts";
 import { safeJson } from "../intake/request.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { CollectionIndexer, blobGone, type Holdings } from "../providers/collections.ts";
-import { isMinerva, minervaKey, storedIndex } from "../providers/minerva.ts";
+import { isMinerva, minervaKey, storedIndex, type MinervaIndex } from "../providers/minerva.ts";
 import { loadProviders } from "../providers/registry.ts";
 import { minervaOn } from "../settings.ts";
 import { accountConfigured } from "../sources/archive-account.ts";
@@ -236,7 +236,7 @@ function maskOf(each: ReadonlyArray<ReadonlySet<Held>>): number {
 }
 
 /** The platform's indexes as this instance last opened them: the next slice asks the same. */
-let opened: { basis: string; holdings: Holdings | null; sha1s: ReadonlySet<string> | null } | null = null;
+let opened: { basis: string; holdings: Holdings | null; index: MinervaIndex | null; sha1s: ReadonlySet<string> | null } | null = null;
 
 /** What works out one game's rows: its state is the slice's, and the torrents it meets are the run's. */
 async function worker(host: Host, slug: string, run: Run, indexer: CollectionIndexer, blobs: BlobStore, closed: ReadonlySet<string>): Promise<(game: StoredGame) => Promise<string[]>> {
@@ -248,7 +248,7 @@ async function worker(host: Host, slug: string, run: Run, indexer: CollectionInd
     if (archiveOn && holdings === null) await unreadable(slug, indexer, blobs);
     const index = minervaOn(enabled) ? await storedIndex(host, slug) : null;
     const sha1s = (index?.files ?? []).flatMap((file) => [file.sha1 ?? "", ...(file.dat ?? []).map((rom) => rom.sha1)]).filter(Boolean);
-    opened = { basis: run.basis, holdings, sha1s: index === null ? null : new Set(sha1s.map((sha1) => sha1.toLowerCase())) };
+    opened = { basis: run.basis, holdings, index, sha1s: index === null ? null : new Set(sha1s.map((sha1) => sha1.toLowerCase())) };
   }
   const { holdings } = opened;
   const sha1s = opened.sha1s ?? new Set<string>();
@@ -283,7 +283,7 @@ async function worker(host: Host, slug: string, run: Run, indexer: CollectionInd
     }
     if (sheet === null) return rows;
     const archive = archiveOn ? await discArchive(view, { platformSlug: slug, title, sheet }) : null;
-    const { release, size } = (await minerva?.discArchive({ title, sheet, platformSlug: slug }, { fetch: false }).catch(() => null)) ?? {};
+    const { release, size } = (await minerva?.discArchive({ title, sheet, platformSlug: slug }, { index: opened!.index }).catch(() => null)) ?? {};
     const torrent: StockTorrentFile | null = release?.infoHash === undefined || release.file === undefined ? null
       : [torrentAt(release.infoHash, release.magnet ?? "", release.fileCount ?? 0), baseOf(release.file), size ?? 0, "", release.file, 0];
     if (archive !== null || torrent !== null) rows.push(`z:${sheet.toLowerCase()}\t${JSON.stringify([archive === null ? null : [archive.identifier, archive.name, archive.size], torrent] satisfies StockDisc)}`);

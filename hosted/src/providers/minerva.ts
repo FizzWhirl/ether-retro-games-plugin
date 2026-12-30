@@ -438,6 +438,67 @@ export interface Expected {
   alt?: readonly string[];
 }
 
+/** An index's files as lookups find them. */
+interface Filed {
+  files: number;
+  at: Map<string, number[]>;
+  /** Every key between spaces, a line each, and where each line starts. */
+  text: string;
+  starts: number[];
+}
+
+/** Made at an index's first lookup, and again once files were added to it or taken from it. */
+const filed = new WeakMap<MinervaIndex, Filed>();
+
+function filedOf(index: MinervaIndex): Filed {
+  const known = filed.get(index);
+  if (known !== undefined && known.files === index.files.length) return known;
+  const made: Filed = { files: index.files.length, at: new Map(), text: "", starts: [] };
+  const lines: string[] = [];
+  let start = 0;
+  for (const [position, { key }] of index.files.entries()) {
+    (made.at.get(key) ?? made.at.set(key, []).get(key)!).push(position);
+    made.starts.push(start);
+    start += lines[lines.push(` ${key} `) - 1]!.length + 1;
+  }
+  made.text = lines.join("\n");
+  filed.set(index, made);
+  return made;
+}
+
+const inOrder = (index: MinervaIndex, positions: Iterable<number>): MinervaIndex["files"] => [...new Set(positions)].sort((a, b) => a - b).map((position) => index.files[position]!);
+
+/** The files under any of these keys, in the index's order. */
+function filedUnder(index: MinervaIndex, keys: ReadonlySet<string>): MinervaIndex["files"] {
+  const { at } = filedOf(index);
+  return inOrder(index, [...keys].flatMap((key) => at.get(key) ?? []));
+}
+
+/**
+ * The files whose key holds every word of any of these lists, in the index's order. **One search of the whole text for
+ * the longest word** rather than a look at each file, which took the guest tens of milliseconds a disc.
+ */
+function filedWith(index: MinervaIndex, sought: ReadonlyArray<readonly string[]>): MinervaIndex["files"] {
+  const { text, starts } = filedOf(index);
+  const found: number[] = [];
+  for (const words of sought) {
+    const longest = words.reduce((a, b) => (b.length > a.length ? b : a));
+    for (let hit = text.indexOf(longest); hit >= 0; ) {
+      let low = 0;
+      for (let high = starts.length - 1; low < high; ) {
+        const middle = (low + high + 1) >> 1;
+        if (starts[middle]! <= hit) low = middle;
+        else high = middle - 1;
+      }
+      const end = starts[low + 1] ?? text.length + 1;
+      const line = text.slice(starts[low], end - 1);
+      if (words.every((word) => line.includes(word))) found.push(low);
+      hit = text.indexOf(longest, end);
+    }
+  }
+  return inOrder(index, found);
+}
+
 /** What a built index holds for one platform. */
 export interface MinervaIndex {
   platformSlug: string;
@@ -1686,7 +1747,7 @@ export class MinervaProvider implements PlaybackProvider {
     const keys = new Set([title, ...(wanted ? [wanted.replace(/\.[a-z0-9]{1,4}$/i, "")] : [])].map(nameKey));
     keys.delete("");
 
-    const exact = index.files.filter((file) => keys.has(file.key));
+    const exact = filedUnder(index, keys);
     const matches =
       exact.length > 0
         ? exact
@@ -1706,10 +1767,7 @@ export class MinervaProvider implements PlaybackProvider {
             // so its client was never answered (2026-12-25). Any other word may be part of one: `Duck Tales` is the
             // set's `DuckTales`.
             const sought = cores.map((words) => (words.some((word) => word.length > 2) ? words : words.map((word) => ` ${word} `)));
-            return index.files.filter((file) => {
-              const key = ` ${file.key} `;
-              return sought.some((words) => words.every((word) => key.includes(word)));
-            });
+            return filedWith(index, sought);
           })();
 
     // A known bad dump (`[b]`, `[b1]`) goes last whatever its score: measured live, a `(Proto 1) [b]`
@@ -1724,13 +1782,14 @@ export class MinervaProvider implements PlaybackProvider {
   /**
    * The ZIP of one disc in Minerva's sets, to serve whole as a multi-file game's download (ADR-0059):
    * the archive whose name is confidently the disc's, by its sheet's name. Stored index only unless
-   * `fetch`; null when there is none, or the index is not held.
+   * `fetch`; null when there is none, or the index is not held. A caller asking for a whole platform's
+   * discs hands over its `index`, which is read again for each otherwise.
    */
   async discArchive(
     disc: { title: string; sheet: string; platformSlug: string },
-    options: { deadlineAt?: number; fetch?: boolean } = {},
+    options: { deadlineAt?: number; fetch?: boolean; index?: MinervaIndex | null } = {},
   ): Promise<PlayableSource | null> {
-    const { index } = await this.ensureIndex(disc.platformSlug, options);
+    const index = options.index === undefined ? (await this.ensureIndex(disc.platformSlug, options)).index : options.index;
     if (index === null) return null;
     const catalogue = { title: disc.title, rom: disc.sheet, platformSlug: disc.platformSlug };
     const file = this.find(index, disc.title, disc.sheet).find((candidate) => isZip(candidate.name) && trustedArchive(catalogue, candidate.name) === null);

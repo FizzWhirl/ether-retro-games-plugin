@@ -10,6 +10,8 @@
 //   * Title matching strips qualifiers, case, and punctuation, which is what
 //     groups "Disc 1" and "Disc 2" under one game.
 
+import { latelyMany } from "../remembered.ts";
+
 /** Published region tokens. Extending this is a one-line change when a DAT shows one. */
 export const REGION_TOKENS = new Set([
   "world", "usa", "europe", "japan", "australia", "asia", "brazil",
@@ -33,7 +35,7 @@ export interface Qualifiers {
  * revision: "Rev 1"}`. An all-qualifier title keeps its original form rather
  * than becoming empty, because an empty name cannot be matched at all.
  */
-export function parseQualifiers(title: string): Qualifiers {
+export const parseQualifiers = latelyMany((title: string): Readonly<Qualifiers> => {
   if (!title) return { base: "", region: "", revision: "" };
   // No parenthesis, no qualifier: the loop below would find nothing to consume. Most names are
   // like this, and in the guest `matchAll` alone costs more than the rest of the call.
@@ -64,7 +66,7 @@ export function parseQualifiers(title: string): Qualifiers {
   for (const group of consumed) base = base.replace(`(${group})`, "");
   base = base.replace(/\s+/g, " ").trim();
   return { base: base || title, region, revision };
-}
+});
 
 /**
  * The text inside each innermost `(…)` of a title, in order: what `title.matchAll(/\(([^()]*)\)/g)`
@@ -479,7 +481,7 @@ export function withoutExtension(name: string): string {
  * `"Tetris (World) (Rev 1).gb"` -> `"tetris"`. Used to recognise the same dump
  * published under two spellings, never to serve something unverified.
  */
-export function bareTitle(name: string): string {
+export const bareTitle = latelyMany((name: string): string => {
   // Folded first, so every tier that builds on this inherits it: `Alien³` and `Alien 3`
   // must key the same, and a superscript is otherwise stripped rather than read.
   name = foldUnicode(name);
@@ -494,7 +496,7 @@ export function bareTitle(name: string): string {
     if (current.indexOf("(") < 0) break;
   }
   return current.replace(/\s+/g, " ").trim().toLowerCase();
-}
+});
 
 /** TOSEC's date group: `1986`, `19xx`, `198x`, `1986-05`, `1986-05-12`, `1986-xx-xx`. */
 const TOSEC_DATE = /^(?:19|20)[0-9x]{2}(?:-[0-9x]{2}(?:-[0-9x]{2})?)?$/i;
