@@ -52,8 +52,10 @@ both, and lets the library copy a release's file into its own cache. The two plu
 8. **The source plugin's empty library goes with that same Ether change.** Ether v0.4.2 lets a plugin cache files only for a
    kind that has a library, so the source plugin declares one, named *Retro game sources*, that holds nothing. Ether would
    show it in Plex, Jellyfin and the rest as a film library, so each app is turned off and only the console lists it. The
-   change gives a kind without a library its cache. The next version then drops `library` from the kind, and its lists stay
-   (measured: 1 GB of lists for 82 platforms kept over that update).
+   change gives a kind without a library a cache of its own, so the first version published declares no library. (A plugin
+   that drops one loses what it cached, which no install outside our tests has.) Ether also asks the owner before a plugin
+   may copy another source plugin's files: the review of a new install covers it, and an install moved over from the full
+   plugin is asked on the plugin's page. Until it is allowed, no list comes and a run tries one.
 
 9. **The source plugin works out what it holds of the whole catalogue, and the library lists by it** (`editions/stock-build.ts`,
    `editions/stock-list.ts`). The owner asked for the pair to do all the full plugin does. A CHD, a set's own ZIP, an update,

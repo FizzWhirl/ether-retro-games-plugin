@@ -41,9 +41,11 @@ export { sourceRows, censusTotals } from "./src/intake/health-view.ts";
 export { BlobStore } from "./src/sources/blob.ts";
 export { publishedSelection } from "./src/intake/publish.ts";
 export { clearReleaseFilesMemo } from "./src/sources/release-files.ts";
+export { publishWork, readPlatformState } from "./src/intake/platform-state.ts";
 `;
 type Library = typeof import("../src/plugin.ts") &
   typeof import("../src/intake/maintain.ts") &
+  typeof import("../src/intake/platform-state.ts") &
   typeof import("../src/intake/listed-copy.ts") &
   typeof import("../src/editions/stock-refresh.ts") &
   typeof import("../src/editions/stock-list.ts") &
@@ -179,6 +181,19 @@ describe("a source plugin's list", () => {
     const named = new Map() as never as Map<string, { held: boolean }>;
     await library.heldNamed(host, "snes", games, named as never);
     assert.deepEqual([...named.keys()], ["a"]);
+  });
+});
+
+describe("games only a member of the source's site gets", () => {
+  it("are left out without publishing the platform again in every slice", async () => {
+    const host = new MemoryHost();
+    const store = { platform: async () => ({ builtAt: "1", accountOnly: [7] }), lost: async () => false, probe: async () => true } as never;
+    const status = { platforms: { nds: { state: "ingested" } } } as never;
+    const wanted = { now: 0, shape: "s", selection: "off:x", signedIn: false, art: "a", format: 1, dumps: false, failedRetryMs: 0, freshnessMs: 0, indexRefreshMs: 0 };
+    await host.kv.put("publish:v1:nds", JSON.stringify({ ids: [], games: 0, builtAt: "1", shape: "s", art: "a", selection: library.publishedSelection("off:x", true) }));
+    const state = await library.readPlatformState(host, store, status, { slug: "nds" });
+    assert.equal(library.publishWork(state, wanted), null);
+    assert.equal(library.publishWork(state, { ...wanted, signedIn: true })?.selection, true);
   });
 });
 

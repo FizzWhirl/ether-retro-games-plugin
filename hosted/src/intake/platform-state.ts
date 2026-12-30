@@ -249,7 +249,7 @@ export async function readPlatformState(
         // @full-only
         : { builtAt: meta.builtAt, format: meta.format ?? 0, sourceUrl: meta.source?.url ?? "", ...(meta.source?.signature ? { signature: meta.source.signature } : {}), ...(meta.source?.prebuilt ? { prebuilt: true } : {}), ...(lost ? { lost } : {}), ...((meta.accountOnly?.length ?? 0) > 0 ? { accountOnly: true } : {}), ...(meta.withoutEnRoms === true ? { withoutEnRoms: true } : {}) },
         // @end-full
-        // @marketplace   : { builtAt: meta.builtAt, format: meta.format ?? 0, sourceUrl: meta.source?.url ?? "", ...(meta.source?.signature ? { signature: meta.source.signature } : {}), ...(meta.source?.prebuilt ? { prebuilt: true } : {}), ...(lost ? { lost } : {}) },
+        // @marketplace   : { builtAt: meta.builtAt, format: meta.format ?? 0, sourceUrl: meta.source?.url ?? "", ...(meta.source?.signature ? { signature: meta.source.signature } : {}), ...(meta.source?.prebuilt ? { prebuilt: true } : {}), ...(lost ? { lost } : {}), ...((meta.accountOnly?.length ?? 0) > 0 ? { accountOnly: true } : {}) },
     publish,
     publishOpen: await new PublishedHashes(host).open(source.slug),
     cloneList: (await host.kv.get(cloneListKey(source.slug))) ?? "",
