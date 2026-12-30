@@ -34,7 +34,11 @@ add both.
    a file, and that would take the built-in sources away from the full plugin's users. Ether also refuses to install a lower
    version over a higher one, so it cannot be done by hand either.
 6. **The two are published in a release of their own**, `marketplace-v<version>`, never marked latest. Ether installs and
-   updates a plugin added by its GitHub link from the first package in the latest release, which has to be the full one.
+   updates a plugin added by its GitHub link from the first package in the latest release, which has to be the full one. The newest source plugin is
+   also always at one address, in the release `sources`. The Marketplace version's setup gives that address in a step of its
+   own, since most games need the source plugin, and Ether looks there again when the owner presses **Check for updates**. The
+   step has no button for Ether's address box: Ether v0.4.2 opens that box from a link only when coming from another page than
+   Plugins, where the setup is.
 7. **Disc games, patched games, PlayStation Store games and BIOS files come later**, once a finished Ether has the change above. Until then the
    Marketplace version says so before it is installed.
 8. **The source plugin's empty library goes with that same Ether change.** Ether v0.4.2 lets a plugin cache files only for a

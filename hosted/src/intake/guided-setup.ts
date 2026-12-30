@@ -9,6 +9,7 @@
 // | extras | the IGDB and RetroAchievements fields and their combined test (`routes/owner.ts`); optional | each configured service accepts its keys |
 // | collections | the themed collections settings; optional | the owner continues or skips |
 // | sources | a link to Ether's Sources, then waits; optional | Ether lists an indexer or its debrid service is on |
+// | sourcePlugin | the address of Retro Games Sources and Ether's **Install from a link**, then waits; optional, Marketplace version only | that plugin is installed and on |
 // | device | a link to Apps in its text and Ether's pairing panel (`pairing: {adapter}`) | Ether holds the pairing |
 // | game | waits | Ether's resolve of a game a device asked to download answered a source, or a device reported a play |
 //
@@ -25,7 +26,7 @@
 
 import type { Host, KvService } from "../host.ts";
 import { activeRun } from "./build-run.ts";
-import { plural } from "./health-view.ts";
+import { plural, sortIndexers, type ListedIndexer } from "./health-view.ts";
 
 /** What the RomM routes have seen, for the last two steps. */
 export const SETUP_KEY = "setup:v2:progress";
@@ -161,11 +162,6 @@ export async function catalogueStep(host: Host, status: { running?: boolean; don
   };
 }
 
-interface ListedIndexer {
-  indexerId?: string;
-  indexer?: string;
-}
-
 /**
  * The indexers the settings offer to leave out (`indexerSkip`): every one Ether has enabled, by id,
  * labelled with its name. A local read (`sources.resolve` kind `indexers`), so it fits the options
@@ -185,42 +181,51 @@ export async function indexerOptions(host: Host): Promise<Array<{ value: string;
   }
 }
 
+/** The Marketplace version's step for Retro Games Sources passes once that plugin is installed and on. */
+export async function sourcePluginStep(host: Host): Promise<SetupReply> {
+  try {
+    const listed = (await host.sources?.resolve({ kind: "indexers" })) as { indexers?: ListedIndexer[] } | undefined;
+    if (listed === undefined) throw new Error("no answer");
+    return sortIndexers(listed.indexers ?? []).sourcePlugin
+      ? { ok: true, detail: "Retro Games Sources is installed. Run its setup too: it has to read where games are kept before it can find them." }
+      : { ok: false, detail: "Retro Games Sources is not installed yet, or it is turned off." };
+  } catch {
+    return { ok: false, detail: "Ether did not say which plugins it has. Checking again." };
+  }
+}
+
 /**
  * The sources step passes once Ether lists an enabled indexer or its debrid service is on
  * (`sources.resolve` kinds `indexers` and `debrid`, local reads under `permissions.sources`).
  */
 export async function sourcesStep(host: Host): Promise<SetupReply> {
-  let indexers: ListedIndexer[];
+  let indexers: ReturnType<typeof sortIndexers>;
   let debrid: boolean;
   try {
     const listed = (await host.sources?.resolve({ kind: "indexers" })) as { indexers?: ListedIndexer[] } | undefined;
     const policy = (await host.sources?.resolve({ kind: "debrid" })) as { enabled?: unknown } | undefined;
     if (listed === undefined || policy === undefined) throw new Error("no answer");
-    indexers = listed.indexers ?? [];
+    indexers = sortIndexers(listed.indexers ?? []);
     debrid = policy.enabled === true;
   } catch {
     return { ok: false, detail: "Ether did not say which sources it has. Checking again." };
   }
   const parts: string[] = [];
-  const named = (listed: ListedIndexer[]): string => {
-    const names = listed.map((i) => i.indexer || i.indexerId || "unnamed");
-    return names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
-  };
-  // Ether lists a source plugin among the indexers, under an id of its own kind.
-  const plugins = indexers.filter((i) => i.indexerId?.startsWith("plugin:"));
-  const own = indexers.filter((i) => !plugins.includes(i));
-  if (own.length > 0) parts.push(`Ether has ${own.length} ${own.length === 1 ? "indexer" : "indexers"}: ${named(own)}.`);
-  if (plugins.length > 0) parts.push(`${plugins.length === 1 ? "Source plugin" : "Source plugins"}: ${named(plugins)}.`);
+  const { own } = indexers;
+  if (own.length > 0) {
+    const names = own.map((i) => i.indexer || i.indexerId || "unnamed");
+    const shown = names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
+    parts.push(`Ether has ${own.length} ${own.length === 1 ? "indexer" : "indexers"}: ${shown}.`);
+  }
   if (debrid) parts.push("Ether's debrid service is on.");
-  // A debrid service alone has nowhere to look here.
-  // @marketplace if (indexers.length === 0) parts.length = 0;
+  // @marketplace if (debrid && own.length === 0 && !indexers.sourcePlugin) return { ok: false, detail: "Ether's debrid service is on, but it has nowhere to look. Install Retro Games Sources, or add an indexer in Sources." };
   if (parts.length === 0) {
     return {
       ok: false,
       // @full-only
       detail: "No indexer or debrid service is set up in Ether yet. Add one in Sources, or skip this step: the Internet Archive needs neither.",
       // @end-full
-      // @marketplace detail: "Add an indexer in Sources, or a source plugin. Or skip this step if you only want TIC-80 games.",
+      // @marketplace detail: "No indexer or debrid service is set up in Ether yet. Add one in Sources, or skip this step.",
     };
   }
   return { ok: true, detail: parts.join(" ") };

@@ -20,7 +20,7 @@ import type { Context } from "../romm/routes.ts";
 import { BUILD_TITLE, catalogueTools, ingestable } from "./jobs.ts";
 import { activeRun, buildStarted } from "../intake/build-run.ts";
 import { adviceRows, censusTotals, etherSources, healthRecords, platformRows, plural, problemRows, sourceRows, statusItems } from "../intake/health-view.ts";
-import { SETUP_BUILD_JOB, catalogueStep, gameStep, indexerOptions, readProgress, sourcesStep } from "../intake/guided-setup.ts";
+import { SETUP_BUILD_JOB, catalogueStep, gameStep, indexerOptions, readProgress, sourcePluginStep, sourcesStep } from "../intake/guided-setup.ts";
 
 /**
  * `POST /ether/configure` — validate proposed settings.
@@ -174,6 +174,11 @@ export function setupCatalogueAction(): Response {
 /** `/ether/v1/setup/sources/test` — does Ether have an indexer or a debrid service? */
 export async function setupSourcesTest(ctx: Context): Promise<Response> {
   return etherJson(await sourcesStep(ctx.host));
+}
+
+/** `/ether/v1/setup/sourcePlugin/test`, in the Marketplace version: is Retro Games Sources installed? */
+export async function setupSourcePluginTest(ctx: Context): Promise<Response> {
+  return etherJson(await sourcePluginStep(ctx.host));
 }
 
 /** Every platform the catalogue can import, by slug, named as the console names it, in name order. */

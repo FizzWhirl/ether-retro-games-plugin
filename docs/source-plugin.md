@@ -11,9 +11,12 @@ more ([compared below](#which-one-to-install)).
 ## Install
 
 1. Install **Retro Games** from the Marketplace in Ether, and build the catalogue.
-2. Download `retro-games-<version>-sources.etherpkg` from the newest
-   [release](https://github.com/FizzWhirl/ether-retro-games-plugin/releases?q=marketplace) named *Marketplace version and Retro Games Sources*.
-3. In Ether, open **Plugins**, install the package and press **Run setup**:
+2. In Ether, open **Plugins**, press **Add**, choose **From a link** and paste this address. Retro Games gives it in its setup too.
+
+   ```
+   https://github.com/FizzWhirl/ether-retro-games-plugin/releases/download/sources/sources.etherpkg
+   ```
+3. Run its setup:
    1. **Read where games are kept.** Press **Start**. It runs in the background: the main cartridge consoles take about
       half an hour, and the rest a few hours. Each platform works as soon as its list is read.
    2. **Sign in to the Internet Archive** (optional). Some games are only available to its members.
@@ -32,7 +35,7 @@ Then download games on your device as usual. There is nothing to choose: Retro G
 | Fan translations and hacks that need patching | | Later | Yes |
 | PlayStation Store games | | Later | Yes |
 | BIOS files | | Later | Yes |
-| Updates | By Ether | By you, from this page | By you, from this page |
+| Updates | By Ether | By you: **Check for updates** in the plugin's menu | The same, if installed from its GitHub link |
 
 "Later" waits for a change to Ether.
 

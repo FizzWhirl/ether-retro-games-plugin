@@ -226,18 +226,36 @@ export function problemRows(failures: readonly FailureGroup[], now: number, inde
   return { rows, note: "Failed downloads and checks from the last two weeks, newest first." };
 }
 
+/** One of Ether's indexers, as `sources.resolve` kind `indexers` names it. */
+export interface ListedIndexer {
+  indexerId?: string;
+  indexer?: string;
+}
+
+/** Ether's id for Retro Games Sources among its indexers (ADR-0128); other source plugins are for films and shows. */
+const SOURCES_PLUGIN = `plugin:${PLUGIN_ID}-sources`;
+
+/** The owner's own indexers, and whether Retro Games Sources is installed and on: Ether lists every source plugin among them. */
+export function sortIndexers(listed: readonly ListedIndexer[]): { own: ListedIndexer[]; sourcePlugin: boolean } {
+  return { own: listed.filter((each) => !each.indexerId?.startsWith("plugin:")), sourcePlugin: listed.some((each) => each.indexerId === SOURCES_PLUGIN) };
+}
+
 /** What Ether itself has set up for finding copies; null when it would not say. */
 export interface EtherSources {
+  /** The owner's own; Ether lists source plugins among them. */
   indexers: number;
+  /** Retro Games Sources is installed and on, which only the Marketplace version asks. */
+  sourcePlugin?: boolean;
   debrid: boolean;
 }
 
 /** Ether's indexers and debrid service: local reads (`guided-setup.ts`, `sourcesStep`). */
 export async function etherSources(host: Host): Promise<EtherSources | null> {
   try {
-    const listed = (await host.sources?.resolve({ kind: "indexers" })) as { indexers?: unknown[] } | undefined;
+    const listed = (await host.sources?.resolve({ kind: "indexers" })) as { indexers?: ListedIndexer[] } | undefined;
     if (listed === undefined) return null;
-    return { indexers: listed.indexers?.length ?? 0, debrid: (await accessOf(host)).debrid };
+    const { own, sourcePlugin } = sortIndexers(listed.indexers ?? []);
+    return { indexers: own.length, sourcePlugin, debrid: (await accessOf(host)).debrid };
   } catch {
     return null;
   }
@@ -291,6 +309,7 @@ export function sourceRows(install: Install, totals: CensusTotals, idle: Readonl
   });
   if (install.ether !== null) {
     const { indexers, debrid } = install.ether;
+    // @marketplace rows.push({ id: "sourcePlugin", source: "Retro Games Sources", state: install.ether.sourcePlugin ? "Installed" : "Not installed", variant: install.ether.sourcePlugin ? "success" : "outline", games: install.ether.sourcePlugin ? "Asked when you download" : "" });
     rows.push({ id: "indexers", source: "Your indexers", state: indexers > 0 ? `${grouped(indexers)} set up` : "Not set up", variant: indexers > 0 ? "success" : "outline", games: indexers > 0 ? "Searched when you download" : "" });
     rows.push({ id: "debrid", source: "Your debrid service", state: debrid ? "On" : "Not set up", variant: debrid ? "success" : "outline", games: debrid ? "Used when you download" : "" });
   }
@@ -326,6 +345,7 @@ export function adviceRows(install: Install, totals: CensusTotals): Rows {
     });
   }
   // @end-full
+  // @marketplace if (install.ether?.sourcePlugin === false) rows.push({ id: "sourcePlugin", what: "Install Retro Games Sources", why: "Finds downloads for most games", href: `${DRAWER}&setupStep=sourcePlugin` });
   if (install.ether !== null && install.ether.indexers === 0) {
     rows.push({ id: "indexers", what: "Add an indexer", why: totals.missing > 0 ? `Searches for the ${plural(totals.missing, "game")} not found yet` : "Another place to look for games", href: SOURCES });
   }
@@ -333,7 +353,7 @@ export function adviceRows(install: Install, totals: CensusTotals): Rows {
     // @full-only
     const why = totals.debrid > 0 ? `Unlocks ${plural(totals.debrid, "more game")}, and often faster for large ones` : minervaOn(install.enabled) ? "Needed for Minerva, and often faster for large games" : "Often faster for large games";
     // @end-full
-    // @marketplace const why = "Checks and serves torrents from your indexers";
+    // @marketplace const why = "Downloads the torrents that Retro Games Sources and your indexers find";
     rows.push({ id: "debrid", what: "Add a debrid service", why, href: SOURCES });
   }
   return rows;

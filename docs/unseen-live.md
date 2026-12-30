@@ -7,7 +7,8 @@ Move an entry to status.md's "Working" list once it has been seen on a device, a
 - **The Marketplace version and Retro Games Sources** (2026-12-30, [ADR-0128](adr/0128-a-marketplace-version-and-a-source-plugin.md)).
   Seen on a stock Ether v0.4.2, both installed from nothing: the catalogue built, the lists read, 17 of 20 random cartridge
   games downloaded with the right checksum and a debrid service on, and the full plugin installed over the Marketplace
-  version kept a save and the settings. Not yet seen: a handheld using them, and the Marketplace's own install.
+  version kept a save and the settings. Not yet seen: a handheld using them, the
+  Marketplace's own install, and the source plugin installed from its release address (a local one worked, its update too).
 - **The clone lists' exceptions, complete editions and RetroAchievements' releases** (2026-12-28, ranking revision 30,
   [ADR-0012](adr/0012-one-game-one-rom.md)). Measured offline on the built catalogue: 78,838 games listed before and 78,866
   after, 361 releases swapped for the one RetroAchievements supports; 78,687 with complete editions on. Choosing takes about

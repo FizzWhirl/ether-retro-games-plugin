@@ -69,6 +69,7 @@ import {
   setupIgdbTest,
   setupRetroAchievementsTest,
   setupSourcesTest,
+  // @marketplace setupSourcePluginTest,
   setupTest,
   testRoute,
 } from "./routes/owner.ts";
@@ -185,6 +186,7 @@ async function etherRoute(ctx: Context, route: string, method: string, rawBody: 
   if (route === "/ether/v1/setup/catalogue/test") return await setupTest(ctx);
   if (route === "/ether/action/setup-catalogue" && method === "POST") return setupCatalogueAction();
   if (route === "/ether/v1/setup/sources/test") return await setupSourcesTest(ctx);
+  // @marketplace if (route === "/ether/v1/setup/sourcePlugin/test") return await setupSourcePluginTest(ctx);
   // @full-only
   if (route === "/ether/v1/setup/account/test") return await setupAccountTest(ctx);
   // @end-full

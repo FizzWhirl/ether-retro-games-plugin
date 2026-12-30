@@ -7,7 +7,9 @@ const [edition, stage] = process.argv.slice(2);
 const read = async (name) => JSON.parse(await readFile(name, "utf8"));
 const write = (name, value) => writeFile(join(stage, name), JSON.stringify(value, null, 2) + "\n");
 
-const SOURCE_PLUGIN = "https://github.com/FizzWhirl/ether-retro-games-plugin/blob/main/docs/source-plugin.md";
+const RELEASES = "https://github.com/FizzWhirl/ether-retro-games-plugin/releases";
+/** Always the newest version (`release.yml`), so that Ether finds updates at the address the owner installed from. */
+const SOURCE_PLUGIN = `${RELEASES}/download/sources/sources.etherpkg`;
 
 const manifest = await read("manifest.json");
 const settings = await read("settings.schema.json");
@@ -34,10 +36,20 @@ const editions = {
     setup.steps = setup.steps.filter((step) => step.key !== "account");
     const step = (key) => setup.steps.find((each) => each.key === key);
     step("catalogue").body = step("catalogue").body.replace("the games you can download; it does not download them", "verified games; it does not download them");
-    step("sources").title = "Choose where games come from";
-    step("sources").body =
-      `TIC-80 games need no setup. For others, add indexers in Ether or a source plugin like [Retro Games Sources](${SOURCE_PLUGIN}), ` +
-      "installed from its own page and not part of the Marketplace. Disc games and patched games come later.";
+    setup.steps.splice(setup.steps.indexOf(step("sources")), 0, {
+      key: "sourcePlugin",
+      title: "Add the Retro Games Sources plugin",
+      // Ether takes 300 characters and shows links only, so the address is there to copy. No `link` to "/plugins?add=link":
+      // Ether v0.4.2 opens that box only from another page, and the setup is on this one.
+      body: `Finds most games. It has [its own page](${RELEASES}/tag/sources) and isn't part of the Marketplace. Copy this, close setup, press Add and From a link: ${SOURCE_PLUGIN}`,
+      fields: [],
+      test: "/ether/v1/setup/sourcePlugin/test",
+      waitFor: true,
+      required: false,
+      optional: true,
+    });
+    step("sources").title = "Add your own indexers";
+    step("sources").body = "Indexers and a debrid service in Ether find more games and are often faster. TIC-80 games need neither. Disc games and patched games come later.";
     step("game").body = "On the device, open a game that is one file and download it. The first one can take a few minutes while a copy is found and checked.";
     for (const group of settings.groups) {
       group.fields = group.fields.filter((field) => !removedSettings.includes(field.key));

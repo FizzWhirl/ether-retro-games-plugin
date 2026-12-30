@@ -28514,11 +28514,16 @@ ${zip}`;
     });
     return { rows, note: "Failed downloads and checks from the last two weeks, newest first." };
   }
+  var SOURCES_PLUGIN = `plugin:${PLUGIN_ID}-sources`;
+  function sortIndexers(listed) {
+    return { own: listed.filter((each) => !each.indexerId?.startsWith("plugin:")), sourcePlugin: listed.some((each) => each.indexerId === SOURCES_PLUGIN) };
+  }
   async function etherSources(host) {
     try {
       const listed = await host.sources?.resolve({ kind: "indexers" });
       if (listed === void 0) return null;
-      return { indexers: listed.indexers?.length ?? 0, debrid: (await accessOf(host)).debrid };
+      const { own, sourcePlugin } = sortIndexers(listed.indexers ?? []);
+      return { indexers: own.length, sourcePlugin, debrid: (await accessOf(host)).debrid };
     } catch {
       return null;
     }
@@ -28681,20 +28686,18 @@ ${zip}`;
       const listed = await host.sources?.resolve({ kind: "indexers" });
       const policy = await host.sources?.resolve({ kind: "debrid" });
       if (listed === void 0 || policy === void 0) throw new Error("no answer");
-      indexers = listed.indexers ?? [];
+      indexers = sortIndexers(listed.indexers ?? []);
       debrid = policy.enabled === true;
     } catch {
       return { ok: false, detail: "Ether did not say which sources it has. Checking again." };
     }
     const parts = [];
-    const named2 = (listed) => {
-      const names2 = listed.map((i) => i.indexer || i.indexerId || "unnamed");
-      return names2.length > 3 ? `${names2.slice(0, 3).join(", ")} and ${names2.length - 3} more` : names2.join(", ");
-    };
-    const plugins = indexers.filter((i) => i.indexerId?.startsWith("plugin:"));
-    const own = indexers.filter((i) => !plugins.includes(i));
-    if (own.length > 0) parts.push(`Ether has ${own.length} ${own.length === 1 ? "indexer" : "indexers"}: ${named2(own)}.`);
-    if (plugins.length > 0) parts.push(`${plugins.length === 1 ? "Source plugin" : "Source plugins"}: ${named2(plugins)}.`);
+    const { own } = indexers;
+    if (own.length > 0) {
+      const names2 = own.map((i) => i.indexer || i.indexerId || "unnamed");
+      const shown = names2.length > 3 ? `${names2.slice(0, 3).join(", ")} and ${names2.length - 3} more` : names2.join(", ");
+      parts.push(`Ether has ${own.length} ${own.length === 1 ? "indexer" : "indexers"}: ${shown}.`);
+    }
     if (debrid) parts.push("Ether's debrid service is on.");
     if (parts.length === 0) {
       return {
