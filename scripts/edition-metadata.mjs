@@ -7,7 +7,7 @@ const [edition, stage] = process.argv.slice(2);
 const read = async (name) => JSON.parse(await readFile(name, "utf8"));
 const write = (name, value) => writeFile(join(stage, name), JSON.stringify(value, null, 2) + "\n");
 
-/** Always the newest version (`release.yml`), so that Ether finds updates at the address the owner installed from. */
+/** Says what the source plugin is and gives the address of its newest version, which `release.yml` keeps in one place. */
 const SOURCE_PLUGIN_PAGE = "https://github.com/FizzWhirl/ether-retro-games-plugin/blob/main/docs/source-plugin.md";
 
 const manifest = await read("manifest.json");
