@@ -85,18 +85,17 @@ const editions = {
         intro: "Lets the Retro Games plugin from the Ether Marketplace download from more places. Install that plugin too, if you haven't.",
         closing: "You're set up. Download a game on your device as usual; the lists are read again every week.",
         steps: [
+          account,
           {
             key: "index",
-            title: "Read where games are kept",
-            body: "This reads lists, not games. It runs in the background: the main cartridge consoles take about half an hour, and the rest a few hours. Each platform works as soon as its list is read.",
+            title: "Find where games are kept",
+            // Ether runs a schedule for the first time within seconds of installing, so there is nothing to press.
+            body: "This starts by itself and runs in the background, so you can go on. It reads lists, not games: the main cartridge consoles take about half an hour, and the rest a few hours. Each platform works as soon as its list is read.",
             fields: [],
-            action: "/ether/action/index",
-            actionLabel: "Start",
             test: "/ether/v1/setup/index/test",
             waitFor: true,
             required: false,
           },
-          account,
         ],
       },
     };

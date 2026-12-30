@@ -142,14 +142,15 @@ async function readSoFar(host: Host): Promise<string | null> {
 
 async function test(host: Host): Promise<Response> {
   const read = await readSoFar(host);
-  if (read === null) return answer(200, { ok: true, message: "Working. Nothing is read yet: that starts by itself within 15 minutes of installing." });
+  if (read === null) return answer(200, { ok: true, message: "Working. The first list is still being read." });
   const refused = (await accountRefused(host)) ? " The Internet Archive refused your sign-in: check the email and password." : "";
   return answer(200, { ok: true, message: `Working. ${read}${refused}` });
 }
 
+/** Passes at once: Ether starts the reading itself within seconds of installing, and nobody has to wait for it here. */
 async function indexStep(host: Host): Promise<Response> {
   const read = await readSoFar(host);
-  return answer(200, { ok: read !== null, detail: read === null ? "Nothing is read yet. Press Start." : `${read} You can download their games now.` });
+  return answer(200, { ok: true, detail: read === null ? "It has started. The first lists are ready in a few minutes." : `${read} You can download their games now.` });
 }
 
 export async function handle(request: RawRequest): Promise<Response> {
@@ -171,7 +172,6 @@ export async function handle(request: RawRequest): Promise<Response> {
     if (route.startsWith("/ether/files/")) return await files(host, decodeURIComponent(route.slice(13)));
     if (route.startsWith("/ether/open/")) return await open(host, decodeURIComponent(route.slice(12)));
     if (route === "/ether/schedule/index") return answer(200, { job: INDEX_JOB, title: "Finding where games are kept" });
-    if (route === "/ether/action/index") return answer(200, { ok: true, job: INDEX_JOB, label: "Finding where games are kept" });
     if (job) return await readStep(ctx, typeof request.body === "string" ? request.body : JSON.stringify(request.body ?? {}));
     if (route === "/ether/health") return answer(200, { status: "ok", reason: "" });
     if (route === "/ether/configure") return answer(200, { errors: {} });
