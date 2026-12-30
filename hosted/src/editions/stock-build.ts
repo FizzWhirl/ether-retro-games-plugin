@@ -37,7 +37,9 @@ import { NEEDS_BOTH, NEEDS_DEBRID, NEEDS_LOGIN, STOCK_PREFIX, WITHOUT_DEBRID, ty
 /** One platform's texts, by its slug. */
 export const STOCK = "stock:v1:";
 /** The platform being worked out, and how far. */
-export const RUN = "stock-run:v1";
+export const RUN = "stock-run:v1:";
+/** How much sooner a platform games were asked of comes: as if it had this many times fewer games. */
+const ASKED_FIRST = 10;
 /** The sets a stock names, whose files the library may ask for. */
 const SETS = "stock-sets:v1";
 /** The platforms the library lists. */
@@ -66,7 +68,6 @@ interface Kept extends Text {
 }
 
 interface Run {
-  slug: string;
   basis: string;
   /** The next game, by its position. */
   at: number;
@@ -105,21 +106,24 @@ export async function stockStep(host: Host, slugs: readonly string[], stopAt: nu
   const catalogue = await prebuiltIndex(host, base, INGEST_FORMAT);
   const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
   const archiveOn = ((await providerOptions(host)).enabled ?? []).includes("archive_org");
-  const running = await stored<Run>(host, RUN);
+  // The largest takes hours and most take seconds, so one that was asked for does not hold up every other. Asked again
+  // each step, and each platform keeps its own place: one just asked for comes before the one being worked out.
+  const turn = (slug: string): number => catalogue.platforms[slug]!.games / (first.has(slug) ? ASKED_FIRST : 1);
   const order = slugs.filter((slug) => listed.includes(slug) && catalogue.platforms[slug] !== undefined)
-    .sort((a, b) => Number(first.has(b)) - Number(first.has(a)) || catalogue.platforms[a]!.games - catalogue.platforms[b]!.games);
-  for (const slug of running !== null && order.includes(running.slug) ? [running.slug, ...order] : order) {
+    .sort((a, b) => turn(a) - turn(b));
+  for (const slug of order) {
     // No sets are read with the Internet Archive off: the other sources' part is worked out alone.
     if (archiveOn && (await indexer.builtAt(slug)) === null) continue;
     const kept = await stored<Kept>(host, `${STOCK}${slug}`);
     const basis = await basisOf(host, slug, archiveOn ? await indexer.contents(slug) : "", catalogue.platforms[slug]!.sha256);
     if (kept?.basis !== basis || !(await stands(host, kept))) {
       try {
-        return await gamesStep(host, slug, basis, running?.basis === basis && running.slug === slug ? running : null, kept, indexer, stopAt);
+        const run = await stored<Run>(host, `${RUN}${slug}`);
+        return await gamesStep(host, slug, basis, run?.basis === basis ? run : null, kept, indexer, stopAt);
       } catch (caught) {
         if (!blobGone(caught)) throw caught;
         // The cache let go of what the slices before this one worked out.
-        await host.kv.delete(RUN);
+        await host.kv.delete(`${RUN}${slug}`);
         return `${slug}: starting again`;
       }
     }
@@ -147,13 +151,13 @@ async function stands(host: Host, kept: Kept): Promise<boolean> {
 async function gamesStep(host: Host, slug: string, basis: string, prior: Run | null, kept: Kept | null, indexer: CollectionIndexer, stopAt: number): Promise<string> {
   const began = Date.now();
   const blobs = new BlobStore(host, LIBRARY_KEY);
-  const run: Run = prior ?? { slug, basis, at: 0, refs: [], torrents: [], bucket: 0, inPacks: {} };
+  const run: Run = prior ?? { basis, at: 0, refs: [], torrents: [], bucket: 0, inPacks: {} };
   const store = new IndexStore(host.kv, host);
   const meta = await adoptPrebuilt(host, store, prebuiltBase(INGEST_FORMAT), INGEST_FORMAT, slug);
   const closed = (await accountConfigured(host)) ? new Set<string>() : await restrictedItems(host.kv);
   const save = async (rows: readonly string[]): Promise<string> => {
     if (rows.length > 0) run.refs.push(await blobs.putText(`stock-${slug}-part-${run.refs.length}.txt`, rows.join("\n"), { temporary: true }));
-    await host.kv.put(RUN, JSON.stringify(run));
+    await host.kv.put(`${RUN}${slug}`, JSON.stringify(run));
     return `${slug}: ${run.at} of ${meta.games} games looked up`;
   };
   if (run.at < meta.games) {
@@ -209,9 +213,9 @@ async function gamesStep(host: Host, slug: string, basis: string, prior: Run | n
   const sets = setsIn(out, games);
   await host.kv.put(`${STOCK}${slug}`, JSON.stringify({ ...text, basis, sets, closed: sets.filter((set) => closed.has(set)), ...(kept?.extras === undefined ? {} : { extras: kept.extras }) } satisfies Kept));
   await noteSets(host);
-  await host.kv.delete(RUN);
+  await host.kv.delete(`${RUN}${slug}`);
   opened = null;
-  await blobs.discard([...run.refs, ...(kept === null || kept.ref === text.ref ? [] : [kept.ref])], "texts of a stock now whole", [RUN, `${STOCK}${slug}`]);
+  await blobs.discard([...run.refs, ...(kept === null || kept.ref === text.ref ? [] : [kept.ref])], "texts of a stock now whole", [`${RUN}${slug}`, `${STOCK}${slug}`]);
   console.log(`[stock] ${slug}: ${games.size} one-file games, ${Object.keys(census).length} games with a copy, ${out.size} rows, ${text.size} bytes`);
   return `${slug}: ${Object.keys(census).length} of ${meta.games} games can be downloaded`;
 }

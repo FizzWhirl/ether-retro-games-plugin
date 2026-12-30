@@ -99,6 +99,23 @@ describe("what the sources hold", () => {
     assert.notEqual((await read()).path, path);
   });
 
+  it("puts a platform games were asked of first, and goes on afterwards with the one it was working out", async () => {
+    const other = PINNED_PLATFORMS.find(({ slug }) => slug === "vectrex")!;
+    const catalogue = new CatalogueBuild("2026-12-10T00:00:00Z");
+    Object.assign(catalogue.network, network, { [other.url!]: { bytes: utf8Encode(LIST.replace(/<software name="alpha[^]*?<\/software>/i, "")), contentType: "application/xml" } });
+    const built = { ...asReleased(BASE, await catalogue.platform(SLUG)), ...asReleased(BASE, await catalogue.platform(other.slug)) };
+    host = new MemoryHost({ network: { ...built, ...asReleased(BASE, catalogue.indexFile()) } });
+    await call("/ether/search", { query: "x", category: "1000", lookup: "stock", "lookup.platforms0": `${SLUG},${other.slug}` });
+    await index(["Alpha (USA).zip"]);
+    await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).build(other.slug, [{ identifier: "example-set", files: [{ name: "Beta (USA).zip", size: 900 }] }] as never);
+    const step = async (first: readonly string[]) => (await stockStep(host, [SLUG, other.slug], 0, new Set(first)))?.split(":")[0];
+    assert.equal(await step([]), other.slug, "the one with fewer games");
+    const place = await host.kv.get(`stock-run:v1:${other.slug}`);
+    assert.equal(await step([SLUG]), SLUG);
+    assert.equal(await host.kv.get(`stock-run:v1:${other.slug}`), place);
+    assert.equal(await step([]), other.slug);
+  });
+
   describe("when the cache has let go of", () => {
     const blobsOf = async (key: string) => [...((await host.kv.get(key)) ?? "").matchAll(/blob:[0-9a-f]{64}/g)].map(([ref]) => ref);
     beforeEach(async () => {
@@ -115,7 +132,7 @@ describe("what the sources hold", () => {
 
     it("the rows of an earlier slice, starts the platform again", async () => {
       await stockStep(host, [SLUG], 0);
-      const parts = await blobsOf("stock-run:v1");
+      const parts = await blobsOf(`stock-run:v1:${SLUG}`);
       assert.equal(parts.length, 1);
       for (const ref of parts) await host.cache.delete(ref);
       await work();
