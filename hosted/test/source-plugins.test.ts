@@ -224,15 +224,21 @@ describe("the source plugin", () => {
     assert.deepEqual((await call(`/ether/open/${id}`)).body, { blobRef: blob });
   });
 
-  it("says a copy is gone when its last opening took too long, so that Ether asks again", async (t) => {
+  it("has a job get the file when a copy is asked for again too soon to have been opened well", async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
     const { body } = await call("/ether/search", lookup());
-    const open = async () => (await call(`/ether/open/${body.streams[0]!.ether.id}`)).status;
+    const id = body.streams[0]!.ether.id;
+    const open = async () => (await call(`/ether/open/${id}`)).status;
+    const listed = async () => (await call(`/ether/files/${id}`)).body as unknown as { pending?: boolean; files?: unknown[] };
     assert.equal(await open(), 200);
     t.mock.timers.tick(2_000);
     assert.equal(await open(), 200, "the same download going on");
+    assert.equal((await listed()).files?.length, 1);
     t.mock.timers.tick(31_000);
-    assert.equal(await open(), 404);
+    assert.equal((await listed()).pending, true, "the client waits rather than being told there is no copy");
+    assert.equal(await open(), 200);
+    t.mock.timers.tick(5 * 60_000);
+    assert.equal((await listed()).files?.length, 1, "long enough after to be another download");
   });
 
   it("lists the BIOS files with their checksums, and opens one at its address", async () => {

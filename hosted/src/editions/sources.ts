@@ -143,32 +143,28 @@ interface Offer {
 }
 
 /**
- * Ether gives a copy 30 seconds to open and keeps offering it, so one asked for again this long after is taken to have
- * failed. Sooner is the same download going on.
+ * Ether gives a copy 30 seconds to open and keeps offering it, so one asked for again this long after may have failed.
+ * Sooner is the same download going on.
  */
 const FAILED_AFTER_MS = 25_000;
 const FAILED_WITHIN_MS = 4 * 60_000;
 
-/** Note that a copy is opened now, and answer whether its last opening failed. */
-async function failedLately(host: Host, id: string): Promise<boolean> {
+async function noteOpened(host: Host, id: string): Promise<void> {
   const at = id.lastIndexOf(".");
   const [key, place] = [`${OFFERS}${id.slice(0, at)}`, id.slice(at + 1)];
   const offer = await stored<Offer>(host, key);
-  if (offer === null) return false;
-  const since = Date.now() - (offer.opened?.[place] ?? 0);
-  if (since < FAILED_AFTER_MS) return false;
+  if (offer === null || Date.now() - (offer.opened?.[place] ?? 0) < FAILED_AFTER_MS) return;
   await host.kv.put(key, JSON.stringify({ ...offer, opened: { ...offer.opened, [place]: Date.now() } } satisfies Offer));
-  return since < FAILED_WITHIN_MS;
 }
 
 /** What a lazy release stands for, a copy or the file a job gets, or null once it is no longer kept. */
-async function offerOf(host: Host, id: string): Promise<{ copy: Copy } | { ask: Ask } | null> {
+async function offerOf(host: Host, id: string): Promise<{ copy: Copy; ask: Ask; openedAt: number } | { ask: Ask } | null> {
   const at = id.lastIndexOf(".");
   const offer = await stored<Offer>(host, `${OFFERS}${id.slice(0, at)}`);
   if (offer === null) return null;
   if (id.slice(at + 1) === PREPARED) return { ask: offer.ask };
   const copy = offer.copies[Number(id.slice(at + 1))];
-  return copy === undefined ? null : { copy };
+  return copy === undefined ? null : { copy, ask: offer.ask, openedAt: offer.opened?.[id.slice(at + 1)] ?? 0 };
 }
 
 async function files(host: Host, id: string): Promise<Response> {
@@ -183,8 +179,14 @@ async function files(host: Host, id: string): Promise<Response> {
     return answer(200, { files: [{ path: sha1, size }] });
   }
   const offer = await offerOf(host, id);
-  if (offer !== null && "ask" in offer) return answer(200, await preparedFiles(host, offer.ask));
+  if (offer !== null && !("copy" in offer)) return answer(200, await preparedFiles(host, offer.ask));
   const copy = offer?.copy ?? null;
+  const since = Date.now() - (offer?.openedAt ?? 0);
+  if (offer !== null && since >= FAILED_AFTER_MS && since < FAILED_WITHIN_MS && proofKey(offer.ask.part) !== "") {
+    // Its opening may have failed, so a job gets the file while the client waits. It may as well be a second download.
+    const got = await preparedFiles(host, offer.ask);
+    if (!("files" in got) || (await heldFile(host, offer.ask)) !== null) return answer(200, got);
+  }
   return answer(200, { files: copy === null ? [] : [{ path: withOrigin(placeOf(copy.url) ?? NAME, copy.path, copy.byName), ...(copy.size === undefined ? {} : { size: copy.size }) }] });
 }
 
@@ -197,6 +199,16 @@ async function stockedCopy(host: Host, id: string): Promise<Copy | null> {
   return cut > 0 && path.split("/").every((step) => !["", ".", ".."].includes(step)) && (await isStocked(host, set)) ? { path: baseOf(path), url: itemFileUrl(set, path) } : null;
 }
 
+/** The file a job has got, which is quicker than any copy of it, or else the copy the release stands for. */
+async function offeredCopy(host: Host, id: string): Promise<{ blob: string } | Copy | null> {
+  const offer = await offerOf(host, id);
+  if (offer === null) return null;
+  if (!("copy" in offer)) return await preparedCopy(host, offer.ask);
+  const held = await heldFile(host, offer.ask);
+  if (held === null) await noteOpened(host, id);
+  return held ?? offer.copy;
+}
+
 async function open(host: Host, id: string, file: string): Promise<Response> {
   if (id.startsWith(STOCK_PREFIX)) {
     const ref = await stockRef(host, file);
@@ -206,9 +218,7 @@ async function open(host: Host, id: string, file: string): Promise<Response> {
     const blob = (await stockedCopy(host, id)) === null ? undefined : (await heldCopy(host, id))?.blob;
     return blob === undefined ? answer(404, { error: { code: "not_offered", message: "This copy is no longer held" } }) : answer(200, { blobRef: blob });
   }
-  const offer = isBiosRelease(id) ? { copy: biosUrlOf(id) } : await offerOf(host, id);
-  // Told that a copy is gone, Ether asks the library again, which then asks for the file itself.
-  const copy = offer === null ? null : "ask" in offer ? await preparedCopy(host, offer.ask) : (await failedLately(host, id)) ? null : offer.copy;
+  const copy = isBiosRelease(id) ? biosUrlOf(id) : await offeredCopy(host, id);
   if (copy !== null && "blob" in copy) return answer(200, { blobRef: copy.blob });
   if (copy === null) return answer(404, { error: { code: "not_offered", message: "This copy is no longer offered" } });
   const [signed] = await signSources<SignableSource>(host, [{ url: copy.url }]);
@@ -223,7 +233,7 @@ async function prepare(ctx: Context, body: string): Promise<Response> {
     if (copy !== null) return answer(200, await copyStep(ctx.host, release, copy));
   }
   const offer = await offerOf(ctx.host, release);
-  return answer(200, offer !== null && "ask" in offer ? await prepareStep(ctx, offer.ask, continuation) : { done: true, progress: "This file is no longer asked for." });
+  return answer(200, offer !== null ? await prepareStep(ctx, offer.ask, continuation) : { done: true, progress: "This file is no longer asked for." });
 }
 
 interface ReadContinuation {
