@@ -23,6 +23,8 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
   listed as one, and a download could give you any of them. The first released keeps the plain title and the others add their publisher.
 - **A computer game's disk is listed ahead of its tape, every time.** Which one you got depended on the order the source listed
   them in, so it could change from one catalogue to the next.
+- **Games only Internet Archive members can download appear soon after you save an account.** The sets that need one were left out
+  for up to a week if their lists had been read before.
 - **More computer games keep their region.** No-Intro's name now stands wherever No-Intro lists any file of the game.
 
 ### Changed

@@ -9,9 +9,11 @@ Move an entry to status.md's "Working" list once it has been seen on a device, a
   settings and records kept. Downloaded there with the listed size, and the right checksum where one is known: cartridge,
   arcade, DOS and Commodore 64 games, a patched game, PlayStation Store games with a licence, BIOS files, a disc's CHD, a
   game of three CHDs, a set's own ZIP, an XISO, a disc completed with tracks from another set, and an update of a 3DS and of
-  a PlayStation 3 game. Of the 16 platforms counted by then the pair listed 22,308 games and held copies of 19,597; the full
-  plugin's last count was 22,308 and 19,587. The source plugin works out 20 to 100 games a second, so a new install has most
-  platforms' lists within an hour or two and Commodore 64's and Amiga's last. On Ether's own test build of 0.4.3-beta.2, with
+  a PlayStation 3 game. With every list in (2026-12-31), all 82
+  platforms list as many games as the full plugin did, 99,420 in all, and 81 hold copies of as many: 90,463 against 90,449,
+  the 14 more on PSP, where it prefers a USA release only a torrent has. Working the lists out took a night, with fixes made
+  meanwhile; at the end Commodore 64's 231,487 games went by at 200 a second, where one bucket too many for the budget had
+  held it to 4. How long a new install takes for all of them has not been timed. On Ether's own test build of 0.4.3-beta.2, with
   a source plugin whose kind has no library, copying was refused until allowed, and the lists and games then came. Not yet
   seen: a handheld using them, a finished Ether that has the change, the Marketplace's own install, and the source plugin
   installed from its release address (a local one worked, its update too).
