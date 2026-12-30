@@ -457,7 +457,7 @@ Ether's folder service would only list and hash it, never hand over its contents
 
 ## Argosy
 
-[Argosy](https://github.com/rommapp/argosy-launcher) **v3.15.0** (`f4f290205`, read 2026-12-29: nothing under `data/remote/romm/` changed since v3.13.0, `a6bd42b1c`, which changed nothing there since v3.12.0, `e0aa7771a`; what 3.12.0 changed is [below](#argosy-3120); before it the RomM client was unchanged since v3.8.0, `68d5883ed`, re-read 2026-12-18 against v3.6.0-beta.5: its
+[Argosy](https://github.com/rommapp/argosy-launcher) **v3.16.0** (`e6de65fdb`, read 2026-12-30: nothing under `data/remote/romm/` changed since v3.15.0, `f4f290205`, which changed nothing there since v3.13.0, `a6bd42b1c`, which changed nothing there since v3.12.0, `e0aa7771a`; what 3.12.0 changed is [below](#argosy-3120); before it the RomM client was unchanged since v3.8.0, `68d5883ed`, re-read 2026-12-18 against v3.6.0-beta.5: its
 RomM interface is unchanged; its models add `is_metadata_only`, defaulted; snapshot sync now turns on
 whenever the heartbeat has `SAVE_SYNC`; and its Steam pass drops `physical=true`, below. Re-read 2026-12-15 against v3.6.0-beta.1: `data/remote/romm/` is unchanged, and
 the only RomM call added is a `GET api/snapshots/{id}` inside snapshot sync, which stays off; re-read
