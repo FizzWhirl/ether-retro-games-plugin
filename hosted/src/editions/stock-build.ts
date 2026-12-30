@@ -100,7 +100,7 @@ async function basisOf(host: Host, slug: string, sets: string, catalogue: string
  * Work on the first platform of `slugs` that needs it until `stopAt`; null when every one is up to date. The platforms in
  * `first` come before the others, and one with fewer games before one with more: Commodore 64 has nearly as many as all the rest.
  */
-export async function stockStep(host: Host, slugs: readonly string[], stopAt: number, first: ReadonlySet<string> = new Set()): Promise<string | null> {
+export async function stockStep(host: Host, slugs: readonly string[], stopAt: number, first: ReadonlySet<string> = new Set(), most = Number.POSITIVE_INFINITY): Promise<string | null> {
   const listed = (await stored<string[]>(host, LISTED)) ?? [];
   const base = prebuiltBase(INGEST_FORMAT);
   const catalogue = await prebuiltIndex(host, base, INGEST_FORMAT);
@@ -109,7 +109,7 @@ export async function stockStep(host: Host, slugs: readonly string[], stopAt: nu
   // The largest takes hours and most take seconds, so one that was asked for does not hold up every other. Asked again
   // each step, and each platform keeps its own place: one just asked for comes before the one being worked out.
   const turn = (slug: string): number => catalogue.platforms[slug]!.games / (first.has(slug) ? ASKED_FIRST : 1);
-  const order = slugs.filter((slug) => listed.includes(slug) && catalogue.platforms[slug] !== undefined)
+  const order = slugs.filter((slug) => listed.includes(slug) && catalogue.platforms[slug] !== undefined && turn(slug) <= most)
     .sort((a, b) => turn(a) - turn(b));
   for (const slug of order) {
     // No sets are read with the Internet Archive off: the other sources' part is worked out alone.

@@ -44,6 +44,8 @@ const OFFER_DAYS = 7;
 const DAY_MS = 24 * 60 * 60_000;
 /** A platform's sets are read again after this long. */
 const INDEX_FRESH_MS = 7 * DAY_MS;
+/** The most games of a platform worked out before the next platform is read. */
+const LARGE_STOCK = 20_000;
 /** The platforms asked for lately, read before the others. */
 const WANTED = "wanted:v1:platforms";
 const WANTED_MAX = 20;
@@ -233,11 +235,14 @@ async function readStep(ctx: Context, body: string): Promise<Response> {
   const known = ingestable().map(({ slug }) => slug).sort((a, b) => Number(isDiscPlatform(a)) - Number(isDiscPlatform(b)));
   const wanted = ((await stored<string[]>(host, WANTED)) ?? []).filter((slug) => known.includes(slug));
   const slugs = [...new Set([...wanted, ...known])];
-  // What is read already is of use to the library at once, so it is worked out before the next platform is read.
-  const stock = await stockStep(host, slugs, Date.now() + STOCK_SLICE_MS, new Set(wanted)).catch((caught: unknown) => {
-    console.log(`[stock] ${caught instanceof Error ? caught.message : String((caught as { message?: unknown })?.message ?? caught)}`);
-    return null;
-  });
+  const workOut = async (most?: number): Promise<string | null> =>
+    await stockStep(host, slugs, Date.now() + STOCK_SLICE_MS, new Set(wanted), most).catch((caught: unknown) => {
+      console.log(`[stock] ${caught instanceof Error ? caught.message : String((caught as { message?: unknown })?.message ?? caught)}`);
+      return null;
+    });
+  // What is read already is of use to the library at once, so it is worked out before the next platform is read, but
+  // for the few that take an hour or more: those wait until every platform is read.
+  const stock = await workOut(LARGE_STOCK);
   if (stock !== null) return next(stock);
   for (const [at, slug] of slugs.entries()) {
     const builtAt = await indexOf(host).agedFrom(slug, async () => await accountConfigured(host));
@@ -246,6 +251,8 @@ async function readStep(ctx: Context, body: string): Promise<Response> {
     if (built.state === "failed") failed.push(slug);
     if (built.state !== "unpinned") return next(`Platform ${at + 1} of ${slugs.length}, ${slug}: ${built.summary}`);
   }
+  const large = await workOut();
+  if (large !== null) return next(large);
   const listing = await warmMinervaListing(host, slugs, Date.now() + 40_000).catch(() => null);
   if (listing?.progressed) return next(listing.note);
   await repairRRoms(host, true).catch(() => null);

@@ -109,6 +109,7 @@ describe("what the sources hold", () => {
     await index(["Alpha (USA).zip"]);
     await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).build(other.slug, [{ identifier: "example-set", files: [{ name: "Beta (USA).zip", size: 900 }] }] as never);
     const step = async (first: readonly string[]) => (await stockStep(host, [SLUG, other.slug], 0, new Set(first)))?.split(":")[0];
+    assert.equal(await stockStep(host, [SLUG, other.slug], 0, new Set(), 1), null, "both have more games than that");
     assert.equal(await step([]), other.slug, "the one with fewer games");
     const place = await host.kv.get(`stock-run:v1:${other.slug}`);
     assert.equal(await step([SLUG]), SLUG);
