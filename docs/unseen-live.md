@@ -5,12 +5,16 @@ measurements: search it for the feature or platform you are working on rather th
 Move an entry to status.md's "Working" list once it has been seen on a device, and delete it here.*
 
 - **The Marketplace version and Retro Games Sources** (2026-12-30, [ADR-0128](adr/0128-a-marketplace-version-and-a-source-plugin.md)).
-  Seen on a stock Ether v0.4.2, both installed from nothing: the catalogue built, the lists read, 17 of 20 random cartridge
-  games downloaded with the right checksum and a debrid service on, and the full plugin installed over the Marketplace
-  version kept a save and the settings. On an Ether v0.4.2 with braedonsaunders/ether#2158 added, a disc game of three files
-  (343 MB, 102 s), arcade, DOS and Commodore 64 games, a PlayStation Store game and BIOS files downloaded with the right
-  checksums. Not yet seen: a patched game and games only members of the Internet Archive get, a handheld using them, the
-  Marketplace's own install, and the source plugin installed from its release address (a local one worked, its update too).
+  On the test instance, an Ether v0.4.2 with braedonsaunders/ether#2158 added, the pair took the full plugin's place with its
+  settings and records kept. Downloaded there with the listed size, and the right checksum where one is known: cartridge,
+  arcade, DOS and Commodore 64 games, a patched game, PlayStation Store games with a licence, BIOS files, a disc's CHD, a
+  game of three CHDs, a set's own ZIP, an XISO, a disc completed with tracks from another set, and an update of a 3DS and of
+  a PlayStation 3 game. Of the 16 platforms counted by then the pair listed 22,308 games and held copies of 19,597; the full
+  plugin's last count was 22,308 and 19,587. The source plugin works out 20 to 100 games a second, so a new install has most
+  platforms' lists within an hour or two and Commodore 64's and Amiga's last. On Ether's own test build of 0.4.3-beta.2, with
+  a source plugin whose kind has no library, copying was refused until allowed, and the lists and games then came. Not yet
+  seen: a handheld using them, a finished Ether that has the change, the Marketplace's own install, and the source plugin
+  installed from its release address (a local one worked, its update too).
 - **The clone lists' exceptions, complete editions and RetroAchievements' releases** (2026-12-28, ranking revision 30,
   [ADR-0012](adr/0012-one-game-one-rom.md)). Measured offline on the built catalogue: 78,838 games listed before and 78,866
   after, 361 releases swapped for the one RetroAchievements supports; 78,687 with complete editions on. Choosing takes about
