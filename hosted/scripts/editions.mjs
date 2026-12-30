@@ -17,14 +17,15 @@ import { missingGlobals } from "./guest-globals.ts";
 
 const HOSTED = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = resolve(HOSTED, "..");
-/** Ether refuses a cache write to a library that is not the plugin's own, and its library is named after its id. */
+/** Ether refuses a cache write to a key that is not the plugin's own. A kind without a library has one of its own spelling (Ether's `CacheKey`). */
 const sourcePluginId = {
   name: "source-plugin-id",
   setup(build) {
     build.onLoad({ filter: /[\\/]src[\\/]library\.ts$/ }, async ({ path }) => {
       const source = await readFile(path, "utf8");
-      const contents = source.replace(/^(export const PLUGIN_ID = "[^"]+)";$/m, '$1-sources";');
-      if (contents === source) throw new Error("PLUGIN_ID was not found in library.ts");
+      const renamed = source.replace(/^(export const PLUGIN_ID = "[^"]+)";$/m, '$1-sources";');
+      const contents = renamed.replace(/^export const LIBRARY_KEY = .*$/m, "export const LIBRARY_KEY = `pc_${PLUGIN_ID}_${KIND_KEY}`;");
+      if (renamed === source || contents === renamed) throw new Error("PLUGIN_ID or LIBRARY_KEY was not found in library.ts");
       return { contents, loader: "ts" };
     });
   },

@@ -65,9 +65,8 @@ function sources() {
   deepEqual(manifest.ether.permissions.secrets, ["archiveOrgPassword"]);
   deepEqual(manifest.ether.capabilities, ["kind_resolver", "stream_source"]);
   deepEqual(Object.keys(manifest.ether.contributes), ["source", "mediaKinds", "setup"]);
-  // Its empty library must not turn up in Plex or Jellyfin as a film library.
-  const present = manifest.ether.contributes.mediaKinds[0].present;
-  for (const app of ["vela", "plex", "mediaBrowser", "stremio", "xtream", "silo"]) equal(present?.[app]?.default, false, `The source plugin's empty library would show in ${app}`);
+  // A kind with a library would put an empty one in Plex or Jellyfin.
+  equal(manifest.ether.contributes.mediaKinds[0].library, undefined);
   // With the library's id it would write its lists to a cache that is not its own, which Ether refuses.
   ok(extract("hosted/dist/plugin.js").includes(`"${manifest.id}"`) && !extract("hosted/dist/plugin.js").includes(`"${full.id}"`), "The source plugin's code holds another plugin's id");
 }

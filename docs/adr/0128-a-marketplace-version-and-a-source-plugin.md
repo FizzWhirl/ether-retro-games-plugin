@@ -50,11 +50,9 @@ both, and lets the library copy a release's file into its own cache. The two plu
    ZIP. While one is waited for, the next two are asked for too. **BIOS files** are a lookup of their own: the source plugin
    lists them with their checksums, and the library, which names none, shows what is listed. The owner decided on 2026-12-30
    to publish neither plugin before a finished Ether has the change above.
-8. **The source plugin's empty library goes with that same Ether change.** Ether v0.4.2 lets a plugin cache files only for a
-   kind that has a library, so the source plugin declares one, named *Retro game sources*, that holds nothing. Ether would
-   show it in Plex, Jellyfin and the rest as a film library, so each app is turned off and only the console lists it. The
-   change gives a kind without a library a cache of its own, so the first version published declares no library. (A plugin
-   that drops one loses what it cached, which no install outside our tests has.) Ether also asks the owner before a plugin
+8. **The source plugin's kind has no library**, only a cache, which that same Ether change gives it under a key of its own
+   (`pc_<plugin id>_<kind>`; `editions.mjs` writes it into the bundle). A library would turn up in Plex, Jellyfin and the rest as
+   an empty one. Ether also asks the owner before a plugin
    may copy another source plugin's files: the review of a new install covers it, and an install moved over from the full
    plugin is asked on the plugin's page. Until it is allowed, no list comes and a run tries one.
 
