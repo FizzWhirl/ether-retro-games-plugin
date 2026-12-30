@@ -38,10 +38,11 @@ add both.
    also always at one address, in the release `sources`. The Marketplace version's setup gives that address in a step of its
    own, since most games need the source plugin, and Ether looks there again when the owner presses **Check for updates**. The
    step has no button for Ether's address box: Ether v0.4.2 opens that box from a link only when coming from another page than
-   Plugins, where the setup is. We asked Ether for a step that installs another plugin (`plugin: {id, url}`, a change
-   of its own that Ether may refuse): the owner reviews its permissions and installs it without leaving the setup, and its own steps join the
-   list. Once a finished Ether has it, `plugin` replaces the step's address, `test` and `waitFor`, and `sourcePluginStep`
-   and its route go.
+   Plugins, where the setup is. We asked Ether for a step that installs another plugin.
+   It will do so only for plugins in the Marketplace, by id. For the source plugin the step would show a card with a link to
+   its page and no install button; once the owner has added it, its own setup steps join the list. Whether Ether takes that
+   card is still open. If a finished Ether has it, `plugin` replaces the step's address, `test` and `waitFor`, and
+   `sourcePluginStep` and its route go.
 7. **Disc games, patched games, PlayStation Store games and BIOS files come later**, once a finished Ether has the change
    above. The owner decided on 2026-12-30 to publish neither plugin before that, so nothing in them says "later".
 8. **The source plugin's empty library goes with that same Ether change.** Ether v0.4.2 lets a plugin cache files only for a
