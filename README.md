@@ -88,7 +88,7 @@ To update, read the [changelog](CHANGELOG.md), take a backup in Ether, then inst
 
 A smaller version of the plugin is made for Ether's Marketplace. It has the same catalogue, saves and achievements. By itself it downloads only TIC-80 games and games your own indexers have.
 
-To download from more places, you can add a source plugin. [Retro Games Sources](docs/source-plugin.md) is ours: it's installed from its own page and isn't part of the Marketplace. Disc games, patched games and BIOS files come later.
+To download from more places, you can add a source plugin. [Retro Games Sources](docs/source-plugin.md) is ours: it's installed from its own page and isn't part of the Marketplace.
 
 The package described on the rest of this page has everything built in. If you have the Marketplace version, you can install this one over it and keep your saves and settings.
 

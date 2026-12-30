@@ -42,8 +42,8 @@ add both.
    change as point 7): the owner reviews its permissions and installs it without leaving the setup, and its own steps join the
    list. Once a finished Ether has it, `plugin` replaces the step's address, `test` and `waitFor`, and `sourcePluginStep`
    and its route go.
-7. **Disc games, patched games, PlayStation Store games and BIOS files come later**, once a finished Ether has the change above. Until then the
-   Marketplace version says so before it is installed.
+7. **Disc games, patched games, PlayStation Store games and BIOS files come later**, once a finished Ether has the change
+   above. The owner decided on 2026-12-30 to publish neither plugin before that, so nothing in them says "later".
 8. **The source plugin's empty library goes with that same Ether change.** Ether v0.4.2 lets a plugin cache files only for a
    kind that has a library, so the source plugin declares one, named *Retro game sources*, that holds nothing. Ether would
    show it in Plex, Jellyfin and the rest as a film library, so each app is turned off and only the console lists it. The

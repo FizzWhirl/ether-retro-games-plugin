@@ -212,9 +212,9 @@ describe("the editions' packages", () => {
     assert.equal(version.slice(2), full.version.slice(2));
   });
 
-  it("says on the Marketplace what downloads by itself and what comes later", () => {
+  it("says on the Marketplace what downloads by itself", () => {
     const { description } = manifestOf("marketplace");
-    for (const said of [/TIC-80 games download by themselves/, /source plugin, installed from its own page and not part of the Marketplace/, /come later/]) assert.match(description, said);
+    for (const said of [/TIC-80 games download by themselves/, /source plugin, installed from its own page and not part of the Marketplace/]) assert.match(description, said);
   });
 
   it("gives the source plugin an id of its own", () => {

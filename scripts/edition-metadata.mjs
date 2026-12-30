@@ -28,7 +28,7 @@ const editions = {
     manifest.version = manifest.version.replace(/^1/, "0");
     manifest.description =
       "A catalogue of verified retro games for your handheld, with save sync, for the Argosy and Grout apps. TIC-80 games download by themselves. " +
-      "Others need your own indexers or a source plugin, installed from its own page and not part of the Marketplace. Discs and patched games come later.";
+      "Others need your own indexers or a source plugin, installed from its own page and not part of the Marketplace.";
     permissions.network = permissions.network.filter((host) => !removedHosts.includes(host));
     if (JSON.stringify(permissions.network) !== JSON.stringify(network)) throw new Error("Review Marketplace network permissions");
     permissions.secrets = permissions.secrets.filter((key) => !removedSettings.includes(key));
@@ -49,7 +49,7 @@ const editions = {
       optional: true,
     });
     step("sources").title = "Add your own indexers";
-    step("sources").body = "Your indexers and debrid service can find more games, often faster. Disc games and patched games come later.";
+    step("sources").body = "Your indexers and debrid service can find more games, often faster.";
     step("game").body = "On the device, open a game that is one file and download it. The first one can take a few minutes while a copy is found and checked.";
     for (const group of settings.groups) {
       group.fields = group.fields.filter((field) => !removedSettings.includes(field.key));
