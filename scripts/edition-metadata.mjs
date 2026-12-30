@@ -41,7 +41,7 @@ const editions = {
       title: "Add the sources plugin",
       // Ether takes 300 characters and shows links only, so the address is there to copy. No `link` to "/plugins?add=link":
       // Ether v0.4.2 opens that box only from another page, and the setup is on this one.
-      body: `Most games need a second plugin, which isn't part of the Marketplace. Copy this link: ${SOURCE_PLUGIN} Then close this setup, press the "Add" button at the top of the page, choose "From a link" and paste it.`,
+      body: `Most games need a second plugin, which isn't part of the Marketplace. Copy this link: ${SOURCE_PLUGIN} Then open Plugins in Ether's menu, press "Add" (+) at the top right, choose "From a link" and paste it.`,
       fields: [],
       test: "/ether/v1/setup/sourcePlugin/test",
       waitFor: true,

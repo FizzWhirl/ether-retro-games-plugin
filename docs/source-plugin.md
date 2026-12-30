@@ -11,7 +11,7 @@ more ([compared below](#which-one-to-install)).
 ## Install
 
 1. Install **Retro Games** from the Marketplace in Ether, and build the catalogue.
-2. In Ether, open **Plugins**, press the **Add** button at the top, choose **From a link** and paste this address. Retro Games gives it in its setup too.
+2. Open **Plugins** in Ether's main menu, press the **Add** (+) button at the top right, choose **From a link** and paste this address. Retro Games gives it in its setup too.
 
    ```
    https://github.com/FizzWhirl/ether-retro-games-plugin/releases/download/sources/sources.etherpkg
