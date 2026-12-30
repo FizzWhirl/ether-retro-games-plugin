@@ -198,7 +198,7 @@ function parseLookupRecord(raw: string): LookupRecord | null {
   }
 }
 
-function lookupRefsKey(platformSlug: string): string {
+export function lookupRefsKey(platformSlug: string): string {
   return `collections:lookup:v1:${platformSlug}`;
 }
 

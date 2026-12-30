@@ -27,6 +27,9 @@
 // There is deliberately no new storage layer. The 24 h window is one timestamp per
 // platform, and the other two keys already existed for the same reasons.
 
+import { askedFirst, mirrorDue, mirrorEach } from "./source-index.ts";
+import { LISTING } from "../edition.ts";
+import { readShelf } from "../sources/source-plugins.ts";
 import { refreshCloneList } from "./clone-list.ts";
 import { keptBytes } from "./keepsakes.ts";
 import { aiBudget, aiCallsToday, countedHost } from "./ai.ts";
@@ -134,6 +137,8 @@ export function publishFailedKey(slug: string): string {
  */
 export const COLLECTION_REFRESH_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** What copying a platform's index from a source plugin costs: up to 80 small files. */
+const MIRROR_ESTIMATE_MS = 10_000;
 /** What one index rebuild costs, for the budget guard. A search plus a few metadata reads. */
 const INDEX_ESTIMATE_MS = 10_000;
 
@@ -744,6 +749,16 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
     // Done once a build was due and tried; an early run that found nothing due leaves the phase for
     // the end of the tick, when a platform published in between may be due.
     if (indexTried) return false;
+    if (LISTING) {
+      // The source plugins' index, copied (`source-index.ts`).
+      const imported = (await ingest.status()).platforms;
+      const due: string[] = [];
+      for (const { slug } of sources) if (imported[slug]?.state === "ingested" && (await mirrorDue(host, slug, now()))) due.push(slug);
+      const { copied, left } = await mirrorEach(host, await askedFirst(host, due), () => budget.canStart(MIRROR_ESTIMATE_MS), recordFailure);
+      reindexed += copied.length;
+      deferred += left;
+      return reindexed + indexAdvanced > advancedBefore;
+    }
     if (options.buildIndex === false || !enabledSources(await readSettings(host)).includes("archive_org")) return false;
     // Re-read with this tick's imports and publishes included: a platform imported and published
     // above is browsable now, so its index is due in this same tick. The index age is a blob read,
@@ -988,7 +1003,16 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         // ---------------------------------------------------------------------------
         // A platform listed for the first time goes before one only written again.
         const unlisted = (source: MaintainSource): number => (stateFor(source.slug).publish === null ? 0 : 1);
-        for (const source of [...sources].sort((left, right) => unlisted(left) - unlisted(right))) {
+        const asked = LISTING ? await wantedSlugs(host.kv) : [];
+        if (LISTING) {
+          // A platform a client was refused a listed copy on: its index first, so that it is listed right.
+          const stale: string[] = [];
+          for (const slug of asked) if (sources.some((source) => source.slug === slug) && (await readShelf(host, slug))?.at === 0) stale.push(slug);
+          const { copied } = await mirrorEach(host, stale, () => budget.canStart(MIRROR_ESTIMATE_MS), recordFailure);
+          reindexed += copied.length;
+        }
+        const waited = (source: MaintainSource): number => (asked.includes(source.slug) ? 0 : 1);
+        for (const source of [...sources].sort((left, right) => waited(left) - waited(right) || unlisted(left) - unlisted(right))) {
           if (publishTried.has(source.slug)) continue;
           // A lost platform has no index to publish from; phase 0 restores it, or a later tick does.
           if (stateFor(source.slug).meta?.lost === true) continue;

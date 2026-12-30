@@ -24,6 +24,7 @@
 // write (two instances updating at once) costs one flag until the next read: it is a hint that picks
 // a cheaper path and a clearer reason, never what decides whether bytes are served.
 
+import { LISTING } from "../edition.ts";
 import type { Host, KvService } from "../host.ts";
 import { httpParts } from "../qs.ts";
 import { RememberedParse } from "../remembered.ts";
@@ -113,6 +114,8 @@ export async function noteRestriction(kv: KvService | undefined, identifier: str
  * the job's to find out.
  */
 export async function beyondAccount(host: Host, identifier: string): Promise<boolean> {
+  // The source plugin leaves out what its own account cannot reach.
+  if (LISTING) return false;
   if (!(await restrictedItems(host.kv)).has(identifier)) return false;
   return !(await accountConfigured(host).catch(() => false));
 }

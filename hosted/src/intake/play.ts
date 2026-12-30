@@ -8,7 +8,12 @@
 // `PlayAnswer` into Ether's reply: the retry each wait means, the job's path, and each source without
 // its `origin`, which is the plugin's own.
 
+import { NO_SOURCE_PLUGIN, anySourcePlugin } from "../sources/source-plugins.ts";
+import { discArchive } from "../sources/whole-archive.ts";
 import { mayBePatched } from "./patched.ts";
+import { LISTING } from "../edition.ts";
+import { setReadiness } from "../sources/source-plugins.ts";
+import { sourcePluginSources } from "./source-copies.ts";
 import type { Host } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { appendAll } from "../guest-limits.ts";
@@ -24,7 +29,7 @@ import { waitWords } from "../sources/retry-wait.ts";
 import type { PlayableSource } from "../sources/verify.ts";
 import { zipBytes } from "../sources/zip-layout.ts";
 import type { ChdSetRequest } from "./chd-set.ts";
-import { debridAnswer, decisionFor, readRecordsOnce } from "./listed-copy.ts";
+import { debridAnswer, decideCopy, decisionFor, listedCopySource, readRecordsOnce } from "./listed-copy.ts";
 import { noSourceKey, noSourceVerdict, sourcesPrint } from "./no-source.ts";
 import { noteFailure } from "../sources/health-log.ts";
 import { providerOptions } from "./provider-options.ts";
@@ -95,7 +100,7 @@ export const PENDING_RETRY_MS: Record<PendingWait, number> = {
  */
 export type PlayAnswer =
   | { kind: "settled"; sources: PlayableSource[]; reasons: string[] }
-  | { kind: "pending"; wait: PendingWait; sources: PlayableSource[]; platformSlug: string; item: string; reasons: string[] };
+  | { kind: "pending"; wait: PendingWait; sources: PlayableSource[]; platformSlug: string; item: string; reasons: string[]; elsewhere?: true };
 
 /**
  * Ether's own resolve of a game, inside `deadlineAt`. A source-scoped ticket never comes here: its
@@ -143,6 +148,36 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
     await noteFailure(host.kv, { platform: hints.platformSlug, source: "every source", reason: "no playable source", sample: title });
     return { kind: "settled", sources: reply.sources, reasons: [...reply.reasons, refused] };
   };
+
+  if (LISTING && hints.zipRun === 0) {
+    const own = await setState(host, hints);
+    if (own === "ready") return await zipRunAnswer(host, hints);
+    const state = await setReadiness(host, hints.platformSlug, title, hints.zipName ?? title, hints.files, deadlineAt - 1_000);
+    if (state === "ready") return await zipRunAnswer(host, hints);
+    if (state === "started") return { kind: "pending", wait: "download", elsewhere: true, sources: [], platformSlug: hints.platformSlug, item: hints.zipName ?? title, reasons: ["a source plugin is getting the set's files"] };
+    // A disc whose catalogue record lacks tracks: this plugin's job takes them from the disc's own archive (ADR-0060).
+    let completing = false;
+    for (const { rom } of own === "prepare" ? hints.files.filter((file) => /\.cue$/i.test(file.rom)) : []) completing ||= (await discArchive(host, { platformSlug: hints.platformSlug, title, sheet: rom })) !== null;
+    if (completing) {
+      return await pending("download", { sources: [], platformSlug: hints.platformSlug, item: hints.zipName ?? title, reasons: ["the set's files are being completed from the disc's own archive"] });
+    }
+    return settled({ sources: [], reasons: [(await anySourcePlugin(host)) ? "no installed source has every file of this set" : NO_SOURCE_PLUGIN] });
+  }
+  if (LISTING && hints.platformSlug !== "tic-80" && hints.parts.length === 1 && (await checkVerified(host, proofKey(hints.parts[0]!))).blob === null) {
+    // The copy the listing names, first (ADR-0070): a set's own archive or image, whole.
+    if (hints.zipName === undefined) {
+      const game = { platformSlug: hints.platformSlug, title, part: hints.parts[0]! };
+      const listed = await decideCopy(host, game);
+      if (listed.kind === "quicker" || listed.kind === "debrid") {
+        const named = (await listedCopySource(host, game, null, deadlineAt)) as { sources: PlayableSource[]; reasons: string[]; pending?: true };
+        if (named.pending === true) return { kind: "pending", wait: "download", elsewhere: true, sources: named.sources, platformSlug: hints.platformSlug, item: hints.parts[0]!.rom, reasons: named.reasons };
+        if (named.sources.length > 0) return settled(named);
+      }
+    }
+    const found = await sourcePluginSources(host, { title, platformSlug: hints.platformSlug, part: hints.parts[0]!, ...(hints.zipName === undefined ? {} : { set: { name: hints.zipName, of: hints.files.length } }) }, deadlineAt - 1_000);
+    if (found.sources.length > 0 && !found.started) return settled(found);
+    if (found.started) return { kind: "pending", wait: "download", elsewhere: true, sources: found.sources, platformSlug: hints.platformSlug, item: hints.parts[0]!.rom, reasons: found.reasons };
+  }
 
   // A set's discs the debrid holds stream from it, so the set need not wait for archive.org's copies.
   const debrid = await debridFor(host, deadlineAt);

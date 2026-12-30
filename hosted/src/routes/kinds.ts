@@ -1,5 +1,9 @@
 // The kind routes Ether calls for playback — resolve and the job a pending resolve names. Split out of `plugin.ts` (architecture review, step 4).
 
+import { baseOf } from "../sources/names.ts";
+import { noteUnfetched } from "../sources/remote-streams.ts";
+import { LISTING } from "../edition.ts";
+import { prepareFromSources, listedFromSources } from "../intake/source-copies.ts";
 import type { Host } from "../host.ts";
 import { json, pageResponse, type Response } from "../http.ts";
 import { LIBRARY_KEY } from "../library.ts";
@@ -37,7 +41,7 @@ import { completeDisc, prepareWhole, wholeSource } from "../intake/whole.ts";
 import { accessOf } from "../intake/health-census.ts";
 import { jobLine } from "../intake/job-line.ts";
 import { listedCopySource, prepareListedCopy } from "../intake/listed-copy.ts";
-import { chdSource, prepareChd } from "../intake/disc-chd.ts";
+import { chdStandIn, chdSource, discChd, prepareChd } from "../intake/disc-chd.ts";
 import { chdSetAnswer, prepareChdSet, type ChdSetHint } from "../intake/chd-set.ts";
 import { setMark, setPreparedKey, sheetAbsent, type SetPreparedMark } from "../intake/set-state.ts";
 import { gameIdOf, itemIdOf, jobLabel, requestTitle, safeJson } from "../intake/request.ts";
@@ -154,6 +158,10 @@ async function prepareFile(
   // so two more jobs could start beside it. Renewed for the file's size at a slow
   // `PREPARE_ASSUMED_BPS`, within the call's own deadline (the owner's, ADR-0065).
   await ctx.keepAlive?.(prepareLeaseMs(part.size, (await budgetFor(ctx)).ms));
+  if (LISTING && platformSlug !== "tic-80") {
+    const got = await prepareFromSources(ctx.host, platformSlug, title, part, (await budgetFor(ctx)).deadlineAt - 5_000);
+    if (got.found) return got;
+  }
   // **A one-track cue sheet is written, not fetched** (`sources/cue-sheet.ts`): extracting it from a
   // solid 7z took as long as the disc's image. Only bytes with the catalogue's SHA-1 are kept.
   const sheet = writtenCueSheet(part.rom, siblings, { sha1: part.sha1, size: part.size });
@@ -385,7 +393,7 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
   const downloadFirst = indexerPart !== undefined && wholeScope === null && downloadsBeforeSearch(indexerPart.size);
   if (!downloadFirst) await searchIndexers();
 
-  if (platformSlug !== "") {
+  if (platformSlug !== "" && !LISTING) {
     const indexer = new CollectionIndexer(ctx.host.kv, { blobs: new BlobStore(ctx.host, LIBRARY_KEY) });
     if ((await indexer.readiness(platformSlug)) !== "complete") {
       // **Read sets only until one holds this item** (ADR-0023). The index is keyed by name, so a set
@@ -662,7 +670,7 @@ export async function resolveKindsItem(ctx: Context, rawBody: unknown): Promise<
   }
   if (!hints) return await wireReply(ctx.host, { sources: [], reasons: ["the item carries no file hints"] });
   if (hints.chdSet !== undefined) {
-    const answer = await chdSetAnswer(ctx.host, { ...hints.chdSet, title: requestTitle(body) || hints.chdSet.zipName });
+    const answer = await chdSetAnswer(ctx.host, { ...hints.chdSet, title: requestTitle(body) || hints.chdSet.zipName }, budget.deadlineAt);
     await noteSources(ctx, body, answer);
     return await wireReply(ctx.host, answer);
   }
@@ -692,7 +700,7 @@ async function playReply(host: Host, answer: PlayAnswer): Promise<Response> {
     sources: answer.sources,
     pending: true,
     retryInMs: PENDING_RETRY_MS[answer.wait],
-    job: "/ether/job/prepare-item",
+    ...(answer.elsewhere === true ? {} : { job: "/ether/job/prepare-item" }),
     label: jobLabel(answer.wait === "download" ? `Downloading ${answer.item} to play` : `Finding a copy of ${answer.item} to play`),
     platformSlug: answer.platformSlug,
     item: answer.item,
@@ -738,13 +746,24 @@ async function scopedAnswer(
       const part = hints !== null && hints.zipName === undefined && hints.parts.length === 1 ? hints.parts[0]! : null;
       if (hints === null) return { sources: [], reasons: ["the item carries no file hints"] };
       if (part === null) return { sources: [], reasons: ["only a one-file game is served as a trusted set's archive"] };
-      return await listedCopySource(host, { platformSlug: hints.platformSlug, title: requestTitle(body), part }, scope.size);
+      return await listedCopySource(host, { platformSlug: hints.platformSlug, title: requestTitle(body), part }, scope.size, deadlineAt);
     }
     // **A disc game's listed CHD, whole, as the RomM listing named it** (ADR-0070, amended 2026-12-17).
     case "chd": {
       if (hints === null) return { sources: [], reasons: ["the item carries no file hints"] };
       const disc = chdDisc(scope.disc, requestTitle(body), hints.files);
       if (disc === null) return { sources: [], reasons: [`this game has no disc ${scope.disc} with one sheet`] };
+      if (LISTING) {
+        const standIn = chdStandIn(hints.platformSlug, disc.files);
+        if (standIn === null) return { sources: [], reasons: ["this disc has no one sheet"] };
+        const chosen = await discChd(host, { platformSlug: hints.platformSlug, ...disc });
+        if (chosen === null) return { sources: [], reasons: [`${disc.title}: it is listed as its files again; sync the library to download it`] };
+        const gameId = gameIdOf(body);
+        return await listedFromSources(host, { platformSlug: hints.platformSlug, title: disc.title, part: standIn, what: "chd", size: chosen.size }, scopeSource(scope), baseOf(chosen.name), deadlineAt, async (why) => {
+          await noteUnfetched(host.kv, standIn.sha1, chosen.url, why);
+          if (gameId !== null) await host.kv.delete(discPlanKeyOf(hints.platformSlug, gameId));
+        });
+      }
       return await chdSource(host, { platformSlug: hints.platformSlug, ...disc }, scopeSource(scope));
     }
     // **The set's own trusted archive, or one disc's** (`archive`, `archive:<disc>`; ADR-0059, ADR-0062).

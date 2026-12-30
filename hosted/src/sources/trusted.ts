@@ -18,6 +18,8 @@
 // another way counts as a source, but is served only on its checksum (`trustedMatch`, ADR-0049 amended
 // 2026-12-20).
 
+import { readShelf } from "./source-plugins.ts";
+import { LISTING } from "../edition.ts";
 import type { Host } from "../host.ts";
 import { toBytes } from "./bytes.ts";
 import { resolvePlatform } from "./platforms.ts";
@@ -295,6 +297,9 @@ export function playableFormat(platformSlug: string, wanted: string, extension: 
 
 /** The archive.org identifiers and Minerva set paths r-Roms names for a platform. */
 export async function trustedSets(host: Host, platformSlug: string): Promise<ReadonlySet<string>> {
+  // Until the first copy, an install updated from the full plugin goes by the index it already had.
+  const shelf = LISTING ? await readShelf(host, platformSlug) : null;
+  if (shelf !== null && Object.keys(shelf.files).length > 0) return new Set(shelf.trusted);
   try {
     return await new RRomsIndexer(host).idsFor(platformSlug);
   } catch {

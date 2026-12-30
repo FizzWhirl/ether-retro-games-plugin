@@ -1,7 +1,24 @@
 // Which sources the owner has enabled, as the provider registry takes them.
 
+import { LISTING } from "../edition.ts";
 import type { Host } from "../host.ts";
+import { fetchedByJob, jobFetches } from "../limits.ts";
+import { readShelf } from "../sources/source-plugins.ts";
 import { enabledSources } from "../settings.ts";
+
+/** Whether a job may download a file of this size: in the listing package, by the source plugin's limit. */
+export async function decidingFetches(host: Host, platformSlug: string, size: number | null | undefined): Promise<boolean> {
+  const limit = LISTING ? (await readShelf(host, platformSlug))?.download : undefined;
+  return limit === undefined ? await jobFetches(host, size) : fetchedByJob(size, limit);
+}
+
+/**
+ * The sources whose stored index a listing decides from. In the listing package that index is the source
+ * plugins' (`source-index.ts`), whichever sources they read.
+ */
+export async function decidingSources(host: Host): Promise<string[] | undefined> {
+  return LISTING ? ["archive_org", "minerva", "rroms"] : (await providerOptions(host)).enabled;
+}
 
 export async function providerOptions(host: Host): Promise<{
   enabled?: string[];
