@@ -10,12 +10,12 @@ import type { Host } from "../host.ts";
 import { json, type Response } from "../http.ts";
 import { base64Decode, utf8Decode } from "../sources/bytes.ts";
 import { forgetNoSource, noSourceKey } from "../intake/no-source.ts";
-import { askAhead, fetchFromSourcePlugins, fromSourcePlugins, noteOffer, StillPreparing, wantedNow } from "../intake/source-plugins.ts";
+import { askAhead, debridCopy, fetchFromSourcePlugins, fromSourcePlugins, noteOffer, StillPreparing, wantedNow } from "../intake/source-plugins.ts";
 import { debridAnswer, decideCopy, heldQuicker, listedCopySource, prepareListedCopy, type ListedDecision } from "../intake/listed-copy.ts";
 import { indexerChoice, type PlayHints } from "../intake/play.ts";
 import { Tic80Provider } from "../providers/tic80.ts";
 
-export function loadProviders(host: Host, options: { enabled?: string[] | null } = {}) {
+export function loadProviders(host: Host, options: { enabled?: string[] | null } = {}): { providers: PlaybackProvider[]; errors: string[] } {
   return { providers: options.enabled?.includes("tic80") === false ? [] : [new Tic80Provider(host)], errors: [] };
 }
 
@@ -32,6 +32,7 @@ export { signedIn } from "./stock-record.ts";
 export { firmware, firmwareIdentifiers, firmwareByPlatform, firmwareContent } from "./marketplace-firmware.ts";
 
 export function empty() { return []; }
+export async function noItems(): Promise<ReadonlySet<string>> { return new Set(); }
 export function emptyObject() { return {}; }
 export function missing() { return null; }
 export function disabled() { return false; }
@@ -46,6 +47,9 @@ export function isZip(name: string): boolean { return /\.zip$/i.test(name); }
 export class NoSetIndex {
   readiness() { return "complete"; }
   builtAt() { return null; }
+  lookupDigest() { return null; }
+  lookupPackedAll() { return []; }
+  allDiscImages() { return []; }
 }
 
 export async function plainFetch<T>(_host: Host, url: string, attempt: (headers: Record<string, string>) => Promise<T>): Promise<T> {
@@ -169,6 +173,16 @@ export async function listedAnswer(host: Host, game: { platformSlug: string; tit
   if (listed === null || listed === "out-of-time" || listed.kind !== "quicker") return null;
   if (listed.archive.proven !== null && (await heldQuicker(host, game.part.sha1, listed.archive)) === null) return null;
   return (await listedCopySource(host, game)) as Answer;
+}
+
+/** A game's files the debrid service holds, which stream from it (the full plugin's `debridFor` in `intake/play.ts`). */
+export async function debridFor(host: Host, deadlineAt: number): Promise<(hints: { platformSlug: string; parts: Part[] }, title: string) => Promise<{ sources: PlayableSource[]; reasons: string[] } | null>> {
+  const { skip } = await indexerChoice(host);
+  return async ({ platformSlug, parts: [part] }, title) => {
+    if (part === undefined || platformSlug === "") return null;
+    const source = await debridCopy(host, { platformSlug, title: title || part.rom, part }, skip, deadlineAt).catch(() => null);
+    return source === null ? null : { sources: [source], reasons: [] };
+  };
 }
 
 /** The source plugins' copies of a game that is one file. A set's files are the job's, and TIC-80's carts are not asked for. */

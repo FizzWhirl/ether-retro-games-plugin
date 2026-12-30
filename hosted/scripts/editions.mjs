@@ -6,13 +6,13 @@
 //   node scripts/editions.mjs sources    # build one
 //   node scripts/editions.mjs --check    # and pack them, and check what the packages hold
 import { build } from "esbuild";
-import { execFileSync } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { full } from "../src/editions/full.mjs";
-import { marketplace, marketplaceSources } from "../src/editions/marketplace.mjs";
+import { marketplace, marketplaceFile, marketplaceSources } from "../src/editions/marketplace.mjs";
 import { missingGlobals } from "./guest-globals.ts";
 
 const HOSTED = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -37,13 +37,36 @@ const ALL = {
 const only = process.argv.slice(2).filter((name) => Object.hasOwn(ALL, name));
 const EDITIONS = Object.fromEntries(Object.entries(ALL).filter(([name]) => only.length === 0 || only.includes(name)));
 
+/**
+ * What the Marketplace edition uses and does not have, one line each: a name, or a method of a stand-in. The
+ * compiler reads the full edition alone, in which its marked lines are comments. Its other errors are left
+ * out: a stand-in takes no arguments and names no types.
+ */
+async function missingUses(inputs) {
+  const root = resolve(ROOT, ".tmp/marketplace-types");
+  await rm(root, { recursive: true, force: true });
+  await Promise.all(inputs.map(async (path) => {
+    const name = relative(resolve(HOSTED, "src"), path).replaceAll("\\", "/");
+    const to = resolve(root, "src", name);
+    await mkdir(dirname(to), { recursive: true });
+    await writeFile(to, marketplaceFile(root, name.replace(/\.ts$/, ""), await readFile(path, "utf8")));
+  }));
+  const { compilerOptions } = JSON.parse((await readFile(resolve(HOSTED, "tsconfig.json"), "utf8")).replace(/^\s*\/\/.*$/gm, ""));
+  await writeFile(resolve(root, "package.json"), JSON.stringify({ type: "module" }));
+  await writeFile(resolve(root, "tsconfig.json"), JSON.stringify({ compilerOptions: { ...compilerOptions, types: ["node"], typeRoots: [resolve(HOSTED, "node_modules/@types")] }, files: ["src/entry.ts"] }));
+  const { stdout } = spawnSync(resolve(HOSTED, "node_modules/.bin/tsc"), ["--noEmit", "--pretty", "false", "-p", root], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
+  if (!stdout.includes("error TS")) throw new Error(`The Marketplace edition could not be type-checked: ${stdout.slice(0, 400)}`);
+  return stdout.split("\n").filter((line) => /error TS(?:2304|2339|2349|2551|2552|18004):/.test(line) && !line.includes("on type 'never'"));
+}
+
 await Promise.all(Object.entries(EDITIONS).map(async ([name, { entry, options }]) => {
   const result = await build({
     entryPoints: [resolve(HOSTED, entry)], bundle: true, write: false, format: "iife", platform: "neutral",
-    target: ["es2022"], legalComments: "none", logLevel: "silent", ...options,
+    target: ["es2022"], legalComments: "none", logLevel: "silent", metafile: true, absWorkingDir: HOSTED, ...options,
   });
   const code = result.outputFiles[0].text;
-  const problems = missingGlobals(code);
+  const inputs = Object.keys(result.metafile.inputs).map((path) => resolve(HOSTED, path)).filter((path) => path.startsWith(resolve(HOSTED, "src")));
+  const problems = [...missingGlobals(code), ...(name === "marketplace" ? await missingUses(inputs) : [])];
   if (problems.length > 0) throw new Error(`The ${name} edition is not shippable:\n${problems.join("\n")}`);
   const out = resolve(ROOT, ".tmp", name, "plugin.js");
   await mkdir(dirname(out), { recursive: true });

@@ -8,6 +8,7 @@
 import { etherHost, withWriteRetry, spinWait, type Host } from "../host.ts";
 import { pageResponse, type Response } from "../http.ts";
 import { deadlineMsFor } from "../intake/budget.ts";
+import { alsoKeep, keepVerifiedGuard, keptRefs } from "../intake/keep.ts";
 import { offered, type Ask, type Copy } from "../intake/offered.ts";
 import { warmMinervaListing } from "../intake/minerva-warm.ts";
 import { safeJson } from "../intake/request.ts";
@@ -19,8 +20,9 @@ import { headerMap, splitPath, type RawRequest } from "../routes/envelope.ts";
 import { buildPlatformIndex, ingestable } from "../routes/jobs.ts";
 import { setupAccountTest } from "../routes/owner.ts";
 import { accountConfigured, accountRefused, bindCall, signSources, type SignableSource } from "../sources/archive-account.ts";
-import { BlobStore } from "../sources/blob.ts";
+import { BlobStore, setCacheWriteGuard } from "../sources/blob.ts";
 import { utf8Encode } from "../sources/bytes.ts";
+import { setKeptRefs } from "../sources/discard.ts";
 import { baseOf } from "../sources/names.ts";
 import { checkIndexedXisos } from "../intake/xiso-checks.ts";
 import { itemFileUrl } from "../providers/collections.ts";
@@ -31,9 +33,9 @@ import { repairRRoms } from "../sources/rroms.ts";
 import { placeOf } from "../sources/source-label.ts";
 import { sha1Hex } from "../sources/sha1.ts";
 import { biosStreams, biosFiles, biosUrlOf, isBiosRelease } from "./bios-shelf.ts";
-import { OUTCOMES, PREPARE_JOB, copyFiles, copyStep, dropCopies, heldCopy, heldFile, prepareStep, preparedCopy, preparedFiles } from "./prepared.ts";
+import { COPIES, OUTCOMES, PREPARE_JOB, copyFiles, copyStep, dropCopies, heldCopy, heldFile, prepareStep, preparedCopy, preparedFiles } from "./prepared.ts";
 import { COPY_RELEASE, STOCK_FIELDS, STOCK_LOOKUP, STOCK_PREFIX, SUM_RELEASE, withOrigin } from "./stock.ts";
-import { isStocked, noteListed, stockFiles, stockRef, stockStep, stockStreams } from "./stock-build.ts";
+import { RUN, STOCK, isStocked, noteListed, stockFiles, stockRef, stockStep, stockStreams } from "./stock-build.ts";
 
 const NAME = "Retro Games Sources";
 /** One file asked for and the copies offered of it, under the day they were, so that old ones are deleted by their key alone. */
@@ -52,6 +54,12 @@ const PREPARED = "p";
 const STOCK_SLICE_MS = 45_000;
 /** Ether waits ten seconds for a search and as long for a listing. */
 const ANSWER_MS = 8_000;
+
+// As the full plugin's `plugin.ts`: what is still named is opened before a large download, so the cache lets go of
+// other files first, and what nothing names is deleted.
+alsoKeep({ warm: [STOCK], held: [RUN, COPIES] });
+setCacheWriteGuard(keepVerifiedGuard);
+setKeptRefs(keptRefs);
 
 /** An answer Ether reads itself, whose body it takes as an object and never as text. */
 const answer = (status: number, body: object): Response => ({ ...pageResponse(body), status });
@@ -182,7 +190,8 @@ async function stockedCopy(host: Host, id: string): Promise<Copy | null> {
   const place = id.slice(COPY_RELEASE.length);
   const cut = place.indexOf("/");
   const [set, path] = [place.slice(0, cut), place.slice(cut + 1)];
-  return cut > 0 && path !== "" && (await isStocked(host, set)) ? { path: baseOf(path), url: itemFileUrl(set, path) } : null;
+  // No step up out of the set: the address is opened with the owner's account.
+  return cut > 0 && path.split("/").every((step) => !["", ".", ".."].includes(step)) && (await isStocked(host, set)) ? { path: baseOf(path), url: itemFileUrl(set, path) } : null;
 }
 
 async function open(host: Host, id: string, file: string): Promise<Response> {

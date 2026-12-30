@@ -335,6 +335,29 @@ describe("a game the source plugin lists", () => {
     assert.match(held.label, /^Some Tracker via .* · matched by name$/);
   });
 
+  it("streams the discs of a game from the debrid service when it holds every one", async () => {
+    const title = "Example Quest (USA)";
+    const files = [1, 2].map((disc) => ({ rom: `${title} (Disc ${disc}).iso`, sha1: String(disc).repeat(40), crc32: "11111111", size: 100 + disc }));
+    const body = JSON.parse(request("ps2", title, files)) as object;
+    const holding = async (held: number, partIndex = 0) => {
+      const host = copies({});
+      library.configure({ host, catalogue: new InMemoryCatalogue([gameOf("ps2", title, files)]) });
+      library.forgetSourcePlugins();
+      library.clearReleaseFilesMemo();
+      answering(host, ({ kind, lookup }) => {
+        const file = (lookup as { fields?: { file?: string } } | undefined)?.fields?.file;
+        if (kind === "indexers") return { indexers: [{ indexerId: `plugin:${PLUGIN}` }] };
+        if (kind === "indexer_search") return { candidates: [{ title: withOrigin("Some Tracker", `Set›${file}`), infoHash: HASH, magnet: MAGNET, indexer: "Sources" }] };
+        return kind === "release_files" ? { candidates: [{ infoHash: HASH, cached: true, files: files.slice(0, held).map(({ rom, size }, index) => ({ index, path: `Set/${rom}`, size })) }] } : {};
+      });
+      return bodyOf(await library.dispatch({ method: "POST", path: "/ether/v1/kinds/platform/resolve", body: JSON.stringify({ ...body, partIndex }) }));
+    };
+    assert.equal((await holding(2)).sources[0]?.label, "ZIP structure");
+    const { sources: [second] } = await holding(2, 3);
+    assert.deepEqual([second?.release?.file, second?.size], [`Set/${files[1]!.rom}`, 102]);
+    assert.equal((await holding(1)).pending, true, "one disc has to be downloaded first");
+  });
+
   it("is published again when the list or the account behind it is another", () => {
     const selection = (...more: [boolean, number | null]) => library.publishedSelection("on:usa", ...more);
     assert.equal(new Set([selection(false, 1), selection(false, 2), selection(true, 1)]).size, 3);

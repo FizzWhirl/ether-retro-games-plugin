@@ -10,6 +10,7 @@
 
 // @marketplace import { listedAnswer, offeredCopies } from "../editions/marketplace.ts";
 // @marketplace import { sourcePluginIds } from "./source-plugins.ts";
+import type { MinervaProvider } from "../providers/minerva.ts";
 // @full-only
 import { mayBePatched } from "./patched.ts";
 // @end-full
@@ -19,7 +20,7 @@ import { appendAll } from "../guest-limits.ts";
 import { indexerSkip } from "../settings.ts";
 import { allowsUncachedTorrents, indexerSources, isUncachedTorrent, type IndexerChoice } from "../providers/indexers.ts";
 // @full-only
-import { isMinerva, type MinervaProvider } from "../providers/minerva.ts";
+import { isMinerva } from "../providers/minerva.ts";
 // @end-full
 import { loadProviders, orderProviders } from "../providers/registry.ts";
 import { BlobStore } from "../sources/blob.ts";
@@ -722,8 +723,6 @@ export async function debridFor(
  * has a known size, Minerva's stored index names it (no fetch), and the debrid holds
  * the torrent and lists the file. Null otherwise, and the usual order stands.
  */
-// @end-full
-// @marketplace export async function debridFor() { return null; }
 async function debridFirst(
   host: Host,
   minerva: MinervaProvider,
@@ -782,3 +781,6 @@ async function debridFirst(
     ],
   };
 }
+// @end-full
+// @marketplace export { debridFor } from "../editions/marketplace.ts";
+// @marketplace import { debridFor } from "../editions/marketplace.ts";

@@ -56,8 +56,8 @@ import { EVERY_KIND } from "../sources/release-kinds.ts";
 // @full-only
 import { preparePackSet } from "../intake/pack-set.ts";
 import { preparePatched } from "../intake/patched.ts";
-// @marketplace import { StillPreparing } from "../intake/source-plugins.ts";
 // @end-full
+// @marketplace import { StillPreparing } from "../intake/source-plugins.ts";
 
 export function toPart(part: unknown): Part {
   const p = part as Partial<Part> | null;

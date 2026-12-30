@@ -26,8 +26,9 @@ import {
   checkedSource,
   maintain,
 } from "../intake/maintain.ts";
+import type { IndexAdvance } from "../providers/set-index-build.ts";
 // @full-only
-import { advanceSetIndex, buildInProgress, type IndexAdvance } from "../providers/set-index-build.ts";
+import { advanceSetIndex, buildInProgress } from "../providers/set-index-build.ts";
 // @end-full
 import { noteFailure } from "../sources/health-log.ts";
 import { CollectionIndexer } from "../providers/collections.ts";
@@ -358,6 +359,7 @@ async function noteIndexTrouble(ctx: Context, platformSlug: string, state: Index
     await noteFailure(ctx.host.kv, { platform: platformSlug, source: "set index", reason: "build failed", sample: summary });
     return;
   }
+  // @full-only
   if (state !== "partial") return;
   const running = await buildInProgress(ctx.host.kv, platformSlug).catch(() => null);
   if (running === null || Date.now() - running.startedAt < INDEX_SLOW_MS) return;
@@ -368,6 +370,7 @@ async function noteIndexTrouble(ctx: Context, platformSlug: string, state: Index
     reason: "building over 15 minutes",
     sample: `${minutes} min so far, ${running.read} of ${running.total} sets read`,
   });
+  // @end-full
 }
 
 /**

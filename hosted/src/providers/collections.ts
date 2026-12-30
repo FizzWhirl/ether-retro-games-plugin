@@ -1792,6 +1792,18 @@ export class CollectionIndexer {
     if (blobGone(caught)) await Promise.resolve(this.kv.delete(lookupRefsKey(platformSlug))).catch(() => undefined);
   }
 
+  /** Forget a platform's index when the cache holds only part of it, so that it is built again. */
+  async dropPartlyEvicted(platformSlug: string, blobs: BlobStore): Promise<void> {
+    const record = await this.lookupRecord(platformSlug);
+    for (const ref of [...(record?.refs ?? []), ...(record?.digests ?? []), ...(record?.packed ?? [])].filter(Boolean)) {
+      try {
+        await blobs.touch(ref);
+      } catch (caught) {
+        if (blobGone(caught)) return await this.forgetEvicted(platformSlug);
+      }
+    }
+  }
+
   /** Drop a platform's set-index pointers whose blob the cache evicted, so the next build makes one. */
   private async forgetEvicted(platformSlug: string): Promise<void> {
     await Promise.resolve(this.kv.delete(collectionKey(platformSlug))).catch(() => undefined);
@@ -1905,9 +1917,8 @@ export function itemFileUrl(identifier: string, name: string): string {
 }
 
 /** Ether's answer for a blob that is not in the cache (evicted or never written), not a transient fault. */
-function blobGone(caught: unknown): boolean {
-  const message = caught instanceof Error ? caught.message : String(caught);
-  return /not found/i.test(message);
+export function blobGone(caught: unknown): boolean {
+  return /not found/i.test(String((caught as { message?: unknown } | null)?.message ?? caught));
 }
 
 /**

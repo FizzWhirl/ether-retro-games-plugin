@@ -11,7 +11,7 @@ import { heldByName } from "../intake/sourced.ts";
 import { XISO_REFUSED_KEY } from "../intake/xiso-checks.ts";
 import { safeJson } from "../intake/request.ts";
 import { LIBRARY_KEY } from "../library.ts";
-import { CollectionIndexer, type Holdings } from "../providers/collections.ts";
+import { CollectionIndexer, blobGone, type Holdings } from "../providers/collections.ts";
 import { isMinerva, minervaKey, storedIndex } from "../providers/minerva.ts";
 import { loadProviders } from "../providers/registry.ts";
 import { minervaOn } from "../settings.ts";
@@ -35,9 +35,9 @@ import { numberedDiscs, wholeSheet } from "../sources/whole-archive.ts";
 import { NEEDS_BOTH, NEEDS_DEBRID, NEEDS_LOGIN, STOCK_PREFIX, WITHOUT_DEBRID, type StockCensus, type StockChd, type StockDisc, type StockExtras, type StockGame, type StockHead, type StockTorrentFile } from "./stock.ts";
 
 /** One platform's texts, by its slug. */
-const STOCK = "stock:v1:";
+export const STOCK = "stock:v1:";
 /** The platform being worked out, and how far. */
-const RUN = "stock-run:v1";
+export const RUN = "stock-run:v1";
 /** The sets a stock names, whose files the library may ask for. */
 const SETS = "stock-sets:v1";
 /** The platforms the library lists. */
@@ -60,6 +60,8 @@ interface Text {
 interface Kept extends Text {
   basis: string;
   sets: string[];
+  /** Those of `sets` known to need an account when this was worked out. */
+  closed?: string[];
   extras?: Text & { week: number };
 }
 
@@ -99,14 +101,25 @@ export async function stockStep(host: Host, slugs: readonly string[], stopAt: nu
   const base = prebuiltBase(INGEST_FORMAT);
   const catalogue = await prebuiltIndex(host, base, INGEST_FORMAT);
   const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
+  const archiveOn = ((await providerOptions(host)).enabled ?? []).includes("archive_org");
   const running = await stored<Run>(host, RUN);
   const order = slugs.filter((slug) => listed.includes(slug) && catalogue.platforms[slug] !== undefined);
   for (const slug of running !== null && order.includes(running.slug) ? [running.slug, ...order] : order) {
-    const builtAt = await indexer.builtAt(slug);
+    // No sets are read with the Internet Archive off: the other sources' part is worked out alone.
+    const builtAt = archiveOn ? await indexer.builtAt(slug) : 0;
     if (builtAt === null) continue;
     const kept = await stored<Kept>(host, `${STOCK}${slug}`);
     const basis = await basisOf(host, slug, builtAt, catalogue.platforms[slug]!.sha256);
-    if (kept?.basis !== basis) return await gamesStep(host, slug, basis, running?.basis === basis && running.slug === slug ? running : null, kept, indexer, stopAt);
+    if (kept?.basis !== basis || !(await stands(host, kept))) {
+      try {
+        return await gamesStep(host, slug, basis, running?.basis === basis && running.slug === slug ? running : null, kept, indexer, stopAt);
+      } catch (caught) {
+        if (!blobGone(caught)) throw caught;
+        // The cache let go of what the slices before this one worked out.
+        await host.kv.delete(RUN);
+        return `${slug}: starting again`;
+      }
+    }
     const week = Math.floor(Date.now() / WEEK_MS);
     if (EXTRAS_SETS[slug] !== undefined && kept.extras?.week !== week) {
       const note = await extrasStep(host, slug, kept, week, stopAt);
@@ -114,6 +127,18 @@ export async function stockStep(host: Host, slugs: readonly string[], stopAt: nu
     }
   }
   return null;
+}
+
+/** Whether a stock can still be handed over as it is: the cache holds it, and none of its sets has since turned out to need an account. */
+async function stands(host: Host, kept: Kept): Promise<boolean> {
+  try {
+    await new BlobStore(host, LIBRARY_KEY).touch(kept.ref);
+  } catch (caught) {
+    if (blobGone(caught)) return false;
+  }
+  if (await accountConfigured(host)) return true;
+  const closed = await restrictedItems(host.kv);
+  return kept.sets.every((set) => !closed.has(set) || kept.closed?.includes(set) === true);
 }
 
 async function gamesStep(host: Host, slug: string, basis: string, prior: Run | null, kept: Kept | null, indexer: CollectionIndexer, stopAt: number): Promise<string> {
@@ -124,7 +149,7 @@ async function gamesStep(host: Host, slug: string, basis: string, prior: Run | n
   const meta = await adoptPrebuilt(host, store, prebuiltBase(INGEST_FORMAT), INGEST_FORMAT, slug);
   const closed = (await accountConfigured(host)) ? new Set<string>() : await restrictedItems(host.kv);
   const save = async (rows: readonly string[]): Promise<string> => {
-    if (rows.length > 0) run.refs.push(await blobs.putText(`stock-${slug}-part-${run.refs.length}.txt`, rows.join("\n")));
+    if (rows.length > 0) run.refs.push(await blobs.putText(`stock-${slug}-part-${run.refs.length}.txt`, rows.join("\n"), { temporary: true }));
     await host.kv.put(RUN, JSON.stringify(run));
     return `${slug}: ${run.at} of ${meta.games} games looked up`;
   };
@@ -158,8 +183,9 @@ async function gamesStep(host: Host, slug: string, basis: string, prior: Run | n
   const wanted = new Set([...packed.keys(), ...[...pending.values()].flat().map(([, key]) => key).filter(Boolean)]);
   while (wanted.size > 0 && run.bucket >= 0 && (await indexer.hasPacked(slug))) {
     const matches = await indexer.exactMatches(slug, blobs, { sha1: new Set(), packed: wanted }, run.bucket, () => Date.now() >= stopAt);
-    matches?.packed.forEach((key, at) => (run.inPacks[key] = (run.inPacks[key] ?? 0) | bits([placeOf(matches.packedIn[at]!, closed)])));
-    run.bucket = matches?.next ?? -1;
+    if (matches === null) return await unreadable(slug, indexer, blobs);
+    matches.packed.forEach((key, at) => (run.inPacks[key] = (run.inPacks[key] ?? 0) | bits([placeOf(matches.packedIn[at]!, closed)])));
+    run.bucket = matches.next ?? -1;
     if (run.bucket >= 0 && Date.now() >= stopAt) return await save([]);
   }
   for (const [key, sha1s] of packed) if (run.inPacks[key] !== undefined) for (const sha1 of sha1s) games.set(`g:${sha1}`, [1, games.get(`g:${sha1}`)?.[1] ?? null]);
@@ -177,17 +203,23 @@ async function gamesStep(host: Host, slug: string, basis: string, prior: Run | n
   // In one order, so a stock worked out again from the same facts is the same text.
   const lines = [...out].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, value]) => `${key}\t${value}`);
   const text = await keep(blobs, `stock-${slug}.txt`, [JSON.stringify(head), `n\t${JSON.stringify(census)}`, ...lines].join("\n"));
-  await host.kv.put(`${STOCK}${slug}`, JSON.stringify({ ...text, basis, sets: setsIn(out, games), ...(kept?.extras === undefined ? {} : { extras: kept.extras }) } satisfies Kept));
+  const sets = setsIn(out, games);
+  await host.kv.put(`${STOCK}${slug}`, JSON.stringify({ ...text, basis, sets, closed: sets.filter((set) => closed.has(set)), ...(kept?.extras === undefined ? {} : { extras: kept.extras }) } satisfies Kept));
   await noteSets(host);
   await host.kv.delete(RUN);
   opened = null;
-  await blobs.discard(run.refs, "the parts of a stock now whole");
+  await blobs.discard([...run.refs, ...(kept === null || kept.ref === text.ref ? [] : [kept.ref])], "texts of a stock now whole", [RUN, `${STOCK}${slug}`]);
   console.log(`[stock] ${slug}: ${games.size} one-file games, ${Object.keys(census).length} games with a copy, ${out.size} rows, ${text.size} bytes`);
   return `${slug}: ${Object.keys(census).length} of ${meta.games} games can be downloaded`;
 }
 
+async function unreadable(slug: string, indexer: CollectionIndexer, blobs: BlobStore): Promise<never> {
+  await indexer.dropPartlyEvicted(slug, blobs);
+  throw new Error(`${slug}: its index could not be read`);
+}
+
 async function keep(blobs: BlobStore, name: string, body: string): Promise<Text> {
-  const ref = await blobs.putText(name, body);
+  const ref = await blobs.putText(name, body, { temporary: true });
   return { rev: ref.replace(/^blob:/, "").slice(0, 12), ref, size: utf8Encode(body).length };
 }
 
@@ -212,6 +244,8 @@ async function worker(host: Host, slug: string, run: Run, indexer: CollectionInd
   const archiveOn = enabled.includes("archive_org");
   if (opened?.basis !== run.basis) {
     const holdings = archiveOn ? (await (await indexer.openHoldings(slug, blobs, { closed }))?.read(() => false)) || null : null;
+    // A piece the cache evicted: the index is read again first, rather than every game taken for one no set holds.
+    if (archiveOn && holdings === null) await unreadable(slug, indexer, blobs);
     const index = minervaOn(enabled) ? await storedIndex(host, slug) : null;
     const sha1s = (index?.files ?? []).flatMap((file) => [file.sha1 ?? "", ...(file.dat ?? []).map((rom) => rom.sha1)]).filter(Boolean);
     opened = { basis: run.basis, holdings, sha1s: index === null ? null : new Set(sha1s.map((sha1) => sha1.toLowerCase())) };
@@ -317,14 +351,18 @@ export async function isStocked(host: Host, identifier: string): Promise<boolean
 
 /** A platform's update and DLC sets, every file of them, read once a week; null when they could not be read now. */
 async function extrasStep(host: Host, slug: string, kept: Kept, week: number, stopAt: number): Promise<string | null> {
-  // Nothing here can ask a debrid what it holds, so the step ends with the sets read and nothing matched: the library does that.
-  const outcome = await buildExtrasStep(host, slug, `week-${week}`, async () => [], Date.now, stopAt).catch(() => "skip" as const);
-  if (outcome === "more") return `${slug}: reading its updates and DLC`;
   const progress = await stored<{ built?: string; sets?: StockExtras["sets"]; ref?: string }>(host, progressKey(slug));
-  if (outcome === "skip" || progress?.built !== `week-${week}` || !progress.ref || progress.sets === undefined) return null;
+  if (progress?.built !== `week-${week}` || !progress.ref || (progress.sets?.length ?? 0) < EXTRAS_SETS[slug]!.length) {
+    const outcome = await buildExtrasStep(host, slug, `week-${week}`, async () => [], Date.now, stopAt).catch(() => "skip" as const);
+    return outcome === "more" ? `${slug}: reading its updates and DLC` : null;
+  }
+  // Every set is read. Asking the debrid what it holds, and matching that to games, is the library's.
   const blobs = new BlobStore(host, LIBRARY_KEY);
-  const files = JSON.parse(utf8Decode(await blobs.read(progress.ref))) as StockExtras["files"];
-  const text = await keep(blobs, `stock-${slug}-extras.json`, JSON.stringify({ sets: progress.sets, files } satisfies StockExtras));
+  const read = await blobs.read(progress.ref).catch(() => null);
+  await host.kv.delete(progressKey(slug));
+  if (read === null) return `${slug}: reading its updates and DLC again`;
+  const files = JSON.parse(utf8Decode(read)) as StockExtras["files"];
+  const text = await keep(blobs, `stock-${slug}-extras.json`, JSON.stringify({ sets: progress.sets!, files } satisfies StockExtras));
   await host.kv.put(`${STOCK}${slug}`, JSON.stringify({ ...kept, extras: { ...text, week } } satisfies Kept));
   return `${slug}: ${files.length} updates and DLC files read`;
 }

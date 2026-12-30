@@ -143,6 +143,14 @@ export const CATALOGUE_POINTER_PREFIXES: readonly string[] = [
 
 const BLOB_REF = /blob:[0-9a-f]{64}/g;
 
+/** The records of the source plugin that name blobs too: those kept warm, and those only never deleted. */
+let more: { warm: readonly string[]; held: readonly string[] } = { warm: [], held: [] };
+
+/** Keep what these records name as well (`editions/sources.ts`). */
+export function alsoKeep(records: typeof more): void {
+  more = records;
+}
+
 interface KeepState {
   /** Bytes written through the guard since the last refresh. */
   bytesSince: number;
@@ -262,7 +270,7 @@ export async function keepCatalogueWarm(
   const report: CatalogueKeepReport = { refs: 0, touched: 0, missing: 0, skipped: 0 };
 
   const keys: string[] = [];
-  for (const prefix of CATALOGUE_POINTER_PREFIXES) appendAll(keys, await host.kv.list(prefix));
+  for (const prefix of [...CATALOGUE_POINTER_PREFIXES, ...more.warm]) appendAll(keys, await host.kv.list(prefix));
   const seen = new Set<string>();
   let readKeys = 0;
   for (const key of keys) {
@@ -458,7 +466,7 @@ export async function keptRefs(host: Host): Promise<Map<string, Set<string>>> {
   } catch {
     // An unreadable list names nothing durable that `archiveForChecking` would reuse either.
   }
-  for (const prefix of [...CATALOGUE_POINTER_PREFIXES, ...IN_PROGRESS_POINTER_PREFIXES]) {
+  for (const prefix of [...CATALOGUE_POINTER_PREFIXES, ...IN_PROGRESS_POINTER_PREFIXES, ...more.warm, ...more.held]) {
     for (const key of await host.kv.list(prefix)) add(key, await host.kv.get(key));
   }
   for (const meta of await new IndexStore(host.kv, host).platforms()) add(`index:${meta.slug}`, JSON.stringify(meta));

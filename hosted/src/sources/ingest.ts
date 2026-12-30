@@ -45,12 +45,14 @@ import { CATALOGUE_URL, PS3_ADD_ONS, PS3_CATALOGUE, PSN_PLATFORM, parseCatalogue
 // @end-full
 import { appendAll } from "../guest-limits.ts";
 import { grouped } from "../numbers.ts";
+import type { RaPatch } from "./rapatches.ts";
+import type { RhdnPatch } from "./romhacking.ts";
 // @full-only
 import { ENROMS_ZIPPED_SLUGS, enRomsDatUrl, enRomsDiscGames, enRomsOf, pinnedDiscRecord } from "./enroms.ts";
 import { MINERVA_PAGE_SETS } from "./minerva-digests.ts";
 import { alternateZips, itemFileRecord, itemSetRecord, readSetTitles, type SetTitle } from "./item-files.ts";
-import { RA_PATCH_PLATFORMS, raPatchRecords, type RaPatch } from "./rapatches.ts";
-import { RHDN_PLATFORMS, rhdnRecords, type RhdnPatch } from "./romhacking.ts";
+import { RA_PATCH_PLATFORMS, raPatchRecords } from "./rapatches.ts";
+import { RHDN_PLATFORMS, rhdnRecords } from "./romhacking.ts";
 // @end-full
 
 /**

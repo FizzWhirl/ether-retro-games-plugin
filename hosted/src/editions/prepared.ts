@@ -81,8 +81,9 @@ export async function dropCopies(host: Host): Promise<void> {
   for (const key of await host.kv.list(COPIES)) {
     const kept = safeJson((await host.kv.get(key)) ?? "null") as HeldCopy | null;
     if (kept !== null && Date.now() < kept.until) continue;
-    await host.kv.delete(key);
-    if (kept?.blob !== undefined) await blobs.discard([kept.blob], "a file the library has copied").catch(() => []);
+    // The instance that downloaded a file does not delete it (`noteKept`): the record stays for one that may, a day at most.
+    const gone = kept?.blob === undefined || (await blobs.discard([kept.blob], "file the library has copied", [key])).length > 0;
+    if (gone || Date.now() > kept!.until + COPY_HELD_MS) await host.kv.delete(key);
   }
 }
 

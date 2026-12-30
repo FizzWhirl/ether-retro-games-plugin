@@ -29,7 +29,7 @@ const absent = {
   "romm/firmware": { firmware: "firmware", firmwareIdentifiers: "firmwareIdentifiers", firmwareByPlatform: "firmwareByPlatform", firmwareContent: "firmwareContent" },
   "providers/registry": { loadProviders: "loadProviders", orderProviders: "orderProviders" },
   "sources/psn": { catalogueBody: "catalogueBody" },
-  "sources/restricted": { restrictedItems: "empty", beyondAccount: "disabled", noteRefusal: "missing", needsAccountReason: "missing" },
+  "sources/restricted": { restrictedItems: "noItems", beyondAccount: "disabled", noteRefusal: "missing", needsAccountReason: "missing" },
   "providers/packs": { readsSoftwareList: "disabled", softwareListNames: "empty", packZipMember: "missing", memberBase: "untouched" },
   "providers/collections": { CollectionIndexer: "NoSetIndex", indexedArchive: "missing", itemFileUrl: "missing", isZip: "isZip", wantedKeys: "empty" },
   "providers/archiveorg": { digestMatches: "digestMatches", downloadUrl: "missing" },
@@ -49,6 +49,39 @@ const replaced = {
   "intake/health-census": "stock-census",
 };
 
+/** A module's text in the Marketplace edition, from the full edition's. */
+export function marketplaceFile(root, name, source) {
+  const src = resolve(root, "src");
+  if (Object.hasOwn(replaced, name)) return `export * from "${resolve(src, `editions/${replaced[name]}.ts`)}";`;
+  if (Object.hasOwn(absent, name)) {
+    const exports = Object.entries(absent[name]).map(([key, value]) => `${value} as ${key}`);
+    return `export { ${exports.join(", ")} } from "${resolve(src, "editions/marketplace.ts")}";`;
+  }
+  let contents = source.replace(/^[ \t]*\/\/ @full-only\n[\s\S]*?^[ \t]*\/\/ @end-full\n/gm, "");
+    contents = contents.replace(/^[ \t]*\/\/ @marketplace (.*)$/gm, "$1");
+  if (contents.includes("// @full-only") || contents.includes("// @end-full")) throw new Error(`Unpaired edition marker in ${name}`);
+  if (name === "sources/pinned") {
+    // The pinned table is generated with one row per platform. Leave list-only platforms
+    // eligible for prebuilt metadata, but give their fallback no downloadable list.
+    const allowedLists = new Set(["raw.githubusercontent.com", "hasheous.org"]);
+    contents = contents.replace(/^  \{ slug: "([^"]+)", label: "([^"]+)", url: "(https:[^"]+)".*$/gm, (row, slug, label, url) => {
+      const hosts = [...row.matchAll(/https:\/\/([^/]+)\//g)].map((match) => match[1]);
+      if (hosts.every((host) => allowedLists.has(host))) return row;
+      return `  { slug: ${JSON.stringify(slug)}, label: ${JSON.stringify(label)}, url: "https://github.com/FizzWhirl/ether-retro-games-plugin", format: "none", authority: "", license: "" },`;
+    });
+  }
+  // These are source comments, including notes about how full builds were measured.
+  // Keep module headings and comments about code that ships in this edition.
+  const sourceNote = /archive\.org|internet archive|minerva|en-?roms|romhacking|r-?roms|nopaystation|picowesome/i;
+  contents = contents.replace(/^[ \t]*\/\/[^\n]*|^[ \t]*\/\*\*[\s\S]*?\*\//gm,
+    (comment) => sourceNote.test(comment) ? "" : comment);
+  if (name === "sources/hasheous") {
+    // The name is short for lowercased file names and resembles an excluded source.
+    contents = contents.replace(/\blowerRoms\b/g, "lowerFileNames");
+  }
+  return contents;
+}
+
 export function marketplaceSources(root) {
   const src = resolve(root, "src");
   return {
@@ -57,37 +90,7 @@ export function marketplaceSources(root) {
       build.onLoad({ filter: /\.ts$/ }, async ({ path }) => {
         const name = relative(src, path).replaceAll("\\", "/").replace(/\.ts$/, "");
         if (name.startsWith("../")) return;
-        if (Object.hasOwn(replaced, name)) {
-          return { contents: `export * from "${resolve(src, `editions/${replaced[name]}.ts`)}";`, loader: "ts" };
-        }
-        if (Object.hasOwn(absent, name)) {
-          const exports = Object.entries(absent[name]).map(([key, value]) => `${value} as ${key}`);
-          return { contents: `export { ${exports.join(", ")} } from "${resolve(src, "editions/marketplace.ts")}";`, loader: "ts" };
-        }
-        let contents = await readFile(path, "utf8");
-        contents = contents.replace(/^[ \t]*\/\/ @full-only\n[\s\S]*?^[ \t]*\/\/ @end-full\n/gm, "");
-        contents = contents.replace(/^[ \t]*\/\/ @marketplace (.*)$/gm, "$1");
-        if (contents.includes("// @full-only") || contents.includes("// @end-full")) throw new Error(`Unpaired edition marker in ${name}`);
-        if (name === "sources/pinned") {
-          // The pinned table is generated with one row per platform. Leave list-only platforms
-          // eligible for prebuilt metadata, but give their fallback no downloadable list.
-          const allowedLists = new Set(["raw.githubusercontent.com", "hasheous.org"]);
-          contents = contents.replace(/^  \{ slug: "([^"]+)", label: "([^"]+)", url: "(https:[^"]+)".*$/gm, (row, slug, label, url) => {
-            const hosts = [...row.matchAll(/https:\/\/([^/]+)\//g)].map((match) => match[1]);
-            if (hosts.every((host) => allowedLists.has(host))) return row;
-            return `  { slug: ${JSON.stringify(slug)}, label: ${JSON.stringify(label)}, url: "https://github.com/FizzWhirl/ether-retro-games-plugin", format: "none", authority: "", license: "" },`;
-          });
-        }
-        // These are source comments, including notes about how full builds were measured.
-        // Keep module headings and comments about code that ships in this edition.
-        const sourceNote = /archive\.org|internet archive|minerva|en-?roms|romhacking|r-?roms|nopaystation|picowesome/i;
-        contents = contents.replace(/^[ \t]*\/\/[^\n]*|^[ \t]*\/\*\*[\s\S]*?\*\//gm,
-          (comment) => sourceNote.test(comment) ? "" : comment);
-        if (name === "sources/hasheous") {
-          // The name is short for lowercased file names and resembles an excluded source.
-          contents = contents.replace(/\blowerRoms\b/g, "lowerFileNames");
-        }
-        return { contents, loader: "ts", resolveDir: dirname(path) };
+        return { contents: marketplaceFile(root, name, await readFile(path, "utf8")), loader: "ts", resolveDir: dirname(path) };
       });
     },
   };

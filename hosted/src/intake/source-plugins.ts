@@ -150,6 +150,7 @@ const AHEAD_FOR_MS = 60_000;
 export function forgetSourcePlugins(): void {
   none.clear();
   ahead.clear();
+  streamed.clear();
 }
 
 export const askSources = async <T>(host: Host, query: Record<string, unknown>): Promise<T> => (await (host.sources!.resolve as (query: Record<string, unknown>) => unknown)(query)) as T;
@@ -201,12 +202,13 @@ async function lazySource(host: Host, candidate: Candidate): Promise<Partial<Pla
 }
 
 /** A torrent's release name is the file's path in it, its slashes written `›`: Ether keeps only a name's last segment. */
-async function torrentSource(host: Host, candidate: Candidate): Promise<Partial<PlayableSource> | null> {
+async function torrentSource(host: Host, candidate: Candidate, sure = false): Promise<Partial<PlayableSource> | null> {
   const { magnet, indexer } = candidate;
   const infoHash = candidate.infoHash!;
   const place = originOf(candidate.title!);
   const { file, ...inside } = memberOf(place.path.replace(/›/g, "/").replace(/^\.\//, ""));
   const holds = await releaseHolds(host, { infoHash, file, ...(magnet ? { magnet } : {}) });
+  if (sure && !holds.checked) return null;
   if (holds.checked && (!holds.cached || (!holds.listed && !holds.zipped))) return null;
   return {
     ...(place.byName ? UNCHECKED : {}),
@@ -272,6 +274,41 @@ export async function fromSourcePlugins(host: Host, wanted: WantedFile, skip: re
   if (none.size > 200) none.clear();
   none.set(file, Date.now());
   return null;
+}
+
+/** A file of a game of several that the debrid service holds, by checksum, and when that was asked. */
+const streamed = new Map<string, { at: number; source: PlayableSource | null }>();
+const STREAMED_FOR_MS = 60_000;
+
+/**
+ * A file of a game of several from the debrid service's copy of a torrent a source plugin names, so that it streams from
+ * there and nothing is downloaded first; null when the service does not list it. A disc's tracks are not asked after:
+ * torrents hold those in one archive a disc, which is offered whole.
+ */
+export async function debridCopy(host: Host, wanted: WantedFile, skip: readonly string[], deadlineAt: number): Promise<PlayableSource | null> {
+  const { part } = wanted;
+  const key = `${wanted.platformSlug}:${part.sha1 || part.crc32}`;
+  if (host.sources === undefined || !(part.size !== null && part.size > 0) || (!part.sha1 && !part.crc32) || /\.(?:cue|gdi|ccd|toc|bin|raw|img|sub|wav)$/i.test(part.rom)) return null;
+  const known = streamed.get(key);
+  if (known !== undefined && Date.now() - known.at < STREAMED_FOR_MS) return known.source;
+  const left = deadlineAt - Date.now();
+  if (left < LAST_READ_MS) return null;
+  const { candidates, waiting } = await search(host, wanted, skip, Math.max(1_000, Math.min(SEARCH_MS, left - 500)));
+  let source: PlayableSource | null = null;
+  for (const candidate of candidates.filter(({ infoHash }) => infoHash !== undefined)) {
+    const copy = await torrentSource(host, candidate, true).catch(() => null);
+    if (copy === null) continue;
+    source = {
+      pattern: "release", mime: romMime(part.rom), size: part.size, ...declaredDigests({ sha1: part.sha1, crc32: part.crc32, alt: part.alt ?? [] }),
+      ...(copy.container === undefined && part.size > STREAM_VERIFIED_ABOVE ? { maxBytes: STREAM_VERIFIED_ABOVE } : {}), ...copy,
+    } as PlayableSource;
+    break;
+  }
+  if (source !== null || !waiting) {
+    if (streamed.size > 200) streamed.clear();
+    streamed.set(key, { at: Date.now(), source });
+  }
+  return source;
 }
 
 /** Ether runs three jobs of a plugin at once: the file waited for, and the next two. */

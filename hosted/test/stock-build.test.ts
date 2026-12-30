@@ -8,7 +8,7 @@ import { handle } from "../src/editions/sources.ts";
 import { stockStep } from "../src/editions/stock-build.ts";
 import type { StockCensus, StockGame, StockHead } from "../src/editions/stock.ts";
 import { LIBRARY_KEY } from "../src/library.ts";
-import { CollectionIndexer } from "../src/providers/collections.ts";
+import { CollectionIndexer, clearParsedBuckets } from "../src/providers/collections.ts";
 import { BlobStore } from "../src/sources/blob.ts";
 import { utf8Decode, utf8Encode } from "../src/sources/bytes.ts";
 import { INGEST_FORMAT } from "../src/sources/ingest.ts";
@@ -99,6 +99,39 @@ describe("what the sources hold", () => {
     assert.notEqual((await read()).path, path);
   });
 
+  describe("when the cache has let go of", () => {
+    const blobsOf = async (key: string) => [...((await host.kv.get(key)) ?? "").matchAll(/blob:[0-9a-f]{64}/g)].map(([ref]) => ref);
+    beforeEach(async () => {
+      await ask();
+      await index(["Beta (USA).zip"], [ALPHA]);
+    });
+
+    it("a finished text, works it out again", async () => {
+      await work();
+      for (const ref of await blobsOf(`stock:v1:${SLUG}`)) await host.cache.delete(ref);
+      await work();
+      assert.equal((await read()).rows.has(`g:${ALPHA}`), true);
+    });
+
+    it("the rows of an earlier slice, starts the platform again", async () => {
+      await stockStep(host, [SLUG], 0);
+      const parts = await blobsOf("stock-run:v1");
+      assert.equal(parts.length, 1);
+      for (const ref of parts) await host.cache.delete(ref);
+      await work();
+      assert.equal((await read()).rows.has(`g:${ALPHA}`), true);
+    });
+
+    it("a piece of the set index, has the index read again and says nothing of the games meanwhile", async () => {
+      const [ref] = await blobsOf(`collections:lookup:v1:${SLUG}`);
+      await host.cache.delete(ref!);
+      clearParsedBuckets();
+      await assert.rejects(stockStep(host, [SLUG], Date.now() + 5_000), /could not be read/);
+      assert.equal(await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(SLUG), null);
+      assert.deepEqual(await ask(), []);
+    });
+  });
+
   it("downloads a set's file for the library, and only one of a set that a stock names", async () => {
     await host.kv.put("stock-sets:v1", JSON.stringify(["example-set"]));
     host.respond = ({ url }) => (url.endsWith("/example-set/Discs/One%20(USA).chd") ? { status: 200, body: utf8Encode("MComprHD") } : { status: 404, body: "" });
@@ -114,6 +147,7 @@ describe("what the sources hold", () => {
     assert.match((await call(`/ether/open/${encodeURIComponent(id)}`)).body.blobRef, /^blob:/);
     assert.deepEqual((await files("copy.another-set/One.chd")).files, []);
     assert.equal((await call(`/ether/open/${encodeURIComponent("copy.another-set/One.chd")}`)).status, 404);
+    assert.deepEqual((await files("copy.example-set/../another-set/One.chd")).files, []);
     await run("copy.example-set/Gone.chd");
     assert.match((await files("copy.example-set/Gone.chd")).files![0]!.path, /^not-had:.+/);
   });

@@ -2788,11 +2788,13 @@ ${credentials.password}`;
      * through it was encoded to UTF-8 and then to base64 by a guest loop over every byte, ~5 µs a
      * character under QuickJS: measured live, that loop was most of the half of a dump slice's
      * parse time that its own timers did not account for.
+     *
+     * `temporary` leaves the ref unnoted, as {@link putTemporary} does: a text the caller deletes itself.
      */
-    async putText(name, text4) {
+    async putText(name, text4, options = {}) {
       const service = this.host.cache;
       const ref2 = normaliseRef(await service.put(this.libraryKey, name, text4));
-      noteKept(ref2);
+      if (options.temporary !== true) noteKept(ref2);
       return ref2;
     }
     /**
@@ -2801,6 +2803,10 @@ ${credentials.password}`;
      */
     async discard(refs, why, released = []) {
       return await discardTemporaries(this.host, refs, why, released);
+    }
+    /** Read a cached blob's first byte: throws when the cache no longer holds it. */
+    async touch(blob) {
+      await this.host.cache.read(blob, { offset: 0, length: 1 });
     }
     /** Read a whole cached blob back, for a caller that wrote it with `put`. */
     async read(blob) {
@@ -8229,8 +8235,8 @@ ${credentials.password}`;
   function zipped(slug, name) {
     return { slug, dat: `${name}.zip`, collection: `${name}.zip`, enabled: true, layout: "zipped" };
   }
-  function disc(slug, dat, collection2, enabled, more = {}) {
-    return { slug, dat, collection: collection2, enabled, layout: "discs", ...more };
+  function disc(slug, dat, collection2, enabled, more2 = {}) {
+    return { slug, dat, collection: collection2, enabled, layout: "discs", ...more2 };
   }
   var ENROMS_COLLECTIONS = [
     zipped("nes", "Nintendo - Famicom [T-En] Collection (30-07-2024)"),
@@ -12687,6 +12693,17 @@ ${zip}`;
     async dropEvicted(platformSlug, caught) {
       if (blobGone(caught)) await Promise.resolve(this.kv.delete(lookupRefsKey(platformSlug))).catch(() => void 0);
     }
+    /** Forget a platform's index when the cache holds only part of it, so that it is built again. */
+    async dropPartlyEvicted(platformSlug, blobs) {
+      const record = await this.lookupRecord(platformSlug);
+      for (const ref2 of [...record?.refs ?? [], ...record?.digests ?? [], ...record?.packed ?? []].filter(Boolean)) {
+        try {
+          await blobs.touch(ref2);
+        } catch (caught) {
+          if (blobGone(caught)) return await this.forgetEvicted(platformSlug);
+        }
+      }
+    }
     /** Drop a platform's set-index pointers whose blob the cache evicted, so the next build makes one. */
     async forgetEvicted(platformSlug) {
       await Promise.resolve(this.kv.delete(collectionKey(platformSlug))).catch(() => void 0);
@@ -12768,8 +12785,7 @@ ${zip}`;
     return `https://archive.org/download/${escape2(identifier)}/${escape2(name)}`;
   }
   function blobGone(caught) {
-    const message = caught instanceof Error ? caught.message : String(caught);
-    return /not found/i.test(message);
+    return /not found/i.test(String(caught?.message ?? caught));
   }
   function titleAloneMayAnswer(names2) {
     return !names2.some(isRomhackingName);
@@ -22818,8 +22834,8 @@ ${zip}`;
       if (place !== null && place.everyones >= limit.count) {
         throw new ScreenshotError("the plugin's shared limit on screenshots is reached. Delete a screenshot to make room.", 507);
       }
-      const more = content2.size - (existing?.size ?? 0);
-      if (limit.held + more > limit.bytes && await this.everyonesBytes() + more > limit.bytes) {
+      const more2 = content2.size - (existing?.size ?? 0);
+      if (limit.held + more2 > limit.bytes && await this.everyonesBytes() + more2 > limit.bytes) {
         throw new ScreenshotError("the plugin's shared screenshot space is full. Delete a screenshot to make room.", 507);
       }
       const at = (input.now?.() ?? /* @__PURE__ */ new Date()).toISOString();
@@ -22997,8 +23013,8 @@ ${zip}`;
         throw new StateError("the plugin's shared limit on states is reached. Delete a state to make room.", 507);
       }
       const before = existing === void 0 ? 0 : existing.size + (existing.shot?.size ?? 0);
-      const more = size + shotSize - before;
-      if (limit.held + more > limit.bytes && await this.everyonesBytes() + more > limit.bytes) {
+      const more2 = size + shotSize - before;
+      if (limit.held + more2 > limit.bytes && await this.everyonesBytes() + more2 > limit.bytes) {
         throw new StateError("the plugin's shared space for states is full. Delete a state to make room.", 507);
       }
       const at = (input.now?.() ?? /* @__PURE__ */ new Date()).toISOString();
@@ -31121,8 +31137,8 @@ ${zip}`;
     const ready = `${imported.length} of ${plural(kept3.length, "platform")} ${kept3.length === 1 ? "is" : "are"} ready.`;
     if (phase === "building") return { stateTitle: "Building your catalogue", state: `${ready} Games appear on your devices as each one finishes, and you can leave this page.` };
     if (phase === "failed") {
-      const more = failed.length > 1 ? ` ${plural(failed.length - 1, "more platform")} failed too.` : "";
-      return { stateTitle: `${labelOf(failed[0])} could not be imported`, state: `${reason.replace(/\.$/, "")}.${more} It retries by itself. ${ready}` };
+      const more2 = failed.length > 1 ? ` ${plural(failed.length - 1, "more platform")} failed too.` : "";
+      return { stateTitle: `${labelOf(failed[0])} could not be imported`, state: `${reason.replace(/\.$/, "")}.${more2} It retries by itself. ${ready}` };
     }
     return { stateTitle: "", state: "" };
   }
@@ -35448,6 +35464,7 @@ ${zip}`;
     "collections:v1:"
   ];
   var BLOB_REF = /blob:[0-9a-f]{64}/g;
+  var more = { warm: [], held: [] };
   async function readState(host) {
     try {
       const raw = await host.kv.get(KEEP_STATE_KEY);
@@ -35511,7 +35528,7 @@ ${zip}`;
     const maxKeys = options.maxKeys ?? KEEP_CATALOGUE_MAX_KEYS;
     const report = { refs: 0, touched: 0, missing: 0, skipped: 0 };
     const keys = [];
-    for (const prefix of CATALOGUE_POINTER_PREFIXES) appendAll(keys, await host.kv.list(prefix));
+    for (const prefix of [...CATALOGUE_POINTER_PREFIXES, ...more.warm]) appendAll(keys, await host.kv.list(prefix));
     const seen = /* @__PURE__ */ new Set();
     let readKeys = 0;
     for (const key of keys) {
@@ -35624,7 +35641,7 @@ ${zip}`;
       }
     } catch {
     }
-    for (const prefix of [...CATALOGUE_POINTER_PREFIXES, ...IN_PROGRESS_POINTER_PREFIXES]) {
+    for (const prefix of [...CATALOGUE_POINTER_PREFIXES, ...IN_PROGRESS_POINTER_PREFIXES, ...more.warm, ...more.held]) {
       for (const key of await host.kv.list(prefix)) add(key, await host.kv.get(key));
     }
     for (const meta of await new IndexStore(host.kv, host).platforms()) add(`index:${meta.slug}`, JSON.stringify(meta));
