@@ -14,7 +14,7 @@ import { debridWholeSource, type DebridCopy } from "../sources/debrid-whole.ts";
 import type { WholeCandidate } from "../sources/disc-archive.ts";
 import { passedBy } from "../sources/remote-streams.ts";
 import type { PlayableSource } from "../sources/verify.ts";
-import { copyUrl, type StockCensus, type StockChd, type StockDisc, type StockExtras, type StockGame, type StockHead, type StockTorrentFile } from "./stock.ts";
+import { copyUrl, namedKey, type StockCensus, type StockChd, type StockDisc, type StockExtras, type StockGame, type StockHead, type StockTorrentFile } from "./stock.ts";
 import { stockRecord, type PlatformStock } from "./stock-record.ts";
 
 export { sourcedGame } from "../intake/sourced-game.ts";
@@ -63,8 +63,18 @@ export class Stock {
     return JSON.parse(this.text.slice(start + key.length + 1, end < 0 ? undefined : end)) as T;
   }
 
-  game(sha1: string): StockGame | null {
-    return this.row(`g:${sha1.trim().toLowerCase()}`);
+  game(sha1: string, title: string): StockGame | null {
+    const key = `g:${sha1.trim().toLowerCase()}`;
+    let found: StockGame | null = null;
+    // A file's rows are beside each other, its first title's before the others.
+    for (let at = this.seek(key); this.text.startsWith(key, at); ) {
+      const [tab, end] = [this.text.indexOf("\t", at), this.text.indexOf("\n", at)];
+      const named = this.text.slice(at, tab);
+      if (named === key || named === namedKey(key, title)) found = JSON.parse(this.text.slice(tab + 1, end < 0 ? undefined : end)) as StockGame;
+      if (end < 0) break;
+      at = end + 1;
+    }
+    return found;
   }
 
   chd(stem: string): IndexedChd | null {
@@ -166,7 +176,7 @@ export async function decide(host: Host, game: OneFileGame, mayRead: () => boole
   if (game.platformSlug === "" || !/^[0-9a-f]{40}$/.test(sha1)) return { kind: "unproven" };
   if (!mayRead()) return "out-of-time";
   const stock = await stockOf(host, game.platformSlug);
-  const copy = stock?.game(sha1)?.[1] ?? null;
+  const copy = stock?.game(sha1, game.title)?.[1] ?? null;
   if (stock === null || copy === null) return { kind: "unproven" };
   if (copy === 1) return { kind: "proven" };
   if ("torrent" in copy) {
@@ -230,13 +240,13 @@ export { indexBuiltAt as sourcesBuiltAt };
 export async function heldExactly<K>(host: Host, slug: string, games: ReadonlyMap<K, SourcedGame>): Promise<{ next: null; held: K[] } | null> {
   const stock = await stockOf(host, slug);
   if (stock === null) return null;
-  return { next: null, held: [...games].filter(([, { parts: [part] }]) => stock.game(part.sha1)?.[0] === 1).map(([key]) => key) };
+  return { next: null, held: [...games].filter(([, { title, parts: [part] }]) => stock.game(part.sha1, title)?.[0] === 1).map(([key]) => key) };
 }
 
 export async function heldNamed<K>(host: Host, slug: string, games: ReadonlyMap<K, SourcedGame>, found: NamedSoFar<K>): Promise<{ next: null } | null> {
   const stock = await stockOf(host, slug);
   if (stock === null) return null;
-  for (const [key, { parts: [part] }] of games) if (stock.game(part.sha1)?.[0] === 2) found.set(key, { place: 0, held: true });
+  for (const [key, { title, parts: [part] }] of games) if (stock.game(part.sha1, title)?.[0] === 2) found.set(key, { place: 0, held: true });
   return { next: null };
 }
 

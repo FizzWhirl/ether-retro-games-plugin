@@ -6,7 +6,8 @@
 // content, so an unchanged file keeps its name. The text's first line is a {@link StockHead}; every other is a key, a
 // tab and a value in JSON:
 //
-// - `g:<sha1>`   a one-file game: {@link StockGame}
+// - `g:<sha1>`   a one-file game: {@link StockGame}. The catalogue may list one file under several titles, which a
+//   source finds by name under one and not another: `g:<sha1>|<title>` is a title whose answer differs from that row's
 // - `c:<stem>`   a trusted CHD, by its lower-case name without `.chd`: {@link StockChd}
 // - `z:<sheet>`  a disc's own ZIP, by the lower-case name of its sheet: {@link StockDisc}
 // - `n`          every game with a copy, by its id: {@link StockCensus}
@@ -28,6 +29,8 @@ export const NOT_HAD = "not-had:";
 export const SUM_RELEASE = "sum.";
 
 export const copyUrl = (identifier: string, path: string): string => `${COPY_URL}${identifier}/${path}`;
+
+export const namedKey = (key: string, title: string): string => `${key}|${title}`;
 
 export interface StockHead {
   v: 1;

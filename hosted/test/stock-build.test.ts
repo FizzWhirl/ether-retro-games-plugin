@@ -86,6 +86,21 @@ describe("what the sources hold", () => {
     assert.equal(Object.keys(JSON.parse(rows.get("n")!) as StockCensus).length, 2);
   });
 
+  it("answers for each title of a file the catalogue lists under several", async () => {
+    await ask();
+    await index(["Beta (USA).zip"]);
+    await stockStep(host, [SLUG], 0);
+    // A software list has no such file, so a slice's rows stand in for the catalogues that do.
+    const key = `stock-run:v1:${SLUG}`;
+    const run = JSON.parse((await host.kv.get(key))!) as { refs: string[] };
+    const slice = [[[2, null], "Beta (USA)"], [[0, null], "Another (USA)"], [[2, null], "Beta"]].map(([answer, title]) => `g:${BETA}\t${JSON.stringify(answer)}\t${title as string}`);
+    run.refs = [await new BlobStore(host, LIBRARY_KEY).putText("slice.txt", slice.join("\n"))];
+    await host.kv.put(key, JSON.stringify(run));
+    await work();
+    const { rows } = await read();
+    assert.deepEqual([...rows].filter(([row]) => row.startsWith("g:")), [[`g:${BETA}`, "[2,null]"], [`g:${BETA}|Another (USA)`, "[0,null]"]]);
+  });
+
   it("names the same text the same, and another when a copy is found", async () => {
     await ask();
     await index(["Beta (USA).zip"]);

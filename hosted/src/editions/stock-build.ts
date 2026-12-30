@@ -32,7 +32,7 @@ import { beyondAccount, restrictedItems } from "../sources/restricted.ts";
 import { sha1Hex } from "../sources/sha1.ts";
 import { BLOB_GAMES_PER_SHARD, IndexStore, type StoredGame } from "../sources/store.ts";
 import { numberedDiscs, wholeSheet } from "../sources/whole-archive.ts";
-import { NEEDS_BOTH, NEEDS_DEBRID, NEEDS_LOGIN, STOCK_PREFIX, WITHOUT_DEBRID, type StockCensus, type StockChd, type StockDisc, type StockExtras, type StockGame, type StockHead, type StockTorrentFile } from "./stock.ts";
+import { NEEDS_BOTH, NEEDS_DEBRID, NEEDS_LOGIN, STOCK_PREFIX, WITHOUT_DEBRID, namedKey, type StockCensus, type StockChd, type StockDisc, type StockExtras, type StockGame, type StockHead, type StockTorrentFile } from "./stock.ts";
 
 /** One platform's texts, by its slug. */
 export const STOCK = "stock:v1:";
@@ -177,14 +177,23 @@ async function gamesStep(host: Host, slug: string, basis: string, prior: Run | n
   const rows = (await Promise.all(run.refs.map(async (ref) => utf8Decode(await blobs.read(ref))))).join("\n").split("\n");
   const pending = new Map<string, Array<[held: number, key: string]>>();
   const games = new Map<string, StockGame>();
+  /** The rows of a file's other titles, by its first row's key. */
+  const twins = new Map<string, string[]>();
   /** One-file games a pack may hold, by the pack's key. */
   const packed = new Map<string, string[]>();
   const out = new Map<string, string>();
   for (const row of rows) {
-    const [key = "", value = ""] = row.split("\t");
+    const [key = "", value = "", title = ""] = row.split("\t");
     if (key.startsWith("n:")) pending.set(key.slice(2), JSON.parse(value) as Array<[number, string]>);
     else if (key.startsWith("p:")) packed.set(key.slice(2), [...(packed.get(key.slice(2)) ?? []), value]);
-    else if (key.startsWith("g:")) games.set(key, games.get(key) ?? (JSON.parse(value) as StockGame));
+    else if (key.startsWith("g:")) {
+      const first = games.get(key);
+      if (first === undefined) games.set(key, JSON.parse(value) as StockGame);
+      else if (JSON.stringify(first) !== value) {
+        games.set(namedKey(key, title), JSON.parse(value) as StockGame);
+        twins.set(key, [...(twins.get(key) ?? []), namedKey(key, title)]);
+      }
+    }
     else if (key !== "" && !out.has(key)) out.set(key, value);
   }
   const wanted = new Set([...packed.keys(), ...[...pending.values()].flat().map(([, key]) => key).filter(Boolean)]);
@@ -195,13 +204,13 @@ async function gamesStep(host: Host, slug: string, basis: string, prior: Run | n
     run.bucket = matches.next ?? -1;
     if (run.bucket >= 0 && Date.now() >= stopAt) return await save([]);
   }
-  for (const [key, sha1s] of packed) if (run.inPacks[key] !== undefined) for (const sha1 of sha1s) games.set(`g:${sha1}`, [1, games.get(`g:${sha1}`)?.[1] ?? null]);
+  for (const [key, sha1s] of packed) if (run.inPacks[key] !== undefined) for (const sha1 of sha1s) for (const each of [`g:${sha1}`, ...(twins.get(`g:${sha1}`) ?? [])]) games.set(each, [1, games.get(each)?.[1] ?? null]);
   const census: StockCensus = {};
   for (const [id, parts] of pending) {
     const held = maskOf(parts.map(([mask, key]) => named(mask | (run.inPacks[key] ?? 0))));
     if (held > 0) census[id] = held;
   }
-  for (const [key, game] of games) if (game[0] > 0 || game[1] !== null) out.set(key, JSON.stringify(game));
+  for (const [key, game] of games) if (game[0] > 0 || game[1] !== null || key.includes("|")) out.set(key, JSON.stringify(game));
   const head: StockHead = {
     v: 1, slug, signedIn: await accountConfigured(host), sources: CENSUS_SOURCES.map((source) => SOURCE_NAMES[source]),
     from: { copies: SOURCE_NAMES["archive.org"], torrents: SOURCE_NAMES.Minerva },
@@ -320,7 +329,7 @@ async function worker(host: Host, slug: string, run: Run, indexer: CollectionInd
     const exact = holdings?.digestSet(sha1) != null || sha1s.has(sha1);
     const held = exact ? 1 : holdings !== null && heldByName(holdings, slug, game, part) !== null ? 2 : 0;
     const copy = archiveOn ? copyOf(await decideCopy(view, { platformSlug: slug, title: game.title, part }), debridFile) : null;
-    rows.push(`g:${sha1}\t${JSON.stringify([held, copy] satisfies StockGame)}`);
+    rows.push(`g:${sha1}\t${JSON.stringify([held, copy] satisfies StockGame)}\t${game.title}`);
     if (!exact && packs && packKey(part) !== "") rows.push(`p:${packKey(part)}\t${sha1}`);
     return rows;
   };

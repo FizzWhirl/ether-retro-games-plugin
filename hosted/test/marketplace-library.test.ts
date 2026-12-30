@@ -147,19 +147,28 @@ describe("a source plugin's list", () => {
 
   it("finds every row by its key, and none that is not there", () => {
     const stock = new library.Stock(listText(head("psx"), { 41: 1 }, rows));
-    for (let n = 0; n < 500; n++) assert.equal(stock.game(sha1Hex(utf8Encode(String(n))).toUpperCase())?.[1], n);
-    assert.equal(stock.game("0".repeat(40)), null);
-    assert.equal(stock.game("f".repeat(40)), null);
+    for (let n = 0; n < 500; n++) assert.equal(stock.game(sha1Hex(utf8Encode(String(n))).toUpperCase(), "Any")?.[1], n);
+    assert.equal(stock.game("0".repeat(40), "Any"), null);
+    assert.equal(stock.game("f".repeat(40), "Any"), null);
     assert.equal(stock.chd("Example (USA)")?.size, 5);
     assert.equal(stock.disc("Example É (USA).cue")?.[0]?.[1], "Example.zip");
     assert.deepEqual(stock.census(), { 41: 1 });
     assert.deepEqual([...stock.chds().keys()], ["example (usa)"]);
   });
 
+  it("answers a file by the title asked for, where the catalogue has several", () => {
+    const sha1 = "b".repeat(40);
+    const rows = { [`g:${"a".repeat(40)}`]: [1, null], [`g:${sha1}`]: [2, null], [`g:${sha1}|Other (USA)`]: [0, null], [`g:${sha1}|Third`]: [2, 1], [`g:${"c".repeat(40)}`]: [1, 1] };
+    const stock = new library.Stock(listText(head("gb"), {}, rows));
+    assert.deepEqual(["Example (USA)", "Other (USA)", "Third"].map((title) => stock.game(sha1, title)), [[2, null], [0, null], [2, 1]]);
+    assert.deepEqual(stock.game("c".repeat(40), "Third"), [1, 1]);
+    assert.equal(stock.game("d".repeat(40), "Third"), null);
+  });
+
   it("reads a list with nothing in it, and refuses another version's", () => {
     for (const text of [listText(head("psx"), {}, {}), JSON.stringify(head("psx"))]) {
       const stock = new library.Stock(text);
-      assert.deepEqual([stock.game("a".repeat(40)), stock.chd("x"), stock.chds().size, stock.census()], [null, null, 0, {}]);
+      assert.deepEqual([stock.game("a".repeat(40), "Any"), stock.chd("x"), stock.chds().size, stock.census()], [null, null, 0, {}]);
     }
     assert.throws(() => new library.Stock(listText({ ...head("psx"), v: 2 as 1 }, {}, {})));
   });
