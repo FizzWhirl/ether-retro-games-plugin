@@ -37,12 +37,12 @@ import type { PlaybackProvider } from "../providers/registry.ts";
 import { CollectionIndexer, indexedArchive, isZip, itemFileUrl, type PackedEntry } from "../providers/collections.ts";
 import { packZipMember } from "../providers/packs.ts";
 import type { ReleaseKind } from "../sources/release-kinds.ts";
-import { checkTrusted, rememberTrusted, trustedArchive, trustedMatch, trustedSets } from "../sources/trusted.ts";
+import { archiveOrigin, checkTrusted, rememberTrusted, trustedArchive, trustedMatch, trustedSets } from "../sources/trusted.ts";
 import { appendAll } from "../guest-limits.ts";
 import { jobFetches, overOwnerLimits, ownerLimits } from "../limits.ts";
 import { sizeWords } from "../numbers.ts";
 import { viewerDownloadBytes } from "./budget.ts";
-import { archiveMime, archiveOrigin, decisionFor, provenWords, servesCopy, servesWhole, type ListedDecision } from "./listed-copy.ts";
+import { archiveMime, decisionFor, provenWords, servesCopy, servesWhole, type ListedDecision } from "./listed-copy.ts";
 import { badPackMembers, choosePackMember, earlyPackSource, packOrigin, rememberBadPackMember } from "./early-pack.ts";
 import { accountConfigured, accountNote, sessionForSources, signSources, signWithHeldSession, withArchiveAccount } from "../sources/archive-account.ts";
 import { needsAccountReason, restrictedItems } from "../sources/restricted.ts";
@@ -117,6 +117,7 @@ export function proofKey(part: { sha1: string; crc32: string; size: number | nul
 
 /** The `from` of a kept copy downloaded from `url`. */
 export function fromUrl(url: string): Pick<VerifiedBlob, "from"> {
+  // @marketplace if (url.startsWith("copy:")) return { from: "copy:" };
   const from = placeOf(url);
   return from === undefined ? {} : { from };
 }
@@ -299,7 +300,6 @@ function preflight(request: ResolveRequest): { part: Part; expected: Expected } 
  */
 async function fromVerified(host: Host, request: ResolveRequest & { listed: ListedDecision }, part: Part): Promise<ResolveResponse | null> {
   const cached = proofKey(part) ? (await checkVerified(host, proofKey(part))).blob : null;
-  // @full-only
   if (!cached) {
     const trusted = await checkTrusted(host, part.sha1);
     if (trusted === null) return null;
@@ -325,14 +325,18 @@ async function fromVerified(host: Host, request: ResolveRequest & { listed: List
           mime: trusted.mime,
           size: trusted.size,
           blobRef: trusted.blob,
+          // @full-only
           label: `from a trusted r-Roms set, ${trusted.origin}; matched by name, not by the catalogue's checksum`,
+          // @end-full
+          // @marketplace label: `from a trusted set, ${trusted.origin}; matched by name, not by the catalogue's checksum`,
         },
       ],
+      // @full-only
       reasons: [`${trusted.origin} is served on a confident name match: r-Roms names its set (ADR-0049)`],
+      // @end-full
+      // @marketplace reasons: [`${trusted.origin} is served on a confident name match (ADR-0049)`],
     };
   }
-  // @end-full
-  // @marketplace if (cached === null) return null;
   return {
     sources: [
       {

@@ -58,9 +58,7 @@ import { PROGRESS_KEY } from "../sources/ingest.ts";
 import { toBytes } from "../sources/bytes.ts";
 import { IndexStore } from "../sources/store.ts";
 import { recallVerified, verifiedKey, type VerifiedBlob } from "./resolve.ts";
-// @full-only
 import { trustedKey } from "../sources/trusted.ts";
-// @end-full
 
 /** Where the bytes written since the last refresh are counted. One key, whatever the cache holds. */
 export const KEEP_STATE_KEY = "cache:v1:keep";
@@ -140,6 +138,7 @@ export const CATALOGUE_POINTER_PREFIXES: readonly string[] = [
   "collections:lookup:v1:",
   "collections:v1:",
   // @end-full
+  // @marketplace "stock:v1", // what the source plugins hold of each platform
 ];
 
 const BLOB_REF = /blob:[0-9a-f]{64}/g;
@@ -445,8 +444,8 @@ export async function keptRefs(host: Host): Promise<Map<string, Set<string>>> {
     if (blob !== null) hold(blob.blob, key);
   }
   // A trusted set's copy (ADR-0049): an archive or member served by name, as kept as a verified one.
-  // @full-only
   for (const key of await host.kv.list(trustedKey(""))) add(key, await host.kv.get(key));
+  // @full-only
   for (const key of await host.kv.list(BIOS_FILE_KEY)) add(key, await host.kv.get(key));
   // @end-full
   try {

@@ -131,9 +131,7 @@ export function catalogueInUse(host: Host = hostInUse(), visibility: Visibility 
     rememberedRecords(host.kv, publishKey, publishRevKey),
     visibility,
     async () => leftOutPlatforms(await readSettings(host)),
-    // @full-only
     async () => await accountConfigured(host),
-    // @end-full
   );
 }
 

@@ -224,7 +224,7 @@ describe("an evicted index blob", () => {
     now: Date.now(),
     shape: "s",
     selection: "x",
-    archiveAccount: false,
+    signedIn: false,
     art: "a",
     format: 1,
       dumps: true,

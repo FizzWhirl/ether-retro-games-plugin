@@ -298,17 +298,17 @@ export function gameSources(slug: string, game: StoredGame, sources: CensusSourc
 }
 
 /** The files of a game a source must hold: all but a cue sheet beside an image. */
-function countedParts(game: StoredGame): StoredGame["parts"] {
+export function countedParts(game: StoredGame): StoredGame["parts"] {
   return game.parts.length > 1 ? game.parts.filter((part) => !/\.cue$/i.test(part.rom)) : game.parts;
 }
 
 /** What a pack's bucket holds a file by, or "" for a file without a CRC-32 or a size. */
-function packKey(part: StoredGame["parts"][number]): string {
+export function packKey(part: StoredGame["parts"][number]): string {
   return part.size !== null && part.size > 0 ? packedKey(part.crc32 ?? "", part.size) : "";
 }
 
 /** The sources a game with these files' sources counts for: none while a file has none. */
-function sharedSources(each: ReadonlyArray<ReadonlySet<Held>>): Verdict[] {
+export function sharedSources(each: ReadonlyArray<ReadonlySet<Held>>): Verdict[] {
   if (each.length === 0 || each.some((held) => held.size === 0)) return [];
   const open = (held: ReadonlySet<Held>): boolean => CENSUS_SOURCES.some((source) => held.has(source));
   if (!each.every(open)) {
@@ -344,18 +344,18 @@ function partSources(slug: string, game: StoredGame, part: StoredGame["parts"][n
 }
 
 /** What a copy in an archive.org item counts for: its family, or `login` when the install cannot read it. */
-function placeOf(identifier: string, closed: ReadonlySet<string> | undefined): Held {
+export function placeOf(identifier: string, closed: ReadonlySet<string> | undefined): Held {
   return closed?.has(identifier) === true ? "login" : setFamily(identifier);
 }
 
 /** Places as bits, by their position in {@link HELD}: how a run keeps them. */
-function bits(sources: Iterable<Held>): number {
+export function bits(sources: Iterable<Held>): number {
   let held = 0;
   for (const source of sources) held |= 1 << HELD.indexOf(source);
   return held;
 }
 
-function named(held: number): Set<Held> {
+export function named(held: number): Set<Held> {
   return new Set(HELD.filter((_, i) => (held & (1 << i)) !== 0));
 }
 
@@ -372,7 +372,7 @@ function count(run: CensusRun, held: readonly Verdict[]): void {
 }
 
 /** Whether packs could change what holds a game: every file read, and one the Internet Archive has nowhere else. */
-function mayBePacked(game: StoredGame, each: ReadonlyArray<ReadonlySet<Held>>): boolean {
+export function mayBePacked(game: StoredGame, each: ReadonlyArray<ReadonlySet<Held>>): boolean {
   const parts = countedParts(game);
   const archive = (held: ReadonlySet<Held>): boolean => held.has("archive.org") || held.has("TOSEC") || held.has("TDC");
   return parts.length > 0 && each.length === parts.length && parts.some((part, i) => !archive(each[i]!) && packKey(part) !== "");

@@ -8,7 +8,7 @@
 // `PlayAnswer` into Ether's reply: the retry each wait means, the job's path, and each source without
 // its `origin`, which is the plugin's own.
 
-// @marketplace import { offeredCopies } from "../editions/marketplace.ts";
+// @marketplace import { listedAnswer, offeredCopies } from "../editions/marketplace.ts";
 // @marketplace import { sourcePluginIds } from "./source-plugins.ts";
 // @full-only
 import { mayBePatched } from "./patched.ts";
@@ -360,7 +360,13 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
 
   // @end-full
   // @marketplace const jobCanSearch = hints.platformSlug !== "" && searchable.some((candidate) => candidate.covers?.(hints.platformSlug) ?? true);
-  // @marketplace const answer: ResolveResponse = await answerFromVerified(host, localRequest) ??
+  // @marketplace const held = await answerFromVerified(host, localRequest);
+  // @marketplace const onePart = hints.zipName === undefined && hints.parts.length === 1 ? hints.parts[0] : null;
+  // @marketplace const own = held !== null || onePart === null ? null : await listedAnswer(host, { platformSlug: hints.platformSlug, title: title || hints.platformSlug, part: onePart }, localRequest.listed);
+  // @marketplace if (own !== null) return own.pending === true
+  // @marketplace   ? await pending("download", { sources: own.sources, platformSlug: hints.platformSlug, item: own.item ?? onePart.rom, reasons: own.reasons })
+  // @marketplace   : settled(own);
+  // @marketplace const answer: ResolveResponse = held ??
   // @marketplace   await offeredCopies(host, hints, title, (await indexerChoice(host)).skip, deadlineAt) ??
   // @marketplace   (jobCanSearch ? { sources: [], reasons: [], pending: { platformSlug: hints.platformSlug } } : { sources: [], reasons: [] });
   // Provider build errors belong on every answer, not only on the one where nothing could

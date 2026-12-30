@@ -188,7 +188,7 @@ describe("the source plugin", () => {
     assert.equal(new Set(body.streams.map(({ ether }) => ether.releaseName)).size, 2, "Ether drops a second release of one name");
     const paths = [];
     for (const { ether } of body.streams) paths.push((await call(`/ether/files/${ether.id}`)).body.files[0]!.path);
-    assert.deepEqual(paths.sort(), ["Example Quest (USA).7z/*", "Example Quest (USA).zip/*"]);
+    assert.deepEqual(paths.sort(), ["Internet Archive¦Example Quest (USA).7z/*", "Internet Archive¦Example Quest (USA).zip/*"]);
   });
 
   it("opens a copy at its own address", async () => {
@@ -220,7 +220,7 @@ describe("the source plugin", () => {
     await rememberVerified(host.kv, PART.sha1, { blob, size: 3, at: new Date().toISOString() });
     const { streams } = (await call("/ether/search", lookup(large))).body;
     const [id] = streams.map(({ ether }) => ether.id);
-    assert.deepEqual((await call(`/ether/files/${id}`)).body.files, [{ path: PART.rom, size: 3 }]);
+    assert.deepEqual((await call(`/ether/files/${id}`)).body.files, [{ path: `Internet Archive¦${PART.rom}`, size: 3 }]);
     assert.deepEqual((await call(`/ether/open/${id}`)).body, { blobRef: blob });
   });
 

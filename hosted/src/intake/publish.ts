@@ -73,14 +73,14 @@ import { accountConfigured } from "../sources/archive-account.ts";
  * (`preferSourced`), so a rebuilt one republishes the platform.
  */
 export function publishedSelection(selection: string, hidesAccountOnly: boolean, sourcesAt: number | null = null, chdSets: string | null = null): string {
-  // @full-only
   const sources = selection.startsWith("on:") ? `:sources=${sourcesAt ?? "none"}` : "";
   // On a platform whose multi-disc games may be published as their CHDs (`chdSetsToken`): a new index,
   // or a CHD found wrong, plans them again.
   const chds = chdSets === null ? "" : `:chd-sets=${chdSets}`;
+  // @full-only
   return `${hidesAccountOnly ? `${selection}:no-archive-account` : selection}${sources}${chds}`;
   // @end-full
-  // @marketplace return selection;
+  // @marketplace return `${hidesAccountOnly ? `${selection}:signed-out` : selection}${sources}${chds}`;
 }
 
 /** Where a platform's publish progress lives. */
@@ -336,10 +336,7 @@ export class Publisher {
     const shape = ITEM_SHAPE;
     const selection = await this.selection();
     // **No archive.org account, no game only En-ROMs supplies** (ADR-0091): nothing could download it.
-    // @full-only
     const hidden = new Set<number>((meta.accountOnly?.length ?? 0) > 0 && !(await accountConfigured(this.host)) ? meta.accountOnly : []);
-    // @end-full
-    // @marketplace const hidden = new Set<number>();
     const sourcesAt = selection.enabled ? await sourcesBuiltAt(this.host, slug) : null;
     const bySelection = publishedSelection(selectionFingerprint(selection), hidden.size > 0, sourcesAt, await chdSetsToken(this.host, slug));
     // Read only by 1G1R: with it off, a list arriving mid-publish started the pass again for nothing.

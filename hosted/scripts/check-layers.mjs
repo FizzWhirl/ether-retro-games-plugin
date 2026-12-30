@@ -18,7 +18,7 @@ const ALLOWED = new Set([
   // The AI collection job asks through the same search the RomM route uses.
   "intake/ai-collections.ts -> romm/ai-search.ts",
   // A set's own archive is found in the set index, which the Internet Archive provider builds.
-  "sources/whole-archive.ts -> providers/collections.ts",
+  "sources/disc-archive.ts -> providers/collections.ts",
 ]);
 
 /** A Finder copy's name: a space and a number before the extension. */

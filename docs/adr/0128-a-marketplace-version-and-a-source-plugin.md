@@ -55,12 +55,28 @@ both, and lets the library copy a release's file into its own cache. The two plu
    change gives a kind without a library its cache. The next version then drops `library` from the kind, and its lists stay
    (measured: 1 GB of lists for 82 platforms kept over that update).
 
+9. **The source plugin works out what it holds of the whole catalogue, and the library lists by it** (`editions/stock-build.ts`,
+   `editions/stock-list.ts`). The owner asked for the pair to do all the full plugin does. A CHD, a set's own ZIP, an update,
+   one version per game by what can be downloaded and the health page's counts all need to be known *before* a game is asked
+   for, which a lookup of one file cannot tell. So the source plugin runs the full plugin's own decisions over the same built
+   catalogue, a slice of its job at a time, and keeps one text a platform (`editions/stock.ts` has its shape). A `stock`
+   lookup answers one release listing them, and the library copies the changed ones into its cache in the background.
+   - The library names its platforms in the lookup, so no other is worked out. A platform is worked out again when its set
+     index, its torrent list, the built catalogue, the sign-in or the sources change. A text is named by its content, so one
+     that came out the same is not copied again.
+   - The library addresses such a file as `copy:<set>/<path>`, which its `BlobStore` turns into a fetch from the source
+     plugin's release `copy.<set>/<path>`. The source plugin gets one only for a set that a stock names, and signs in
+     itself. It downloads the file first and the library then copies it: Ether reads a release's address on one connection, and
+     archive.org gave a CHD 2.3 MB/s on one and over 10 MB/s on six (2026-12-30). It drops the file a day later.
+   - Updates and DLC: the source plugin reads the sets' file lists; the library asks its own debrid service and matches the names.
+   - Until a platform's text has come, its games are listed as the catalogue has them.
+
 ## Consequences
 
 - With the Marketplace version alone, only TIC-80 games and what the owner's own indexers hold can be downloaded.
 - A game whose files come through the library's cache is held twice for a while, once by each plugin.
-- Still only in the full plugin: a disc game's smaller copy (CHD) or its set's own ZIP, updates and DLC, a disc completed
-  from another copy, and one version per game chosen by what can be downloaded.
+- The pair does what the full plugin does, later on a new install: the lists have to be read, compared and copied over first.
+- The catalogue is held twice, once by each plugin, since the source plugin works from its games.
 - Someone moving from the Marketplace version to the full plugin installs it over the top and keeps their saves. The other
   way needs the full plugin removed first, which nobody needs to do.
 - A change to a shared file can bring a refused name into the Marketplace package; the gate says so.

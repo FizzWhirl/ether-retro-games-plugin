@@ -472,13 +472,10 @@ export class IndexStore {
 
   /** These games with the files they gained after import (`added:v1:`): one KV read a call. */
   private async withAdded<T extends StoredGame | null>(slug: string, games: T[]): Promise<T[]> {
-    // @full-only
     if (games.length === 0) return games;
     const added = await readAdded(this.kv, slug);
     if (Object.keys(added).length === 0) return games;
     return games.map((game) => (game === null ? game : (withAddedParts(game, added[String(game.id)]) as T)));
-    // @end-full
-    // @marketplace return games.map((game) => game === null ? game : { ...game, parts: game.parts.filter((part) => !/\.rap$/i.test(part.rom)) });
   }
 
   private async put(key: string, value: string): Promise<void> {

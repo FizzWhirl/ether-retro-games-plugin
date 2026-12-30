@@ -281,7 +281,7 @@ describe("a disc's CHD that cannot be had", () => {
         const limits = host.runtime.limits!;
         host.runtime.limits = () => ({ ...(limits() as object), fetchBytes: 3_000 }) as ReturnType<typeof limits>;
       }],
-      ["archive.org is off", (host: MemoryHost) => {
+      ["the source that holds these CHDs is turned off", (host: MemoryHost) => {
         host.settings.get = () => ({ sourceArchiveOrg: false });
       }],
     ] as const) {

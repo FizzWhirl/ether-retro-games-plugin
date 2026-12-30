@@ -22,10 +22,18 @@ import { accountConfigured, accountRefused, bindCall, signSources, type Signable
 import { BlobStore } from "../sources/blob.ts";
 import { utf8Encode } from "../sources/bytes.ts";
 import { baseOf } from "../sources/names.ts";
+import { checkIndexedXisos } from "../intake/xiso-checks.ts";
+import { itemFileUrl } from "../providers/collections.ts";
+import { readFileDigests } from "../sources/minerva-page.ts";
+import { MINERVA_SITE } from "../sources/extras-sources.ts";
 import { isDiscPlatform } from "../sources/platforms.ts";
+import { repairRRoms } from "../sources/rroms.ts";
+import { placeOf } from "../sources/source-label.ts";
 import { sha1Hex } from "../sources/sha1.ts";
 import { biosStreams, biosFiles, biosUrlOf, isBiosRelease } from "./bios-shelf.ts";
-import { OUTCOMES, PREPARE_JOB, heldFile, prepareStep, preparedCopy, preparedFiles } from "./prepared.ts";
+import { OUTCOMES, PREPARE_JOB, copyFiles, copyStep, dropCopies, heldCopy, heldFile, prepareStep, preparedCopy, preparedFiles } from "./prepared.ts";
+import { COPY_RELEASE, STOCK_FIELDS, STOCK_LOOKUP, STOCK_PREFIX, SUM_RELEASE, withOrigin } from "./stock.ts";
+import { isStocked, noteListed, stockFiles, stockRef, stockStep, stockStreams } from "./stock-build.ts";
 
 const NAME = "Retro Games Sources";
 /** One file asked for and the copies offered of it, under the day they were, so that old ones are deleted by their key alone. */
@@ -40,6 +48,8 @@ const WANTED_MAX = 20;
 const INDEX_JOB = "/ether/job/index";
 /** The last part of the id of the release a job gets the file for, where a copy has its number. */
 const PREPARED = "p";
+/** How long one call of the job works on a platform's stock. */
+const STOCK_SLICE_MS = 45_000;
 /** Ether waits ten seconds for a search and as long for a listing. */
 const ANSWER_MS = 8_000;
 
@@ -85,6 +95,10 @@ async function want(host: Host, platform: string): Promise<void> {
 
 async function search(host: Host, get: (key: string) => string, until: number): Promise<Response> {
   if (get("lookup") === "bios") return answer(200, { streams: biosStreams(NAME, get("lookup.file")) });
+  if (get("lookup") === STOCK_LOOKUP) {
+    await noteListed(host, STOCK_FIELDS.flatMap((field) => get(`lookup.${field}`).split(",")).filter(Boolean));
+    return answer(200, { streams: await stockStreams(host, NAME) });
+  }
   const ask = get("lookup") === "rom" ? askOf(get) : null;
   if (ask === null) return answer(200, { streams: [] });
   await want(host, ask.platform);
@@ -92,10 +106,10 @@ async function search(host: Host, get: (key: string) => string, until: number): 
   const { torrents, copies, preparable } = held ? { torrents: [], copies: [], preparable: true } : await offered(host, ask, until);
   const { rom, size } = ask.part;
   const about = size === null ? {} : { size };
-  const streams: object[] = torrents.map(({ infoHash, path }) => {
+  const streams: object[] = torrents.map(({ infoHash, path, byName }) => {
     // Ether keeps the last segment of a release name, so the path in the torrent crosses with its slashes swapped.
     const file = path.includes("/") ? path : `./${path}`;
-    return { name: NAME, infoHash, behaviorHints: { filename: baseOf(path) }, ether: { releaseName: file.replace(/\//g, "›"), ...about } };
+    return { name: NAME, infoHash, behaviorHints: { filename: baseOf(path) }, ether: { releaseName: withOrigin("Minerva", file.replace(/\//g, "›"), byName), ...about } };
   });
   const prepares = preparable && proofKey(ask.part) !== "";
   if (copies.length > 0 || prepares) {
@@ -148,13 +162,38 @@ async function offerOf(host: Host, id: string): Promise<{ copy: Copy } | { ask: 
 
 async function files(host: Host, id: string): Promise<Response> {
   if (isBiosRelease(id)) return answer(200, { files: biosFiles(id) });
+  if (id.startsWith(STOCK_PREFIX)) return answer(200, { files: await stockFiles(host) });
+  if (id.startsWith(COPY_RELEASE)) {
+    const copy = await stockedCopy(host, id);
+    return copy === null ? answer(200, { files: [] }) : answer(200, await copyFiles(host, id, copy));
+  }
+  if (id.startsWith(SUM_RELEASE)) {
+    const { sha1, size } = await readFileDigests(host, MINERVA_SITE, Number(id.slice(SUM_RELEASE.length)), 3_000);
+    return answer(200, { files: [{ path: sha1, size }] });
+  }
   const offer = await offerOf(host, id);
   if (offer !== null && "ask" in offer) return answer(200, await preparedFiles(host, offer.ask));
   const copy = offer?.copy ?? null;
-  return answer(200, { files: copy === null ? [] : [{ path: copy.path, ...(copy.size === undefined ? {} : { size: copy.size }) }] });
+  return answer(200, { files: copy === null ? [] : [{ path: withOrigin(placeOf(copy.url) ?? NAME, copy.path, copy.byName), ...(copy.size === undefined ? {} : { size: copy.size }) }] });
 }
 
-async function open(host: Host, id: string): Promise<Response> {
+/** A file of a set that a stock names, by its place there. */
+async function stockedCopy(host: Host, id: string): Promise<Copy | null> {
+  const place = id.slice(COPY_RELEASE.length);
+  const cut = place.indexOf("/");
+  const [set, path] = [place.slice(0, cut), place.slice(cut + 1)];
+  return cut > 0 && path !== "" && (await isStocked(host, set)) ? { path: baseOf(path), url: itemFileUrl(set, path) } : null;
+}
+
+async function open(host: Host, id: string, file: string): Promise<Response> {
+  if (id.startsWith(STOCK_PREFIX)) {
+    const ref = await stockRef(host, file);
+    return ref === null ? answer(404, { error: { code: "not_offered", message: "This list has been replaced" } }) : answer(200, { blobRef: ref });
+  }
+  if (id.startsWith(COPY_RELEASE)) {
+    const blob = (await stockedCopy(host, id)) === null ? undefined : (await heldCopy(host, id))?.blob;
+    return blob === undefined ? answer(404, { error: { code: "not_offered", message: "This copy is no longer held" } }) : answer(200, { blobRef: blob });
+  }
   const offer = isBiosRelease(id) ? { copy: biosUrlOf(id) } : await offerOf(host, id);
   // Told that a copy is gone, Ether asks the library again, which then asks for the file itself.
   const copy = offer === null ? null : "ask" in offer ? await preparedCopy(host, offer.ask) : (await failedLately(host, id)) ? null : offer.copy;
@@ -167,6 +206,10 @@ async function open(host: Host, id: string): Promise<Response> {
 /** One step of the job Ether runs for a release whose listing said *pending*: it names the release in the call. */
 async function prepare(ctx: Context, body: string): Promise<Response> {
   const { release = "", continuation } = (safeJson(body) as { release?: string; continuation?: unknown } | null) ?? {};
+  if (release.startsWith(COPY_RELEASE)) {
+    const copy = await stockedCopy(ctx.host, release);
+    if (copy !== null) return answer(200, await copyStep(ctx.host, release, copy));
+  }
   const offer = await offerOf(ctx.host, release);
   return answer(200, offer !== null && "ask" in offer ? await prepareStep(ctx, offer.ask, continuation) : { done: true, progress: "This file is no longer asked for." });
 }
@@ -181,6 +224,12 @@ async function readStep(ctx: Context, body: string): Promise<Response> {
   const known = ingestable().map(({ slug }) => slug).sort((a, b) => Number(isDiscPlatform(a)) - Number(isDiscPlatform(b)));
   const wanted = ((await stored<string[]>(host, WANTED)) ?? []).filter((slug) => known.includes(slug));
   const slugs = [...new Set([...wanted, ...known])];
+  // What is read already is of use to the library at once, so it is worked out before the next platform is read.
+  const stock = await stockStep(host, slugs, Date.now() + STOCK_SLICE_MS).catch((caught: unknown) => {
+    console.log(`[stock] ${caught instanceof Error ? caught.message : String((caught as { message?: unknown })?.message ?? caught)}`);
+    return null;
+  });
+  if (stock !== null) return next(stock);
   for (const [at, slug] of slugs.entries()) {
     const builtAt = await indexOf(host).builtAt(slug);
     if (failed.includes(slug) || (builtAt !== null && Date.now() - builtAt < INDEX_FRESH_MS)) continue;
@@ -190,8 +239,12 @@ async function readStep(ctx: Context, body: string): Promise<Response> {
   }
   const listing = await warmMinervaListing(host, slugs, Date.now() + 40_000).catch(() => null);
   if (listing?.progressed) return next(listing.note);
+  await repairRRoms(host, true).catch(() => null);
+  const headers = await checkIndexedXisos(host, Date.now() + STOCK_SLICE_MS, Date.now).catch(() => null);
+  if ((headers?.checked ?? 0) > 0) return next(`Checked ${headers!.checked} Xbox images, ${headers!.left} left`);
   for (const key of await host.kv.list(OFFERS)) if (Number(key.slice(OFFERS.length).split(".")[0]) < today() - OFFER_DAYS) await host.kv.delete(key);
   for (const key of await host.kv.list(OUTCOMES)) if (((await stored<{ until: number }>(host, key))?.until ?? 0) < Date.now() - DAY_MS) await host.kv.delete(key);
+  await dropCopies(host);
   return answer(200, { done: true, progress: failed.length === 0 ? "Up to date." : `Could not read ${failed.length} of ${slugs.length} platforms. They are tried again within 15 minutes.` });
 }
 
@@ -232,7 +285,7 @@ export async function handle(request: RawRequest): Promise<Response> {
   try {
     if (route === "/ether/search") return await search(host, get, until);
     if (route.startsWith("/ether/files/")) return await files(host, decodeURIComponent(route.slice(13)));
-    if (route.startsWith("/ether/open/")) return await open(host, decodeURIComponent(route.slice(12)));
+    if (route.startsWith("/ether/open/")) return await open(host, decodeURIComponent(route.slice(12)), get("file"));
     if (route === "/ether/schedule/index") return answer(200, { job: INDEX_JOB, title: "Finding where games are kept" });
     const body = typeof request.body === "string" ? request.body : JSON.stringify(request.body ?? {});
     if (route === INDEX_JOB) return await readStep(ctx, body);

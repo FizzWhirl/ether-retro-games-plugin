@@ -8,8 +8,6 @@ import type { Prepared } from "./listed-copy.ts";
 import { debridPassedBy, noteDebridOffered } from "../sources/debrid-offers.ts";
 import type { Host } from "../host.ts";
 import { KIND_KEY, LIBRARY_KEY } from "../library.ts";
-import { isMinerva } from "../providers/minerva.ts";
-import { loadProviders } from "../providers/registry.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { releaseHolds } from "../sources/release-files.ts";
 import { refusalInError } from "../sources/archive-account.ts";
@@ -18,7 +16,6 @@ import { isGone, isOverLimit } from "../sources/retry-wait.ts";
 import { IndexStore, readAdded, writeAdded, type AddedPart } from "../sources/store.ts";
 import type { PlayableSource } from "../sources/verify.ts";
 import {
-  discArchive,
   discOfSet,
   discPlanKeyOf,
   fetchWhole,
@@ -29,11 +26,13 @@ import {
   wholeSheet,
   wholeState,
 } from "../sources/whole-archive.ts";
+import { discArchive } from "../sources/disc-archive.ts";
 import { WHOLE_SOURCE, readScope } from "../sources/ticket-scope.ts";
 import { gameHints } from "./items.ts";
-import { providerOptions } from "./provider-options.ts";
+import { debridDisc } from "./indexed-copies.ts";
 import { gameIdOf, jobLabel, requestTitle, safeJson } from "./request.ts";
 import { VIEWER_FETCH_MS, fromUrl, rememberVerified, type Part } from "./resolve.ts";
+// @marketplace import { StillPreparing } from "./source-plugins.ts";
 
 /** A game's whole download must fit one Ether item's hints; past this many added files it is not tried. */
 const MAX_ADDED_FILES = 120;
@@ -142,10 +141,10 @@ async function wholeAnswer(
           mime: "application/zip",
           size: held.size,
           blobRef: held.blob,
-          label: `from a trusted r-Roms set, ${held.origin}; the disc's own archive, matched by name, not by the catalogue's checksums`,
+          label: `from a trusted set, ${held.origin}; the disc's own archive, matched by name, not by the catalogue's checksums`,
         },
       ],
-      reasons: [`${held.origin} is served whole on a confident name match: r-Roms names its set (ADR-0059)`],
+      reasons: [`${held.origin} is served whole on a confident name match: its set is trusted (ADR-0059)`],
     };
   }
   // **The debrid's copy of the same ZIP before archive.org's** (ADR-0059): Minerva carries the Redump
@@ -190,15 +189,13 @@ async function debridWhole(
 ): Promise<{ sources: PlayableSource[]; reasons: string[] } | null> {
   const sheet = wholeSheet(hints.platformSlug, hints.files.map((file) => file.rom));
   if (sheet === null || Date.now() + VIEWER_FETCH_MS >= deadlineAt) return null;
-  const minerva = loadProviders(host, await providerOptions(host)).providers.find(isMinerva);
-  if (minerva === undefined) return null;
   const offerKey = `whole:${hints.platformSlug}:${setName}`;
   const passed = await debridPassedBy(host, offerKey, Date.now(), { platform: hints.platformSlug, sample: setName });
   if (passed !== null) {
-    console.log(`[whole] ${setName}: ${passed}, so archive.org's is fetched`);
+    console.log(`[whole] ${setName}: ${passed}, so the set's own is fetched`);
     return null;
   }
-  const source = await minerva.discArchive({ title, sheet, platformSlug: hints.platformSlug }, { deadlineAt: deadlineAt - VIEWER_FETCH_MS, fetch: false });
+  const source = await debridDisc(host, { title, sheet, platformSlug: hints.platformSlug }, deadlineAt - VIEWER_FETCH_MS);
   const named = source?.release;
   if (source === null || named === undefined || !named.infoHash || !named.file) return null;
   const check = await releaseHolds(host, { infoHash: named.infoHash, magnet: named.magnet, file: named.file, ...(named.fileCount !== undefined ? { fileCount: named.fileCount } : {}) });
@@ -209,7 +206,7 @@ async function debridWhole(
   await noteDebridOffered(host, offerKey);
   return {
     sources: [{ ...source, id: WHOLE_SOURCE, origin: "whole", release: { ...named, cachedOnly: true } }],
-    reasons: [`${named.file}: the disc's own archive from Minerva, which the operator's debrid holds; served whole on a confident name match (ADR-0059)`],
+    reasons: [`${named.file}: the disc's own archive from a torrent, which the operator's debrid holds; served whole on a confident name match (ADR-0059)`],
   };
 }
 
@@ -235,6 +232,8 @@ export async function prepareWhole(
   let failed = false;
   let refused = false;
   const fetched = await fetchWhole(ctx.host, platformSlug, setName, candidate, setFiles, discSet !== null).catch(async (caught: unknown) => {
+    // A source plugin is still getting it: not a failure, and the job asks again.
+    // @marketplace if (caught instanceof StillPreparing) throw caught;
     failed = !isGone(caught) && !isOverLimit(caught);
     // **A 401 or 403 says the item needs an account** (`sources/restricted.ts`): noted, so with none
     // saved the next decision passes the archive by instead of fetching into the same refusal.

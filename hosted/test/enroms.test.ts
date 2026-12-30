@@ -70,14 +70,14 @@ ${more}</datafile>
   return zipBuild([{ name: "Nintendo - Super Famicom [T-En] Collection (01-01-2024).dat", data: utf8Encode(dat) }]);
 }
 
-function snesImport(archiveAccount?: () => Promise<boolean>, dump: Uint8Array = snesDump(), dat: Uint8Array = enRomsDat()) {
+function snesImport(signedIn?: () => Promise<boolean>, dump: Uint8Array = snesDump(), dat: Uint8Array = enRomsDat()) {
   const network = {
     [SNES.url!]: { bytes: dump, contentType: "application/zip" },
     [enRomsDatUrl(enRomsOf("snes")[0]!)]: { bytes: dat, contentType: "application/zip" },
   };
   const host = new MemoryHost({ network });
   const store = new IndexStore(host.kv, host);
-  const ingest = new Ingest({ blobs: new BlobStore(host, LIBRARY_KEY), store, kv: host.kv, ...(archiveAccount === undefined ? {} : { archiveAccount }) });
+  const ingest = new Ingest({ blobs: new BlobStore(host, LIBRARY_KEY), store, kv: host.kv, ...(signedIn === undefined ? {} : { signedIn }) });
   return { host, store, ingest };
 }
 
@@ -235,7 +235,7 @@ ${disks}\t</machine>
     };
     const host = new MemoryHost({ network });
     const store = new IndexStore(host.kv, host);
-    return { store, ingest: new Ingest({ blobs: new BlobStore(host, LIBRARY_KEY), store, kv: host.kv, archiveAccount: async () => true }) };
+    return { store, ingest: new Ingest({ blobs: new BlobStore(host, LIBRARY_KEY), store, kv: host.kv, signedIn: async () => true }) };
   }
 
   it("lists each disc game as translations of its pinned CHDs, a multi-disc game as one game of its discs", async () => {
@@ -292,7 +292,7 @@ ${[...files].sort((a, b) => (a.name < b.name ? -1 : 1)).map(rom).join("")}\t</ma
       },
     });
     const store = new IndexStore(host.kv, host);
-    const ingest = new Ingest({ blobs: new BlobStore(host, LIBRARY_KEY), store, kv: host.kv, archiveAccount: async () => true });
+    const ingest = new Ingest({ blobs: new BlobStore(host, LIBRARY_KEY), store, kv: host.kv, signedIn: async () => true });
     assert.equal((await ingest.platform("3ds")).state, "ingested");
     const listed = (await store.games("3ds", 0, 10)).find((each) => each.title === game)!;
     assert.equal(listed.kind, "translation");

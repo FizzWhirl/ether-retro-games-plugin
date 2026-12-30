@@ -10,6 +10,7 @@
 // device gets them as one ZIP.
 
 import type { FetchCacheRequest, Host } from "../host.ts";
+import { originOf } from "../editions/stock.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { UNPACKED_IN_TIME_BYTES } from "../limits.ts";
 import { romMime, type Part, type ResolveResponse } from "./resolve.ts";
@@ -183,24 +184,32 @@ export async function releaseFiles(host: Host, candidate: Candidate): Promise<Ar
   return (listed?.candidates?.[0]?.files ?? []).flatMap(({ path, ...rest }) => (path === undefined ? [] : [{ path, ...rest }]));
 }
 
+/** A copy matched by its name alone has no checksum of the catalogue's to be held to: Ether would refuse it for one. */
+const UNCHECKED = { sha1s: undefined, crc32s: undefined, size: undefined } as const;
+
+/** A release's file is opened by the path its list gives, which may begin with where the copy came from ({@link originOf}). */
 async function lazySource(host: Host, candidate: Candidate): Promise<Partial<PlayableSource> | "preparing" | null> {
   const files = await releaseFiles(host, candidate);
   if (files === "preparing") return files;
   const [{ path, size } = {}] = files;
   if (path === undefined) return null;
-  const { file, ...inside } = memberOf(path);
+  const place = originOf(path);
+  const { file, ...inside } = memberOf(place.path);
+  const prefix = path.slice(0, path.length - place.path.length);
   // Another good copy may have another size than the catalogue's own.
-  return { ...(size === undefined || inside.container !== undefined ? {} : { size }), origin: "plugin", id: `plugin:${candidate.pluginRelease!.id}`, label: candidate.indexer ?? "Source plugin", release: { candidate: candidate as never, file }, ...inside };
+  return { ...(place.byName ? UNCHECKED : {}), ...(size === undefined || inside.container !== undefined ? {} : { size }), origin: "plugin", id: `plugin:${candidate.pluginRelease!.id}`, label: candidate.indexer ?? "Source plugin", release: { candidate: candidate as never, file: `${prefix}${file}` }, ...inside };
 }
 
 /** A torrent's release name is the file's path in it, its slashes written `›`: Ether keeps only a name's last segment. */
 async function torrentSource(host: Host, candidate: Candidate): Promise<Partial<PlayableSource> | null> {
   const { magnet, indexer } = candidate;
   const infoHash = candidate.infoHash!;
-  const { file, ...inside } = memberOf(candidate.title!.replace(/›/g, "/").replace(/^\.\//, ""));
+  const place = originOf(candidate.title!);
+  const { file, ...inside } = memberOf(place.path.replace(/›/g, "/").replace(/^\.\//, ""));
   const holds = await releaseHolds(host, { infoHash, file, ...(magnet ? { magnet } : {}) });
   if (holds.checked && (!holds.cached || (!holds.listed && !holds.zipped))) return null;
   return {
+    ...(place.byName ? UNCHECKED : {}),
     origin: "torrent",
     id: `torrent:${infoHash}:${file.slice(-60)}`,
     label: `${indexer ?? "Source plugin"} via debrid`,
@@ -305,7 +314,10 @@ export async function fetchFromSourcePlugins(host: Host, wanted: WantedFile, ski
       if (files === "preparing") preparing = true;
       const [file] = files === "preparing" ? [] : files;
       // An archive's member is no file to copy: only a play has Ether open one.
-      if (file === undefined || memberOf(file.path).container !== undefined) continue;
+      // One matched by name is not known to be the file, and nothing here could say.
+      if (file === undefined) continue;
+      const place = originOf(file.path);
+      if (place.byName || memberOf(place.path).container !== undefined) continue;
       if ((file.size ?? 0) > limit) {
         reasons.push("The copy is above your download limit");
         continue;
@@ -313,7 +325,7 @@ export async function fetchFromSourcePlugins(host: Host, wanted: WantedFile, ski
       const request = { release: candidate.pluginRelease, file: file.path, libraryKey: LIBRARY_KEY, name: part.rom } as unknown as FetchCacheRequest;
       const got = await guardedCacheWrite(host, async () => await host.http.fetchToCache(request));
       const same = digests.length > 0 ? digests.includes(got.sha1.toLowerCase()) : got.crc32.toLowerCase() === part.crc32.toLowerCase() && got.size === part.size;
-      if (same) return { blob: got.blob, size: got.size, from: candidate.indexer ?? "Source plugin" };
+      if (same) return { blob: got.blob, size: got.size, from: place.origin ?? candidate.indexer ?? "Source plugin" };
       reasons.push("A source plugin's copy has another checksum");
       await new BlobStore(host, LIBRARY_KEY).discard([got.blob], "a source plugin's copy with another checksum");
     } catch (caught) {

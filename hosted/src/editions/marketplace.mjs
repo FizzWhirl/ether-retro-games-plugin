@@ -29,30 +29,24 @@ const absent = {
   "romm/firmware": { firmware: "firmware", firmwareIdentifiers: "firmwareIdentifiers", firmwareByPlatform: "firmwareByPlatform", firmwareContent: "firmwareContent" },
   "providers/registry": { loadProviders: "loadProviders", orderProviders: "orderProviders" },
   "sources/psn": { catalogueBody: "catalogueBody" },
-  "sources/extras-index": { extrasOf: "noExtras" },
   "sources/restricted": { restrictedItems: "empty", beyondAccount: "disabled", noteRefusal: "missing", needsAccountReason: "missing" },
-  "intake/listed-copy": {
-    readRecordsOnce: "untouched", decisionFor: "listedDecision", listedArchives: "emptyMap",
-    wholeSizes: "emptyMap", asFolderFor: "omitted", servesCopy: "disabled", servesWhole: "disabled",
-    archiveMime: "missing", archiveOrigin: "missing", provenWords: "missing",
-  },
-  "intake/disc-chd": { discChd: "missing" },
-  "intake/chd-set": {
-    chdSetsToken: "missing", chdSetPlan: "missing", chdSetSource: "missing",
-    recordChdSet: "missing", chdFileName: "missing", CHD_SET_PLATFORMS: "emptyPlatforms",
-  },
-  "intake/sourced": { sourcesBuiltAt: "missing", heldExactly: "missing", heldNamed: "missing", sourcedGame: "missing" },
-  "intake/health-census": { readCensus: "emptyObject", CENSUS_SOURCES: "supportedCensus", accessOf: "accessOf" },
   "providers/packs": { readsSoftwareList: "disabled", softwareListNames: "empty", packZipMember: "missing", memberBase: "untouched" },
   "providers/collections": { CollectionIndexer: "NoSetIndex", indexedArchive: "missing", itemFileUrl: "missing", isZip: "isZip", wantedKeys: "empty" },
   "providers/archiveorg": { digestMatches: "digestMatches", downloadUrl: "missing" },
-  "sources/trusted": { checkTrusted: "missing", rememberTrusted: "missing", trustedArchive: "missing", confidentMatch: "missing", trustedMatch: "missing", trustedSets: "emptyPlatforms" },
-  "sources/remote-streams": { failedStreamUrl: "missing", forgetUnfetched: "missing", noteAbsent: "missing", noteOffered: "missing", noteUnread: "missing", passedBy: "missing", rememberRemote: "disabled", streamGate: "missing" },
   "sources/archive-account": {
-    accountConfigured: "disabled", bindCall: "missing", withArchiveAccount: "plainFetch",
+    accountConfigured: "signedIn", bindCall: "missing", withArchiveAccount: "plainFetch",
     signSources: "unsigned", signWithHeldSession: "unsigned", sessionForSources: "missing",
-    accountNote: "missing", accountRefused: "disabled", accountState: "emptyObject",
+    accountNote: "missing", accountRefused: "disabled", accountState: "emptyObject", refusalInError: "refusalInError",
   },
+};
+
+// What the full edition works out from its own indexes, this one is told by a source plugin (`editions/stock.ts`).
+const replaced = {
+  "intake/listed-decision": "stock-list",
+  "intake/indexed-copies": "stock-list",
+  "intake/sourced": "stock-list",
+  "sources/disc-archive": "stock-list",
+  "intake/health-census": "stock-census",
 };
 
 export function marketplaceSources(root) {
@@ -63,6 +57,9 @@ export function marketplaceSources(root) {
       build.onLoad({ filter: /\.ts$/ }, async ({ path }) => {
         const name = relative(src, path).replaceAll("\\", "/").replace(/\.ts$/, "");
         if (name.startsWith("../")) return;
+        if (Object.hasOwn(replaced, name)) {
+          return { contents: `export * from "${resolve(src, `editions/${replaced[name]}.ts`)}";`, loader: "ts" };
+        }
         if (Object.hasOwn(absent, name)) {
           const exports = Object.entries(absent[name]).map(([key, value]) => `${value} as ${key}`);
           return { contents: `export { ${exports.join(", ")} } from "${resolve(src, "editions/marketplace.ts")}";`, loader: "ts" };

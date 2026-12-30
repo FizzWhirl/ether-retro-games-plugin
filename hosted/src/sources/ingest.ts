@@ -900,7 +900,7 @@ export interface IngestOptions {
    * saved account (`accountConfigured`), the catalogue build's keys. Absent or false, a platform is
    * built without En-ROMs and the log says why, since archive.org serves none of it anonymously.
    */
-  archiveAccount?: () => Promise<boolean>;
+  signedIn?: () => Promise<boolean>;
   /**
    * Every En-ROMs DAT must be read once an account can: one that is not fails the platform instead of
    * leaving itself out. For the catalogue build, whose platforms an install adopts as they are.
@@ -994,7 +994,7 @@ export class Ingest {
   private async enRomsRecords(platform: PinnedSource): Promise<DatRecord[] | null | "no account"> {
     const entries = enRomsOf(platform.slug);
     if (entries.length === 0) return null;
-    if (!(await this.options.archiveAccount?.())) {
+    if (!(await this.options.signedIn?.())) {
       console.log(`[merge] ${platform.slug}: built without En-ROMs' fan translations; reading them needs an archive.org account`);
       return "no account";
     }

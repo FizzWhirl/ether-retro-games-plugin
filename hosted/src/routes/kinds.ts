@@ -37,16 +37,12 @@ import { extrasOf } from "../sources/extras-index.ts";
 import { discOfSet, discPlanKeyOf } from "../sources/whole-archive.ts";
 import { readScope, scopeSource, type TicketScope } from "../sources/ticket-scope.ts";
 import { isDiscPlatform } from "../sources/platforms.ts";
-// @full-only
 import { completeDisc, prepareWhole, wholeSource } from "../intake/whole.ts";
-// @end-full
 import { accessOf } from "../intake/health-census.ts";
 import { jobLine } from "../intake/job-line.ts";
-// @full-only
 import { listedCopySource, prepareListedCopy } from "../intake/listed-copy.ts";
 import { chdSource, prepareChd } from "../intake/disc-chd.ts";
 import { chdSetAnswer, prepareChdSet, type ChdSetHint } from "../intake/chd-set.ts";
-// @end-full
 import { setMark, setPreparedKey, sheetAbsent, type SetPreparedMark } from "../intake/set-state.ts";
 import { gameIdOf, itemIdOf, jobLabel, requestTitle, safeJson } from "../intake/request.ts";
 // @marketplace import { askForNext, isWaiting, waitForSource } from "../editions/marketplace.ts";
@@ -60,6 +56,7 @@ import { EVERY_KIND } from "../sources/release-kinds.ts";
 // @full-only
 import { preparePackSet } from "../intake/pack-set.ts";
 import { preparePatched } from "../intake/patched.ts";
+// @marketplace import { StillPreparing } from "../intake/source-plugins.ts";
 // @end-full
 
 export function toPart(part: unknown): Part {
@@ -111,7 +108,6 @@ function readHints(body: unknown): PlayHints | null {
   const partIndex = parsed?.partIndex;
   // **A game published as its discs' CHDs** (`intake/chd-set.ts`): its parts are the ZIP of the CHDs,
   // and its catalogue files ride beside them, which every scoped ticket still reads.
-  // @full-only
   const chd = hints as { chdSet?: unknown; catalogue?: unknown };
   if (Array.isArray(chd.chdSet) && Array.isArray(chd.catalogue) && typeof hints.zipName === "string") {
     const discs = chd.chdSet as ChdSetHint[];
@@ -129,8 +125,6 @@ function readHints(body: unknown): PlayHints | null {
       chdSet: { platformSlug: String(hints.platformSlug ?? ""), zipName: hints.zipName, discs, chds, part },
     };
   }
-  // @end-full
-  // @marketplace if (Array.isArray((hints as { chdSet?: unknown }).chdSet)) return null;
   const base = {
     platformSlug: String(hints.platformSlug ?? ""),
     partCount: raw.length,
@@ -360,7 +354,6 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
   let wholeScope: { disc: number | null } | null = null;
   switch (scope.kind) {
     // An update or DLC is the debrid's release (ADR-0042): nothing to prepare.
-    // @full-only
     case "extra":
       return json(200, { done: true, progress: jobLine("ready", "An update or DLC comes from the debrid service.") });
     // A listed archive is fetched at once: no indexer's release or proven file answers its ticket (ADR-0070).
@@ -385,20 +378,12 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
     case "whole":
       wholeScope = scope;
       break;
-    // @end-full
-    // @marketplace case "extra":
-    // @marketplace case "quicker":
-    // @marketplace case "chd":
-    // @marketplace case "whole":
-    // @marketplace   return json(200, { done: true, progress: jobLine("unusable", "No copy is available for this download") });
     // The game itself: every step below, or its discs' CHDs when it is published as them.
     case "game":
-      // @full-only
       if (hints?.chdSet !== undefined) {
         const next = Number((safeJson(ctx.body) as { continuation?: { next?: unknown } } | null)?.continuation?.next ?? 0);
         return json(200, await prepareChdSet(ctx.host, { ...hints.chdSet, title: title || hints.chdSet.zipName }, Number.isInteger(next) ? next : 0));
       }
-      // @end-full
       break;
     default: {
       const unread: never = scope;
@@ -454,11 +439,11 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
       }
     }
   }
+  // @end-full
   if (hints !== null && wholeScope !== null) {
     const whole = await prepareWhole(ctx, wholeScope, { platformSlug, title, ...(hints.zipName === undefined ? {} : { zipName: hints.zipName }), files: hints.files });
     return json(200, { done: true, progress: jobLine(whole.ready ? "ready" : "unusable", whole.note) });
   }
-  // @end-full
   let verdict: Parameters<typeof jobLine>[0] = "nothing";
   if (hints !== null && hints.zipRun === 0) {
     // **The first part of a zipped set stands for the whole download**, so every disc not yet proved
@@ -485,7 +470,6 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
     const order = [...hints.files.filter((file) => /\.cue$/i.test(file.rom)), ...hints.files.filter((file) => !/\.cue$/i.test(file.rom))];
     // The set's files with any it gained in an earlier call (`completeDisc`): this request still
     // carries the item as it was when the download began.
-    // @full-only
     const gameId = gameIdOf(safeJson(ctx.body));
     let files: Part[] = hints.files;
     if (gameId !== null) {
@@ -494,25 +478,26 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
       files = [...files, ...added.filter((part) => !have.has(part.rom.toLowerCase())).map(toPart)];
     }
     // **The files a pack holds, together** (ADR-0111), before any is fetched alone.
+    // @full-only
     if (start === 0) {
       const together = await preparePackSet(ctx.host, platformSlug, hints.files);
       if (together > 0) notes.push(`${together} of ${hints.files.length} files read together from their pack`);
       await ctx.keepAlive?.();
     }
     // @end-full
-    // @marketplace const files = hints.files;
     for (let index = start; index < order.length; index += 1) {
       const part = order[index]!;
       const proved = proofKey(part) !== "" && (await checkVerified(ctx.host, proofKey(part))).blob !== null;
       // @marketplace if (!proved) await askForNext(ctx.host, ctx.body, platformSlug, title, order.slice(index + 1), hints.files.map((file) => file.rom));
       const prepared = proved ? null : await prepareFile(ctx, part, title, platformSlug, hint, {}, hints.files.map((file) => file.rom));
       let absent = await sheetAbsent(ctx.host, part, files);
-      // @full-only
       if (absent.length > 0 && gameId !== null) {
         // **The disc's missing tracks from its own archive in a trusted set** (ADR-0060).
-        const completed = await completeDisc(ctx, { platformSlug, title, gameId, sheet: part.rom, absent, files }).catch(
-          (caught: unknown) => (caught instanceof Error ? caught.message : String(caught)),
-        );
+        const completed = await completeDisc(ctx, { platformSlug, title, gameId, sheet: part.rom, absent, files }).catch((caught: unknown) => {
+          // A source plugin is still getting it: not a failure, and the job asks again.
+          // @marketplace if (caught instanceof StillPreparing) throw caught;
+          return caught instanceof Error ? caught.message : String(caught);
+        });
         if (typeof completed === "string") {
           notes.push(`${part.rom}: not completed: ${completed}`);
           passing = mayPass(completed);
@@ -524,7 +509,6 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
         }
         await ctx.keepAlive?.();
       }
-      // @end-full
       if (absent.length > 0) {
         notes.push(`stopped: ${part.rom} names ${absent.length} file${absent.length === 1 ? "" : "s"} the catalogue does not hold for this disc (${absent[0]}${absent.length > 1 ? ", …" : ""})`);
         sheets.push({ sha1: part.sha1, absent });
@@ -723,13 +707,11 @@ export async function resolveKindsItem(ctx: Context, rawBody: unknown): Promise<
     return await wireReply(ctx.host, answer);
   }
   if (!hints) return await wireReply(ctx.host, { sources: [], reasons: ["the item carries no file hints"] });
-  // @full-only
   if (hints.chdSet !== undefined) {
     const answer = await chdSetAnswer(ctx.host, { ...hints.chdSet, title: requestTitle(body) || hints.chdSet.zipName });
     await noteSources(ctx, body, answer);
     return await wireReply(ctx.host, answer);
   }
-  // @end-full
   const answer = await play(ctx.host, { hints, title: requestTitle(body) }, budget.deadlineAt);
   await noteSources(ctx, body, answer);
   return await playReply(ctx.host, answer);
@@ -786,7 +768,6 @@ export type ProviderToggleSettings = Record<string, boolean>;
  * The answer for a source-scoped ticket, by its scope. Every scope a ticket can carry is answered here;
  * the compiler holds the switch to all of them, so a new one cannot be minted and then go unread.
  */
-// @full-only
 async function scopedAnswer(
   host: Host,
   scope: Exclude<TicketScope, { kind: "game" }>,
@@ -823,8 +804,6 @@ async function scopedAnswer(
   }
 }
 
-// @end-full
-// @marketplace async function scopedAnswer() { return { sources: [], reasons: ["No copy is available for this download"] }; }
 /** The game, or one disc of it, a CHD ticket names: the disc's own title and files. */
 function chdDisc<T extends { rom: string }>(disc: number | null, title: string, files: T[]): { title: string; files: T[] } | null {
   if (disc === null) return { title, files };
@@ -836,7 +815,6 @@ function chdDisc<T extends { rom: string }>(disc: number | null, title: string, 
  * debrid held when the extras were indexed. The exact length from the torrent is declared, so Ether
  * refuses anything else; the zip is served as it is, and Argosy unpacks it.
  */
-// @full-only
 export async function extraSource(host: Host, body: unknown, at: number | null): Promise<ResolveResponse> {
   const source = scopeSource({ kind: "extra", at });
   const itemId = itemIdOf(body);
@@ -852,9 +830,15 @@ export async function extraSource(host: Host, body: unknown, at: number | null):
         pattern: "release",
         mime: "application/zip",
         size: extra.size,
+        // @full-only
         label: `${extra.kind === "update" ? "update" : "DLC"} from Minerva's ${extra.set.path.replace(/\/$/, "")}`,
+        // @end-full
+        // @marketplace label: `${extra.kind === "update" ? "update" : "DLC"} from ${extra.set.path.replace(/\/$/, "")}`,
         release: {
+          // @full-only
           magnet: `magnet:?xt=urn:btih:${extra.set.infoHash}&dn=Minerva_Myrient`,
+          // @end-full
+          // @marketplace magnet: `magnet:?xt=urn:btih:${extra.set.infoHash}`,
           infoHash: extra.set.infoHash,
           file: extra.name,
           ...(extra.set.files > 0 ? { fileCount: extra.set.files } : {}),
@@ -864,5 +848,3 @@ export async function extraSource(host: Host, body: unknown, at: number | null):
     reasons: [],
   };
 }
-// @end-full
-

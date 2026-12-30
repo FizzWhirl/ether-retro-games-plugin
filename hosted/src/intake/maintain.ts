@@ -76,14 +76,12 @@ import { selectionFingerprint, selectionFrom } from "./one-game-one-rom.ts";
 import { playedSlugs, wantedSlugs } from "./wanted.ts";
 import { checkIndexedXisos } from "./xiso-checks.ts";
 import { buildSmartPiece, pruneSmartLists, readSmartLists, smartStale } from "./smart-collections.ts";
-// @full-only
 import { censusStep } from "./health-census.ts";
-// @end-full
 import { aiCallsPerDay, enabledSources, leftOutPlatforms, oneGameOneRomSettings, readSettings } from "../settings.ts";
-// @full-only
 import { buildExtrasStep, extrasStale, postponeExtras } from "../sources/extras-index.ts";
 import { EXTRAS_SETS } from "../sources/extras.ts";
-// @end-full
+// @marketplace import { stockExtrasFile } from "../editions/stock-list.ts";
+// @marketplace import { refreshStock } from "../editions/stock-refresh.ts";
 import { runPhases, type Phase, type PhaseBudget } from "./maintain-schedule.ts";
 
 /**
@@ -492,7 +490,7 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
     membersPerSlice: options.membersPerSlice ?? DUMP_MEMBERS_PER_SLICE,
     // En-ROMs is read only with the owner's archive.org account, which signs the fetch (`enroms.ts`).
     // @full-only
-    archiveAccount: async () => await accountConfigured(host),
+    signedIn: async () => await accountConfigured(host),
     // @end-full
   });
   const refresher = new Refresher(host);
@@ -533,9 +531,7 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
     now: now(),
     shape: ITEM_SHAPE,
     selection: selectionFingerprint(selectionFrom({ oneGameOneRom: oneGameOneRomSettings(settings) })),
-    // @full-only
-    archiveAccount: await accountConfigured(host),
-    // @end-full
+    signedIn: await accountConfigured(host),
     art: decoration(services),
     format: INGEST_FORMAT,
     dumps,
@@ -848,7 +844,16 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
     }
     return reindexed + indexAdvanced > advancedBefore;
     // @end-full
-    // @marketplace return false;
+    // The source plugin's lists of what it holds stand where the set indexes do, and are fetched when they are due.
+    // @marketplace if (options.buildIndex === false || !budget.canStart(INDEX_ESTIMATE_MS)) return false;
+    // @marketplace indexTried = true;
+    // @marketplace const lists = await refreshStock(host, sources.map(({ slug }) => slug), now() + Math.min(budget.remaining(), shareMs)).catch((caught) => {
+    // @marketplace   recordFailure(`a source plugin's lists could not be read (${messageOf(caught)})`);
+    // @marketplace   return { changed: [], left: 0 };
+    // @marketplace });
+    // @marketplace staleIndexes = lists.left;
+    // @marketplace indexAdvanced += lists.changed.length;
+    // @marketplace return reindexed + indexAdvanced > advancedBefore;
   }
   // @full-only
   let minervaNote = "";
@@ -1355,6 +1360,7 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         return run.checked > 0;
       },
     },
+    // @end-full
     {
       name: "extras",
       run: async (budget) => {
@@ -1366,16 +1372,22 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
             if (EXTRAS_SETS[source.slug] === undefined) continue;
             const meta = stateFor(source.slug).meta;
             if (meta === null || meta === undefined || stateFor(source.slug).ingest.state !== "ingested") continue;
-            if (!(await extrasStale(host, source.slug, meta.builtAt, now()).catch(() => false))) continue;
+            // @full-only
+            const built = meta.builtAt;
+            // @end-full
+            // @marketplace const listed = await stockExtrasFile(host, source.slug);
+            // @marketplace if (listed === null) continue;
+            // @marketplace const built = `${meta.builtAt}|${listed}`;
+            if (!(await extrasStale(host, source.slug, built, now()).catch(() => false))) continue;
             workOn(source.slug);
-            const outcome = await buildExtrasStep(host, source.slug, meta.builtAt, async () => {
+            const outcome = await buildExtrasStep(host, source.slug, built, async () => {
               const stored = await store.platform(source.slug);
               return stored === null ? [] : (await store.games(source.slug, 0, stored.games)).map((game) => ({ id: game.id, title: game.title }));
             }, now, budget.pieceStopAt(0)).catch((caught: unknown) => {
               console.log(`[extras] ${source.slug}: not built: ${messageOf(caught)}`);
               return "skip" as const;
             });
-            if (outcome === "skip") await postponeExtras(host, source.slug, meta.builtAt, now());
+            if (outcome === "skip") await postponeExtras(host, source.slug, built, now());
             else {
               indexAdvanced += 1;
               extrasNote = outcome === "done" ? `extras for ${source.slug}` : `extras for ${source.slug} part-read`;
@@ -1387,7 +1399,6 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         return indexAdvanced > before;
       },
     },
-    // @end-full
     {
       name: "smart collections",
       share: 1 / 2,
@@ -1469,7 +1480,6 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         return fetchedLists.length > before;
       },
     },
-    // @full-only
     {
       name: "health census",
       run: async (budget) => {
@@ -1481,14 +1491,18 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         //    what a platform's count reads first is kept by the one instance, so many short turns read it
         //    again and again.
         if (!budget.canStart(CENSUS_ESTIMATE_MS) || staleIndexes > 0 || (await listingLeft())) return false;
+        // @full-only
         const indexer = enabledSources(await readSettings(host)).includes("archive_org") ? new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }) : null;
+        // @end-full
         const counted: string[] = [];
         for (const { slug } of sources) {
           const state = stateFor(slug);
           if (state.ingest.state !== "ingested" || state.publish === null || state.meta?.lost === true) continue;
           // Put back after a removal cut off part-way, and not listed again yet: it would count as empty.
           if ((await publishedRecord(host, slug)) === null) continue;
+          // @full-only
           if (indexer !== null && (await indexer.builtAt(slug)) === null) continue;
+          // @end-full
           counted.push(slug);
         }
         const notes: string[] = [];
@@ -1506,7 +1520,6 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         return notes.length > 0;
       },
     },
-    // @end-full
   ];
   const worked = await runPhases(phases, { remaining, sliceMs: budgetMs, tailMs: PUBLISH_TAIL_MS, onPhaseEnd: lap });
   const finalStatus = await ingest.status();

@@ -5,6 +5,8 @@
 // long form with its set and path, for the plugin's own log and reasons.
 
 import type { Host } from "../host.ts";
+// @marketplace import { originOf } from "../editions/stock.ts";
+// @marketplace import { stockRecord } from "../editions/stock-record.ts";
 import { debridOf } from "./release-files.ts";
 import type { PlayableSource } from "./verify.ts";
 
@@ -17,14 +19,22 @@ const HOSTS: ReadonlyArray<readonly [string, string]> = [
   ["tic80.com", "TIC-80"],
 ];
 
-const INTERNET_ARCHIVE = HOSTS[0]![1];
-
 /** Where a URL's file is kept, in the owner's words: a known host's name, else the host itself. */
 export function placeOf(url: string): string | undefined {
   const host = /^https?:\/\/(?:[^/@]*@)?([^/:?#]+)/i.exec(url)?.[1]?.toLowerCase();
   if (host === undefined) return undefined;
   return HOSTS.find(([suffix]) => host === suffix || host.endsWith(`.${suffix}`))?.[1] ?? host;
 }
+
+/** Where the sets' copies and torrents come from: the Marketplace version names neither, and is told by the source plugin. */
+export interface Places {
+  copies: string;
+  torrents: string;
+}
+// @full-only
+const PLACES: Places = { copies: "Internet Archive", torrents: "Minerva" };
+// @end-full
+// @marketplace const PLACES = { copies: "Saved copy", torrents: "Torrent" };
 
 /**
  * The name for one source. `debrid` is the service that holds its torrent (`debridOf`), when known.
@@ -33,32 +43,30 @@ export function placeOf(url: string): string | undefined {
  * - **checksum matched**: the source lists the catalogue's checksum, and Ether checks the bytes against it.
  * - **matched by name**: no checksum of the catalogue's covers it, as a CHD or a set's own ZIP.
  */
-export function sourceLabel(source: PlayableSource, debrid: string | null): string | undefined {
+export function sourceLabel(source: PlayableSource, debrid: string | null, places: Places = PLACES): string | undefined {
   if (source.origin === "structure") return source.label;
   const extra = source.origin === "extra" ? (/^update/i.test(source.label ?? "") ? "Update" : "DLC") : undefined;
   const disc = /^(?:archive|chd|chd-set):(\d+)$/.exec(source.id)?.[1];
-  return [extra, whereFrom(source, debrid), disc === undefined ? undefined : `disc ${disc}`, extra === undefined ? howChecked(source) : undefined]
+  return [extra, whereFrom(source, debrid, places), disc === undefined ? undefined : `disc ${disc}`, extra === undefined ? howChecked(source) : undefined]
     .filter((part) => part !== undefined)
     .join(" · ");
 }
 
-function whereFrom(source: PlayableSource, debrid: string | null): string {
+function whereFrom(source: PlayableSource, debrid: string | null, places: Places): string {
   if (source.release !== undefined) {
     const indexer = source.release.candidate?.indexer;
-    // @marketplace if (source.origin === "plugin") return indexer ?? "Source plugin";
+    // @marketplace if (source.origin === "plugin") return originOf(source.release.file ?? "").origin ?? indexer ?? "Source plugin";
     if (source.origin === "usenet") return indexer === undefined ? "Usenet" : `${indexer} (Usenet)`;
     // @full-only
-    return `${source.origin === "torrent" ? (indexer ?? "Torrent") : "Minerva"} via ${debrid ?? "debrid"}`;
+    return `${source.origin === "torrent" ? (indexer ?? "Torrent") : places.torrents} via ${debrid ?? "debrid"}`;
     // @end-full
-    // @marketplace return `${indexer ?? "Torrent"} via ${debrid ?? "debrid"}`;
+    // @marketplace return `${originOf(source.release.candidate?.title ?? "").origin ?? (source.origin === "torrent" ? (indexer ?? "Torrent") : places.torrents)} via ${debrid ?? "debrid"}`;
   }
   const url = source.url ?? source.container?.volumes[0]?.url;
   if (url !== undefined) return placeOf(url) ?? "Unknown source";
-  // A set's own file is only ever kept from the Internet Archive: the debrid's copy is streamed.
-  // @full-only
-  return source.from ?? (source.origin === "verified" ? "Saved copy" : INTERNET_ARCHIVE);
-  // @end-full
-  // @marketplace return "Saved copy";
+  // @marketplace if (source.from === "copy:") return places.copies;
+  // A set's own file is only ever kept from where its copies are: the debrid's copy is streamed.
+  return source.from ?? (source.origin === "verified" ? "Saved copy" : places.copies);
 }
 
 function howChecked(source: PlayableSource): string {
@@ -71,7 +79,10 @@ function howChecked(source: PlayableSource): string {
 /** A source as Ether is sent it: named, and without what is the plugin's own (`origin`, `from`). */
 export async function wireSource(host: Host, source: PlayableSource): Promise<Omit<PlayableSource, "origin" | "from">> {
   const { origin: _origin, from: _from, ...wire } = source;
+  // @full-only
   const label = sourceLabel(source, await debridOf(host, source.release?.infoHash));
+  // @end-full
+  // @marketplace const label = sourceLabel(source, await debridOf(host, source.release?.infoHash), (await stockRecord(host))?.from);
   if (label === undefined) return wire;
   // Ether's History names a release by its candidate's title and never by the label (`releaseFromHint`,
   // `kindresolver.go`), and by the game's own title without one. An indexer's keeps the title it was found by.

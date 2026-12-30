@@ -51,9 +51,7 @@ import {
   type PlatformClaim,
 } from "../intake/build-run.ts";
 import { utf8Encode } from "../sources/bytes.ts";
-// @full-only
 import { askExtras } from "../sources/extras-index.ts";
-// @end-full
 
 /** The catalogue machinery, built from the host services on demand. */
 export function catalogueTools(
@@ -565,7 +563,6 @@ export async function buildStep(ctx: Context): Promise<Response> {
   const budgetMs = (await budgetFor(ctx)).ms;
   const token = readToken(ctx.body) ?? { done: [] };
   const run = token.run ?? Date.now();
-  // @full-only
   if (token.run === undefined) {
     // First, since an answer is had in seconds and matched by the maintenance slices that run beside the Build.
     const asked = await askExtras(ctx.host).catch(() => null);
@@ -573,7 +570,6 @@ export async function buildStep(ctx: Context): Promise<Response> {
       console.log(`[extras] asked the debrid for the owner: ${asked.answered.join(", ") || "nothing"} answered${asked.unanswered.length > 0 ? `, ${asked.unanswered.join(", ")} not` : ""}`);
     }
   }
-  // @end-full
   await touchRun(ctx.host.kv, run);
   await markBuildStarted(ctx.host.kv);
   let claim: PlatformClaim | null = null;

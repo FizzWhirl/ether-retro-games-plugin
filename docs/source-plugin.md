@@ -5,8 +5,8 @@ Ether's Marketplace lists.
 
 It isn't part of the Marketplace: you install it from this page, and the Marketplace's reviewers haven't checked it.
 
-**You don't need it with the full Retro Games plugin** from this repository, which has the same sources built in and does a
-little more ([compared below](#which-one-to-install)).
+**You don't need it with the full Retro Games plugin** from this repository, which has the same sources built in
+([compared below](#which-one-to-install)).
 
 ## Install
 
@@ -20,6 +20,7 @@ little more ([compared below](#which-one-to-install)).
    1. **Sign in to the Internet Archive** (optional). Some games are only available to its members.
    2. **Get the download lists.** This starts by itself once the plugin is installed and runs in the background: the main
       cartridge consoles take about half an hour, and the rest a few hours. Each platform works as soon as its list is read.
+      Smaller copies, updates and DLC follow once it has compared the list with the catalogue.
 
 Then download games on your device as usual. There is nothing to choose: Retro Games asks every source plugin you have.
 
@@ -34,8 +35,8 @@ Then download games on your device as usual. There is nothing to choose: Retro G
 | Fan translations and hacks that need patching | | Yes | Yes |
 | PlayStation Store games | | Yes | Yes |
 | BIOS files | | Yes | Yes |
-| Smaller copies of disc games (CHD) | | | Yes |
-| Updates and DLC | | | Yes |
+| Smaller copies of disc games (CHD) | | Yes | Yes |
+| Updates and DLC | | Yes | Yes |
 | Updates | By Ether | By you: **Check for updates** in the plugin's menu | The same, if installed from its GitHub link |
 
 Many disc games are only available to members of the Internet Archive, so sign in to it in the source plugin's setup.
@@ -72,5 +73,11 @@ Ether runs that job with the release's id, and Retro Games asks again until the 
 
 A `bios` lookup with `lookup.list` asks for one release listing every BIOS file you have, each path as
 `<platform>|<file name>|<crc32>|<md5>|<sha1>`. With `lookup.file`, a SHA-1, it asks for that one file.
+
+A `stock` lookup, whose `lookup.platforms0` to `lookup.platforms5` name the platforms Retro Games lists, asks what you hold of
+them as a whole. It is optional, and is how Retro Games lists smaller copies, updates and DLC, and chooses between a game's
+versions by what can be downloaded. The format is in [`stock.ts`](../hosted/src/editions/stock.ts) and may still change.
+
+You may begin a listed file's path with where the copy came from and a `¦` (`Internet Archive¦Game.zip/*`), which History then shows.
 
 Every copy is checked against the catalogue's checksums, so a wrong file is refused and the next copy is tried.

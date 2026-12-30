@@ -1,0 +1,120 @@
+// What the source plugin tells the library its sources hold (`editions/stock-build.ts`), worked out over a built
+// catalogue of one platform and a set index of it.
+import assert from "node:assert/strict";
+import { after, before, beforeEach, describe, it } from "node:test";
+
+import { CatalogueBuild } from "../scripts/catalogue-build.ts";
+import { handle } from "../src/editions/sources.ts";
+import { stockStep } from "../src/editions/stock-build.ts";
+import type { StockCensus, StockGame, StockHead } from "../src/editions/stock.ts";
+import { LIBRARY_KEY } from "../src/library.ts";
+import { CollectionIndexer } from "../src/providers/collections.ts";
+import { BlobStore } from "../src/sources/blob.ts";
+import { utf8Decode, utf8Encode } from "../src/sources/bytes.ts";
+import { INGEST_FORMAT } from "../src/sources/ingest.ts";
+import { PINNED_PLATFORMS } from "../src/sources/pinned.ts";
+import { clearPrebuiltIndex, prebuiltBase } from "../src/sources/prebuilt.ts";
+import { MemoryHost } from "../src/testing/memory-host.ts";
+import { asReleased } from "../src/testing/prebuilt-release.ts";
+
+const SLUG = "atari2600";
+const BASE = prebuiltBase(INGEST_FORMAT);
+const [ALPHA, BETA, GAMMA] = ["a", "b", "c"].map((digit) => digit.repeat(40)) as [string, string, string];
+const game = (name: string, sha1: string): string =>
+  `<software name="${name.toLowerCase()}"><description>${name} (USA)</description><part name="cart"><dataarea name="rom"><rom name="${name.toLowerCase()}.bin" size="1024" crc="${sha1.slice(0, 8)}" sha1="${sha1}"/></dataarea></part></software>`;
+const LIST = `<softwarelist name="x" description="Test List">${game("Alpha", ALPHA)}${game("Beta", BETA)}${game("Gamma", GAMMA)}</softwarelist>`;
+
+describe("what the sources hold", () => {
+  let host: MemoryHost;
+  let network: Record<string, { bytes: Uint8Array }>;
+  const index = async (names: readonly string[], digests: readonly string[] = []) =>
+    await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).build(SLUG, [
+      { identifier: "example-set", files: [...names.map((name) => ({ name, size: 900 })), ...digests.map((sha1) => ({ name: `${sha1.slice(0, 1)}.bin`, size: 1024, sha1 }))] },
+    ] as never);
+  const call = async (path: string, query: Record<string, string> = {}) => {
+    (globalThis as unknown as { ether: unknown }).ether = host;
+    const { status, body } = await handle({ method: "GET", path, query } as never);
+    return { status, body: body as unknown as { streams: Array<{ ether: { id: string } }>; files: Array<{ path: string; size: number }>; blobRef: string; url: string } };
+  };
+  const ask = async () => (await call("/ether/search", { query: "x", category: "1000", lookup: "stock", "lookup.platforms0": `${SLUG},snes` })).body.streams;
+  const work = async () => {
+    for (let steps = 0; (await stockStep(host, [SLUG, "snes"], Date.now() + 5_000)) !== null; steps++) assert.ok(steps < 20);
+  };
+  const read = async () => {
+    const [release] = await ask();
+    const [file] = (await call(`/ether/files/${release!.ether.id}`)).body.files;
+    const { blobRef } = (await call(`/ether/open/${release!.ether.id}`, { file: file!.path })).body;
+    const [head, ...rows] = utf8Decode(await new BlobStore(host, LIBRARY_KEY).read(blobRef)).split("\n");
+    return { path: file!.path, head: JSON.parse(head!) as StockHead, rows: new Map(rows.map((row) => row.split("\t") as [string, string])) };
+  };
+
+  // Ether answers a read with the bytes themselves.
+  const binary = (_name: string, args: string) => {
+    const [ref, range] = JSON.parse(args) as [string, { offset: number; length: number }];
+    return (host.cache.read(ref, range) as Uint8Array).slice().buffer;
+  };
+  before(() => void Object.assign(globalThis, { __ether_host_binary: binary }));
+  after(() => void delete (globalThis as { __ether_host_binary?: unknown }).__ether_host_binary);
+
+  beforeEach(async () => {
+    clearPrebuiltIndex();
+    const target = PINNED_PLATFORMS.find(({ slug }) => slug === SLUG)!;
+    network = Object.fromEntries([target.url!, ...(target.also ?? []).map(({ url }) => url)].map((url) => [url, { bytes: utf8Encode(LIST), contentType: "application/xml" }]));
+    const catalogue = new CatalogueBuild("2026-12-10T00:00:00Z");
+    Object.assign(catalogue.network, network);
+    const built = { ...asReleased(BASE, await catalogue.platform(SLUG)) };
+    host = new MemoryHost({ network: { ...built, ...asReleased(BASE, catalogue.indexFile()) } });
+  });
+
+  it("works out nothing until a library asks", async () => {
+    await index(["Alpha (USA).zip"]);
+    await work();
+    assert.deepEqual(await ask(), []);
+  });
+
+  it("tells a game held by checksum from one held by name, and leaves out one it has no copy of", async () => {
+    await ask();
+    await index(["Beta (USA).zip"], [ALPHA]);
+    await work();
+    const { path, head, rows } = await read();
+    assert.match(path, /^atari2600\.[0-9a-f]{12}\.txt$/);
+    assert.deepEqual([head.slug, head.signedIn, head.sources[0]], [SLUG, false, "Internet Archive"]);
+    assert.deepEqual(head.from, { copies: "Internet Archive", torrents: "Minerva" });
+    assert.deepEqual(JSON.parse(rows.get(`g:${ALPHA}`)!) as StockGame, [1, 1]);
+    assert.equal((JSON.parse(rows.get(`g:${BETA}`)!) as StockGame)[0], 2);
+    assert.equal(rows.has(`g:${GAMMA}`), false);
+    assert.equal(Object.keys(JSON.parse(rows.get("n")!) as StockCensus).length, 2);
+  });
+
+  it("names the same text the same, and another when a copy is found", async () => {
+    await ask();
+    await index(["Beta (USA).zip"]);
+    await work();
+    const { path } = await read();
+    await index(["Beta (USA).zip"]);
+    await work();
+    assert.equal((await read()).path, path);
+    await index(["Beta (USA).zip", "Gamma (USA).zip"]);
+    await work();
+    assert.notEqual((await read()).path, path);
+  });
+
+  it("downloads a set's file for the library, and only one of a set that a stock names", async () => {
+    await host.kv.put("stock-sets:v1", JSON.stringify(["example-set"]));
+    host.respond = ({ url }) => (url.endsWith("/example-set/Discs/One%20(USA).chd") ? { status: 200, body: utf8Encode("MComprHD") } : { status: 404, body: "" });
+    const id = "copy.example-set/Discs/One (USA).chd";
+    const files = async (release: string) => (await call(`/ether/files/${encodeURIComponent(release)}`)).body as unknown as { pending?: boolean; job?: string; files?: Array<{ path: string; size?: number }> };
+    const run = async (release: string) => {
+      (globalThis as unknown as { ether: unknown }).ether = host;
+      return await handle({ method: "POST", path: "/ether/job/prepare-release", body: JSON.stringify({ release }) } as never);
+    };
+    assert.deepEqual([(await files(id)).pending, (await files(id)).job], [true, "/ether/job/prepare-release"]);
+    await run(id);
+    assert.deepEqual((await files(id)).files, [{ path: "One (USA).chd", size: 8 }]);
+    assert.match((await call(`/ether/open/${encodeURIComponent(id)}`)).body.blobRef, /^blob:/);
+    assert.deepEqual((await files("copy.another-set/One.chd")).files, []);
+    assert.equal((await call(`/ether/open/${encodeURIComponent("copy.another-set/One.chd")}`)).status, 404);
+    await run("copy.example-set/Gone.chd");
+    assert.match((await files("copy.example-set/Gone.chd")).files![0]!.path, /^not-had:.+/);
+  });
+});

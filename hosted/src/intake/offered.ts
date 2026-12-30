@@ -36,13 +36,19 @@ export interface Copy {
   path: string;
   url: string;
   size?: number;
+  /** Matched by its name in a trusted set: its bytes are not known to be the catalogue's. */
+  byName?: boolean;
 }
 
 /** A file in a torrent the owner's debrid serves; `path` as a {@link Copy}'s, under the torrent. */
 export interface TorrentFile {
   infoHash: string;
   path: string;
+  byName?: boolean;
 }
+
+/** Whether nothing but its name says that a source is the file. */
+const byNameOnly = (source: PlayableSource): { byName?: true } => ((source.sha1s?.length ?? 0) + (source.crc32s?.length ?? 0) === 0 ? { byName: true } : {});
 
 /** Copies offered of one file: Ether tries them in turn. */
 const MAX_COPIES = 3;
@@ -60,7 +66,7 @@ export function withoutIndexers(host: Host): Host {
 }
 
 function copyOf(source: PlayableSource, name: string): Copy | null {
-  const size = source.size === undefined ? {} : { size: source.size };
+  const size = { ...(source.size === undefined ? {} : { size: source.size }), ...byNameOnly(source) };
   const [volume, ...more] = source.container?.volumes ?? [];
   if (volume?.url !== undefined && more.length === 0) return { path: inside(baseOf(decodeURIComponent(volume.url)), source.container!.member), url: volume.url, ...size };
   return source.url === undefined ? null : { path: name, url: source.url, ...size };
@@ -139,9 +145,10 @@ export async function offered(host: Host, ask: Ask, deadlineAt: number): Promise
   const opens = answer.sources.filter((source) => small || source.container === undefined);
   // Most patched games exist only once a job applies the patch: a copy named like one is most likely its base.
   const patched = part.kind === "hack" || part.kind === "translation";
-  const torrents = patched ? [] : opens.flatMap(({ release, container }) => {
+  const torrents = patched ? [] : opens.flatMap((source) => {
+    const { release, container } = source;
     if (release?.infoHash === undefined || release.file === undefined) return [];
-    return [{ infoHash: release.infoHash, path: container === undefined ? release.file : inside(release.file, container.member) }];
+    return [{ infoHash: release.infoHash, path: container === undefined ? release.file : inside(release.file, container.member), ...byNameOnly(source) }];
   });
   const copies = opens.flatMap((source) => copyOf(source, baseOf(part.rom)) ?? []);
   // An arcade game is a ZIP itself, and an archive of its name is that file: not one to look inside.

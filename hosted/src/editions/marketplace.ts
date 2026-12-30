@@ -4,13 +4,14 @@ import type { PlatformMeta } from "../sources/store.ts";
 import type { BlobStore } from "../sources/blob.ts";
 import type { Part, ResolveOptions, ResolveRequest, ResolveResponse, VerifiedBlob } from "../intake/resolve.ts";
 import type { PlaybackProvider } from "../providers/registry.ts";
-import { acquire, type Expected } from "../sources/verify.ts";
+import { acquire, type Expected, type PlayableSource } from "../sources/verify.ts";
 import { safeJson } from "../intake/request.ts";
 import type { Host } from "../host.ts";
 import { json, type Response } from "../http.ts";
 import { base64Decode, utf8Decode } from "../sources/bytes.ts";
 import { forgetNoSource, noSourceKey } from "../intake/no-source.ts";
 import { askAhead, fetchFromSourcePlugins, fromSourcePlugins, noteOffer, StillPreparing, wantedNow } from "../intake/source-plugins.ts";
+import { debridAnswer, decideCopy, heldQuicker, listedCopySource, prepareListedCopy, type ListedDecision } from "../intake/listed-copy.ts";
 import { indexerChoice, type PlayHints } from "../intake/play.ts";
 import { Tic80Provider } from "../providers/tic80.ts";
 
@@ -27,33 +28,24 @@ export function catalogueBody(response: { status: number; body: string; bodyBase
   return body;
 }
 
+export { signedIn } from "./stock-record.ts";
 export { firmware, firmwareIdentifiers, firmwareByPlatform, firmwareContent } from "./marketplace-firmware.ts";
 
 export function empty() { return []; }
-export function emptyMap() { return new Map(); }
 export function emptyObject() { return {}; }
 export function missing() { return null; }
-export function omitted() { return undefined; }
 export function disabled() { return false; }
-export function untouched<T>(value: T): T { return value; }
 
-export function listedDecision() { return async () => ({ kind: "unproven" }); }
 export function noCopy() { return { sources: [], reasons: ["No copy is available for this download"] }; }
 export function noPreparation() { return { note: "No copy is available for this download", ready: false, passed: false }; }
 
 export const emptyPlatforms: ReadonlySet<string> = new Set();
-export const supportedCensus = ["TIC-80"] as const;
 
 export function isZip(name: string): boolean { return /\.zip$/i.test(name); }
 
 export class NoSetIndex {
   readiness() { return "complete"; }
   builtAt() { return null; }
-}
-
-export async function accessOf(host: Host) {
-  const policy = (await host.sources?.resolve({ kind: "debrid" })) as { enabled?: unknown } | null | undefined;
-  return { signedIn: false, debrid: policy?.enabled === true, enabled: ["tic80"] };
 }
 
 export async function plainFetch<T>(_host: Host, url: string, attempt: (headers: Record<string, string>) => Promise<T>): Promise<T> {
@@ -66,6 +58,12 @@ export async function plainFetch<T>(_host: Host, url: string, attempt: (headers:
 
 export async function unsigned<T>(_host: Host, sources: T[]): Promise<T[]> { return sources; }
 
+/** The status of a refused download, read from its error as the full edition's account module reads it. */
+export function refusalInError(caught: unknown): number | null {
+  const found = /HTTP (401|403)\b/.exec(caught instanceof Error ? caught.message : String(caught));
+  return found === null ? null : Number(found[1]);
+}
+
 export function digestMatches(expected: { sha1: string; crc32: string; size: number | null; alt?: readonly string[] },
   candidate: { sha1?: string; crc32?: string; size: number | null }): boolean {
   if (expected.size !== null && candidate.size !== expected.size) return false;
@@ -74,7 +72,6 @@ export function digestMatches(expected: { sha1: string; crc32: string; size: num
     || expected.crc32 !== "" && candidate.crc32?.toLowerCase() === expected.crc32.toLowerCase();
 }
 
-export async function noExtras() { return []; }
 
 export async function resolveMarketplace(
   host: Host,
@@ -97,6 +94,13 @@ export async function resolveMarketplace(
     if (request.platformSlug === undefined || request.platformSlug === "tic-80") return noCopy();
     const wanted = { platformSlug: request.platformSlug, title: request.title, part };
     const { skip } = await indexerChoice(host);
+    // A game listed as a set's own archive, with no checked file to play in its place: that archive, as the play answers it.
+    const listed = options.streams === true ? await decideCopy(host, wanted) : null;
+    if (listed?.kind === "quicker" && listed.archive.proven === null) {
+      const { ready, note } = await prepareListedCopy(host, wanted);
+      if (ready) return (await listedCopySource(host, wanted)) as ResolveResponse;
+      console.log(`[listed] ${request.title}: ${note}`);
+    }
     // A game that is one file is served from the source plugin itself, so the job only waits until it can be.
     if (options.streams === true) {
       const answer = await fromSourcePlugins(host, await wantedNow(host, wanted), skip, Date.now() + JOB_LOOK_MS);
@@ -153,6 +157,20 @@ export function waitForSource(caught: unknown, body: string): Response {
   return json(200, { continueInMs: Math.min(MAX_WAIT_MS, WAIT_MS + 100 * asked), continuation: { ...continuation, asked: asked + 1, waiting: true, ...(since === undefined ? {} : { unanswered: since }) }, progress });
 }
 
+/**
+ * The answer for Ether's own play of a one-file game listed as a set's copy (`intake/listed-copy.ts`): the debrid's, one
+ * held, or *pending* while the job fetches it. Null where a checked file is to be had instead, which source plugins offer.
+ */
+export async function listedAnswer(host: Host, game: { platformSlug: string; title: string; part: Part }, decided: ListedDecision): Promise<{ sources: PlayableSource[]; reasons: string[]; pending?: true; item?: string } | null> {
+  type Answer = Awaited<ReturnType<typeof listedAnswer>>;
+  const fromDebrid = (await debridAnswer(host, game, decided)) as Answer;
+  if (fromDebrid !== null) return fromDebrid;
+  const listed = await decided().catch(() => null);
+  if (listed === null || listed === "out-of-time" || listed.kind !== "quicker") return null;
+  if (listed.archive.proven !== null && (await heldQuicker(host, game.part.sha1, listed.archive)) === null) return null;
+  return (await listedCopySource(host, game)) as Answer;
+}
+
 /** The source plugins' copies of a game that is one file. A set's files are the job's, and TIC-80's carts are not asked for. */
 export async function offeredCopies(host: Host, hints: PlayHints, title: string, skip: readonly string[], deadlineAt: number): Promise<ResolveResponse | null> {
   const [part] = hints.parts;
@@ -182,5 +200,7 @@ export function catalogueIndex(index: PrebuiltIndex): PrebuiltIndex {
 export function catalogueMetadata(meta: PlatformMeta): PlatformMeta {
   const { slug, label, games, records, shaShards, crcShards, gameShards, idBuckets, builtAt, rejected, format, layout, blob, metadata } = meta;
   return { slug, label, games, records, shaShards, crcShards, gameShards, idBuckets, builtAt, rejected, format, layout, blob, metadata,
+    // Games only a signed-in account can download, which the library lists when a source plugin has one.
+    ...(meta.accountOnly === undefined ? {} : { accountOnly: meta.accountOnly }),
     source: { url: "", authority: "catalogue", header: "", license: "", signature: meta.source?.signature } };
 }

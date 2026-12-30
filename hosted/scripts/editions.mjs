@@ -3,6 +3,7 @@
 // where scripts/pack.sh takes them from.
 //
 //   node scripts/editions.mjs            # build both
+//   node scripts/editions.mjs sources    # build one
 //   node scripts/editions.mjs --check    # and pack them, and check what the packages hold
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
@@ -28,10 +29,13 @@ const sourcePluginId = {
     });
   },
 };
-const EDITIONS = {
+const ALL = {
   marketplace: { entry: "src/entry.ts", options: { ...marketplace, plugins: [marketplaceSources(HOSTED)] } },
   sources: { entry: "src/editions/sources.ts", options: { plugins: [sourcePluginId, ...full.plugins], minifySyntax: true } },
 };
+
+const only = process.argv.slice(2).filter((name) => Object.hasOwn(ALL, name));
+const EDITIONS = Object.fromEntries(Object.entries(ALL).filter(([name]) => only.length === 0 || only.includes(name)));
 
 await Promise.all(Object.entries(EDITIONS).map(async ([name, { entry, options }]) => {
   const result = await build({

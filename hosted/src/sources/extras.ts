@@ -36,10 +36,14 @@ export interface ParsedExtra {
  * can install (ADR-0042's table). Wii U is absent: its extras are encrypted CDN folders.
  */
 export const EXTRAS_SETS: Readonly<Record<string, readonly string[]>> = {
+  // @full-only
   ps3: ["No-Intro/Sony - PlayStation 3 (PSN) (Updates)/", "No-Intro/Sony - PlayStation 3 (PSN) (DLC)/"],
   wii: ["No-Intro/Unofficial - Nintendo - Wii (Digital) (Split DLC) (Deprecated) (WAD)/"],
   psp: ["No-Intro/Sony - PlayStation Portable (PSN) (Decrypted)/"],
   "3ds": ["No-Intro/Unofficial - Nintendo - Nintendo 3DS (Digital) (Updates and DLC) (Decrypted)/"],
+  // @end-full
+  // A source plugin reads the sets and lists their files.
+  // @marketplace ps3: [], wii: [], psp: [], "3ds": [],
 };
 
 /**

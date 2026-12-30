@@ -77,7 +77,7 @@ const editions = {
     const [kind, ...temporary] = contributes.mediaKinds;
     const account = contributes.setup.steps.find((step) => step.key === "account");
     ether.contributes = {
-      source: { class: "indexer", scope: "shared", abilities: ["search"], search: { categories: [1000], lookups: ["rom", "bios"], background: true } },
+      source: { class: "indexer", scope: "shared", abilities: ["search"], search: { categories: [1000], lookups: ["rom", "bios", "stock"], background: true } },
       // Ether v0.4.2 caches files only for a kind with a library: this one holds the lists of where games are, and no
       // games, so no app shows it. Drop `library` once the oldest Ether supported caches without one (ADR-0128).
       mediaKinds: [{ key: kind.key, label: "Retro game sources", library: { name: "Retro game sources" }, present: noApps, levels: kind.levels, fields: [], match: kind.match }, ...temporary],

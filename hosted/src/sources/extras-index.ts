@@ -15,8 +15,11 @@ import { BlobStore } from "./blob.ts";
 import { utf8Decode } from "./bytes.ts";
 import { releaseListsNames } from "./release-files.ts";
 import { EXTRAS_SETS, distinctExtras, extraOrder, ownersOf, titleIndexOf, type ExtraKind, type TitleIndex } from "./extras.ts";
+// @full-only
 import { MINERVA_SITE, setListingUrl, setTorrentUrl, torrentFiles } from "./extras-sources.ts";
 import { readFilePage } from "./minerva-page.ts";
+// @end-full
+// @marketplace import { stockExtras, stockExtrasFile } from "../editions/stock-list.ts";
 
 /** At most this many extras a game: RomM file ids run to 255 a game, and a list of 2,500 songs helps nobody. */
 export const MAX_EXTRAS = 200;
@@ -101,7 +104,7 @@ export function extrasRecordKey(slug: string): string {
   return `extras:v4:${slug}`;
 }
 
-function progressKey(slug: string): string {
+export function progressKey(slug: string): string {
   return `extras:progress:v5:${slug}`;
 }
 
@@ -164,6 +167,7 @@ export async function buildExtrasStep(
     }
   }
 
+  // @full-only
   const next = progress.sets.length;
   if (next < paths.length) {
     const path = paths[next]!;
@@ -218,6 +222,16 @@ export async function buildExtrasStep(
     await host.kv.put(progressKey(slug), JSON.stringify(progress));
     return "more";
   }
+  // @end-full
+  // The source plugin has read the sets: their files are in its list.
+  // @marketplace if (progress.sets.length === 0) {
+  // @marketplace   const listed = await stockExtras(host, slug);
+  // @marketplace   if (listed === null) return "skip";
+  // @marketplace   progress.sets = listed.sets;
+  // @marketplace   files = listed.files;
+  // @marketplace   progress.ref = await blobs.putText(`extras-${slug}-files.json`, JSON.stringify(files));
+  // @marketplace   await host.kv.put(progressKey(slug), JSON.stringify(progress));
+  // @marketplace }
 
   // Every set read: ask the debrid which files it lists, then match those, a piece at a time.
   const began = now();
@@ -352,6 +366,7 @@ export async function extrasIndex(host: Host, slug: string): Promise<ExtrasIndex
 
 /** One game's extras, with each one's set, in the order they are listed. */
 export async function extrasOf(host: Host, slug: string, gameId: number): Promise<Array<{ name: string; size: number; kind: ExtraKind; set: ExtraSet }>> {
+  // @marketplace if ((await stockExtrasFile(host, slug)) === null) return [];
   const index = await extrasIndex(host, slug);
   if (index === null) return [];
   const out: Array<{ name: string; size: number; kind: ExtraKind; set: ExtraSet }> = [];

@@ -19,6 +19,7 @@ import { withArchiveAccount } from "./archive-account.ts";
 import { discardTemporaries, noteKept } from "./discard.ts";
 import { base64Encode, toBytes, utf8Length, Utf8Decoder } from "./bytes.ts";
 import { FETCH_TIMEOUT_MS } from "./declared.ts";
+// @marketplace import { copyRequest } from "../editions/stock-record.ts";
 
 
 /** The most reads `archive.read` accepts in one call. */
@@ -453,6 +454,7 @@ export class BlobStore {
     // signs archive.org URLs only; a 401/403 while signed in (Ether throws `fetchToCache HTTP
     // 401`) is retried after a fresh sign-in and then without it (`withArchiveAccount`).
     const download = async (libraryKey: string) =>
+      // @marketplace url.startsWith("copy:") ? await this.host.http.fetchToCache(await copyRequest(this.host, url, libraryKey, name, options.timeoutMs ?? FETCH_TIMEOUT_MS)) :
       await withArchiveAccount(this.host, url, async (auth) => {
         const headers = { ...this.headers, ...auth };
         return await this.host.http.fetchToCache({

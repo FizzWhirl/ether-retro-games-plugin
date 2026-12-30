@@ -12,7 +12,7 @@ import { minervaOn } from "../settings.ts";
 // @end-full
 import { readFailures, type FailureGroup } from "../sources/health-log.ts";
 import { labelOf } from "../sources/platform-label.ts";
-import { CENSUS_SOURCES, accessOf, readCensus, type CensusSource, type PlatformCensus } from "./health-census.ts";
+import { accessOf, readCensus, type PlatformCensus } from "./health-census.ts";
 
 /** "5 min", "3 h", "2 d": how long ago, or how long until, for a person. */
 export function span(ms: number): string {
@@ -33,7 +33,7 @@ function percent(part: number, whole: number): number {
 }
 
 /** The place a census source is in: a TOSEC set and the DOS collection are on the Internet Archive too. */
-const PLACES: Record<CensusSource, string> = {
+const PLACES: Partial<Record<string, string>> = {
   // @full-only
   "archive.org": "Internet Archive",
   TOSEC: "Internet Archive",
@@ -46,9 +46,10 @@ const PLACES: Record<CensusSource, string> = {
 
 /** Games per place. A game counts for one Internet Archive set at most, so those add up; one Minerva holds too counts for both. */
 function byPlace(entry: PlatformCensus, into: Record<string, number> = {}): Record<string, number> {
-  for (const source of CENSUS_SOURCES) {
-    const games = entry.by[source] ?? 0;
-    if (games > 0) into[PLACES[source]] = (into[PLACES[source]] ?? 0) + games;
+  for (const [source, games] of Object.entries(entry.by)) {
+    // A source plugin gives its sources' names as they are read.
+    const place = PLACES[source] ?? source;
+    if (games > 0) into[place] = (into[place] ?? 0) + games;
   }
   return into;
 }
@@ -150,15 +151,16 @@ export function platformRows(
     };
   });
   const totals = censusTotals(census, kept);
+  // @full-only
   // Said only while it matters: a count made from half an index is low.
   const partial = kept.filter((slug) => census[slug]?.setIndex?.partial === true).length;
-  // @full-only
+  // @end-full
   const note = ["Ready to download means a copy was found in your sources."];
   if (indexers !== null) note.push(indexers > 0 ? "For the rest, your indexers are searched when you download." : "Add an indexer to look for the rest.");
   note.push(totals.waiting > 0 ? `${plural(totals.waiting, "platform")} still to check.` : "Checked daily.");
+  // @full-only
   if (partial > 0) note.push(`${plural(partial, "platform")} may gain more: the Internet Archive's file lists are still being read.`);
   // @end-full
-  // @marketplace const note = ["Your indexers and source plugins are searched for a game when you download it."];
   return { rows, sort, dir, note: note.join(" ") };
 }
 
@@ -296,17 +298,19 @@ export function sourceRows(install: Install, totals: CensusTotals, idle: Readonl
     if (key === "minerva" && !minervaOn(install.enabled)) return { id: key, source, state: "Needs the r-Roms megathread", variant: "warning", games: "" };
     if (key === "minerva" && install.ether?.debrid === false) return { id: key, source, state: "Needs a debrid service", variant: "warning", games: "" };
     // @end-full
-    // @full-only
     const found = totals.by[source] ?? 0;
     // Never 0 of what is not counted yet: a fresh install read as four empty sources.
+    // @full-only
     const uncounted = totals.waiting > 0 || (key === "minerva" && totals.beforeDebrid > 0);
     // @end-full
-    // @full-only
+    // @marketplace const uncounted = totals.waiting > 0;
     const games = totals.counted === 0 ? "Not checked yet" : !uncounted ? grouped(found) : found > 0 ? `${grouped(found)} so far` : "Checking";
-    // @end-full
-    // @marketplace const games = "Every one listed";
     return { id: key, source, state: "On", variant: "success", games };
   });
+  // The sources a source plugin reads, by the names it gives them.
+  // @marketplace for (const [source, found] of Object.entries(totals.by)) {
+  // @marketplace   if (!rows.some((row) => row.source === source)) rows.push({ id: `listed:${source}`, source, state: "On", variant: "success", games: totals.waiting > 0 ? `${grouped(found)} so far` : grouped(found) });
+  // @marketplace }
   if (install.ether !== null) {
     const { indexers, debrid } = install.ether;
     // @marketplace rows.push({ id: "sourcePlugin", source: "Retro Games Sources", state: install.ether.sourcePlugin ? "Installed" : "Not installed", variant: install.ether.sourcePlugin ? "success" : "outline", games: install.ether.sourcePlugin ? "Asked when you download" : "" });
@@ -346,6 +350,7 @@ export function adviceRows(install: Install, totals: CensusTotals): Rows {
   }
   // @end-full
   // @marketplace if (install.ether?.sourcePlugin === false) rows.push({ id: "sourcePlugin", what: "Install Retro Games Sources", why: "Finds downloads for most games", href: `${DRAWER}&setupStep=sourcePlugin` });
+  // @marketplace if (install.ether?.sourcePlugin === true && totals.login > 0) rows.push({ id: "account", what: "Sign in to an account in Retro Games Sources", why: `Unlocks ${plural(totals.login, "more game")}. A free account is enough`, href: `/ether/plugins/installed?plugin=${PLUGIN_ID}-sources&setupStep=account` });
   if (install.ether !== null && install.ether.indexers === 0) {
     rows.push({ id: "indexers", what: "Add an indexer", why: totals.missing > 0 ? `Searches for the ${plural(totals.missing, "game")} not found yet` : "Another place to look for games", href: SOURCES });
   }
@@ -353,7 +358,7 @@ export function adviceRows(install: Install, totals: CensusTotals): Rows {
     // @full-only
     const why = totals.debrid > 0 ? `Unlocks ${plural(totals.debrid, "more game")}, and often faster for large ones` : minervaOn(install.enabled) ? "Needed for Minerva, and often faster for large games" : "Often faster for large games";
     // @end-full
-    // @marketplace const why = "Downloads the torrents that Retro Games Sources and your indexers find";
+    // @marketplace const why = totals.debrid > 0 ? `Unlocks ${plural(totals.debrid, "more game")}, and often faster for large ones` : "Downloads the torrents that Retro Games Sources and your indexers find";
     rows.push({ id: "debrid", what: "Add a debrid service", why, href: SOURCES });
   }
   return rows;

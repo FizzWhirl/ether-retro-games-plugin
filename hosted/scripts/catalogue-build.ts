@@ -65,7 +65,7 @@ export class CatalogueBuild {
   /** RetroAchievements' game lists, with a web API key ({@link useRetroAchievements}); null skips the stage. */
   private ra: RaGameLists | null = null;
   /** Whether En-ROMs' DATs were downloaded with the owner's archive.org keys ({@link useArchiveAccount}). */
-  private archiveAccount = false;
+  private signedIn = false;
   /** RetroAchievements' patches by platform, and the RAPatches commit read ({@link useRaPatches}). */
   private raPatches: { commit: string; patches: Readonly<Record<string, readonly RaPatch[]>> } | null = null;
   /** The files of the platform being built that are not games though nothing marks them so (`catalogue-non-games.ts`). */
@@ -80,7 +80,7 @@ export class CatalogueBuild {
       blobs: new BlobStore(this.host, LIBRARY_KEY),
       store: this.store,
       kv: this.host.kv,
-      archiveAccount: () => Promise.resolve(this.archiveAccount),
+      signedIn: () => Promise.resolve(this.signedIn),
       // A built platform is adopted as it is: one short of its translations would stay short.
       enRomsRequired: true,
       raPatches: (slug) => this.raPatches?.patches[slug] ?? [],
@@ -107,7 +107,7 @@ export class CatalogueBuild {
 
   /** Read En-ROMs' DATs (`enroms.ts`), downloaded signed into {@link network}; without, platforms are built without them. */
   useArchiveAccount(): void {
-    this.archiveAccount = true;
+    this.signedIn = true;
   }
 
   /**

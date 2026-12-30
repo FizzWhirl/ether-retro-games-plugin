@@ -22,7 +22,9 @@ import type { Host } from "../host.ts";
 import { toBytes } from "./bytes.ts";
 import { resolvePlatform } from "./platforms.ts";
 import { LANGUAGE_TOKENS, bareTitle, discNumber, foldUnicode, languagesIn, looseOfBare, nameRegions, parentheticals, parseQualifiers, regionsIn, tosecName } from "./titles.ts";
+// @full-only
 import { RRomsIndexer, TOSEC_ISO_FOLDERS } from "./rroms.ts";
+// @end-full
 import { releaseKind } from "./release-kinds.ts";
 import { noteKept } from "./discard.ts";
 import { extensionOf } from "./names.ts";
@@ -239,11 +241,13 @@ export function ownName(platformSlug: string, archiveName: string): string {
   if (slash < 0) return archiveName;
   const folder = archiveName.slice(0, slash + 1);
   const own = archiveName.slice(slash + 1);
+  // @full-only
   for (const folders of Object.values(TOSEC_ISO_FOLDERS)) {
     for (const [tosecFolder, slug] of Object.entries(folders)) {
       if (slug === platformSlug && folder.startsWith(tosecFolder)) return tosecName(own) === null ? archiveName : own;
     }
   }
+  // @end-full
   const setFolder = resolvePlatform(platformSlug)?.libretroName ?? "";
   return setFolder !== "" && folder.slice(0, -1).split("/").every((segment) => segment === setFolder) ? own : archiveName;
 }
@@ -294,6 +298,7 @@ export function playableFormat(platformSlug: string, wanted: string, extension: 
 }
 
 /** The archive.org identifiers and Minerva set paths r-Roms names for a platform. */
+// @full-only
 export async function trustedSets(host: Host, platformSlug: string): Promise<ReadonlySet<string>> {
   try {
     return await new RRomsIndexer(host).idsFor(platformSlug);
@@ -301,6 +306,9 @@ export async function trustedSets(host: Host, platformSlug: string): Promise<Rea
     return new Set();
   }
 }
+// @end-full
+// A source plugin says which copies it trusts, in its list.
+// @marketplace export async function trustedSets(): Promise<ReadonlySet<string>> { return new Set(); }
 
 /** A trusted copy served for one catalogue file, remembered by the catalogue's SHA-1. */
 export interface TrustedCopy {
@@ -341,4 +349,9 @@ export async function checkTrusted(host: Host, sha1: string): Promise<TrustedCop
   }
   await host.kv.delete(trustedKey(sha1));
   return null;
+}
+
+/** The `<identifier>/<path>` a trusted copy's origin starts with, for an archive in the index. */
+export function archiveOrigin(archive: { identifier: string; name: string }): string {
+  return `${archive.identifier}/${archive.name}`;
 }
