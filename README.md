@@ -60,7 +60,7 @@ Play games that were never released in your language. If a translation only come
 | | |
 | --- | --- |
 | Ether | **v0.4.2 or later** ([releases](https://github.com/braedonsaunders/ether/releases)). An older one refuses the install |
-| Clients | Argosy (Android) or Grout (Linux handhelds). Tested with Argosy v3.13.0 and Grout v5.4.1.0 |
+| Clients | Argosy (Android) or Grout (Linux handhelds). Tested with Argosy v3.15.0 and Grout v5.4.1.0 |
 | Network | Any network that reaches Ether. Each device signs in with an Ether token, approved by a signed-in person |
 | Storage | Durable storage for saves and states (Ether asks at install; 1 GiB by default) |
 | Disk and time | About 6 GB, before any games, and one to two hours for the first build, in the background |

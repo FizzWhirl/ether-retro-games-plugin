@@ -94,6 +94,7 @@ Move an entry to status.md's "Working" list once it has been seen on a device, a
   Finishing the set index took 2 to 3 minutes and Ether held 4.3 GB, with three downloads waiting on it at once. 15 of 16
   random games downloaded, one of them in the wrong form ([status.md](status.md), "A computer game listed in one form").
   Not yet seen: a slower server, and a handheld.
+- **Argosy 3.15.0 adopted** (2026-12-29). Its diff since 3.13.0 touches no file under `data/remote/romm/` and adds no emulator core for the platforms `status.md` lists as unsupported; its own client code passed against the fixture server. Not yet seen: the app itself on a handheld.
 - **Argosy 3.13.0 adopted** (2026-12-29). It changed no RomM call; it now fetches the artwork of the game on screen ahead of
   the rest. Its own client code passed against the fixture server. Not yet seen: the app itself on a handheld.
 - **Argosy 3.12.0 adopted** (2026-12-27; [romm-api.md](romm-api.md#argosy-3120)). Its own client code ran against the
