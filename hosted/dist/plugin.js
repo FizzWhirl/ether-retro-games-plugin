@@ -11762,7 +11762,7 @@ ${credentials.password}`;
     return `collections:v1:${platformSlug}`;
   }
   var LOOKUP_BUCKETS = 16;
-  var PARSED_BUCKET_BYTES = 24e6;
+  var PARSED_BUCKET_BYTES = 32e6;
   var parsedBuckets = new RememberedUpTo(PARSED_BUCKET_BYTES);
   async function parsedBucket(blobs, ref2) {
     const kept3 = parsedBuckets.get(ref2);
