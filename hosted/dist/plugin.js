@@ -11520,7 +11520,8 @@ ${credentials.password}`;
         digests: refsOf(record.digests),
         images: refsOf(record.images),
         packed: refsOf(record.packed),
-        packedNames: refsOf(record.packedNames)
+        packedNames: refsOf(record.packedNames),
+        without: refsOf(record.without)
       };
     } catch {
       return null;
@@ -11797,6 +11798,7 @@ ${zip}`;
   function setQueryRevision(platformSlug) {
     return Math.max(SET_QUERY_REVISION, SET_QUERY_REVISIONS[platformSlug] ?? 0);
   }
+  var WITHOUT_SEARCH_MS = 6 * 24 * 60 * 60 * 1e3;
   function isDiscImage(name, identifier = "") {
     return /\.chd$/i.test(name) || isXiso(identifier, name);
   }
@@ -11952,7 +11954,7 @@ ${zip}`;
           const ref2 = await this.blobs.putText(`collections-${platformSlug}.json`, JSON.stringify(index));
           await this.kv.put(collectionKey(platformSlug), ref2);
         }
-        await this.writeBuckets(platformSlug, buckets, digests, images, packed, { builtAt: index.builtAt, partial, archives: archives.length });
+        await this.writeBuckets(platformSlug, buckets, digests, images, packed, { builtAt: index.builtAt, partial, archives: archives.length, without: options.without ?? [] });
         return index;
       }
       if (!partial) await this.kv.put(collectionKey(platformSlug), JSON.stringify(index));
@@ -12019,7 +12021,8 @@ ${zip}`;
         digests: digestRefs,
         images: imageRefs,
         packed: packedRefs,
-        packedNames: packedNameRefs
+        packedNames: packedNameRefs,
+        ...meta.without.length > 0 ? { without: meta.without } : {}
       };
       await this.kv.put(lookupRefsKey(platformSlug), JSON.stringify(record));
     }
@@ -12060,6 +12063,16 @@ ${zip}`;
       if (record.query < setQueryRevision(platformSlug)) return 0;
       const at = Date.parse(record.builtAt);
       return Number.isFinite(at) ? at : 0;
+    }
+    /**
+     * {@link builtAt} for telling whether it is due again: sooner for one built without its search, and at once for one
+     * built with no account when `signedIn` now. Either was kept a week while a platform missed whole sets.
+     */
+    async agedFrom(platformSlug, signedIn) {
+      const at = await this.builtAt(platformSlug);
+      const without = at === null ? [] : (await this.lookupRecord(platformSlug))?.without ?? [];
+      if (without.includes("account") && await signedIn()) return 0;
+      return at !== null && without.includes("search") ? at - WITHOUT_SEARCH_MS : at;
     }
     /**
      * The archive this platform's index holds for one lookup key, from its bucket blob.
@@ -23814,8 +23827,12 @@ ${zip}`;
       sets.push({ id, date: "" });
     }
     if (searchFailed && !(curatedAnswered && sets.length > 0)) return null;
+    const without = searchFailed ? ["search"] : [];
     for (const pack of provider.directory === void 0 ? [] : DAT_PACKS[slug] ?? []) {
-      if (pack.account === true && !account) continue;
+      if (pack.account === true && !account) {
+        if (!without.includes("account")) without.push("account");
+        continue;
+      }
       let files;
       try {
         files = await provider.files(pack.id);
@@ -23844,7 +23861,8 @@ ${zip}`;
     return {
       sets: readOrder(sets),
       origin: searched === 0 ? "seed" : sets.length > searched ? "search+seed" : "search",
-      capped
+      capped,
+      without
     };
   }
   var LISTABLE_FILES = 3e4;
@@ -24018,7 +24036,7 @@ ${zip}`;
       if (found2 === null) {
         return { state: "failed", summary: "the set search failed and no curated list answered, so nothing was built" };
       }
-      record = { v: 1, startedAt: now(), origin: found2.origin, capped: found2.capped, sets: found2.sets };
+      record = { v: 1, startedAt: now(), origin: found2.origin, capped: found2.capped, sets: found2.sets, without: found2.without };
       await kv.put(buildKey(slug), JSON.stringify(record));
     }
     const listed = /* @__PURE__ */ new Map();
@@ -24072,7 +24090,7 @@ ${zip}`;
         await kv.put(buildKey(slug), JSON.stringify(record));
         return { state: "partial", read: record.sets.filter(settled).length, total, summary: "a set's stored part was evicted; it is read again next" };
       }
-      const index = await indexer.publish(slug, parts, { builtAt });
+      const index = await indexer.publish(slug, parts, { builtAt, without: record.without ?? [] });
       await kv.delete(buildKey(slug));
       return { state: "complete", archives: index.archives.length, sets: total, summary: completeSummary(record, index.archives.length, index.skipped) };
     }
@@ -24325,7 +24343,7 @@ ${zip}`;
     return Number.isFinite(at) ? at : null;
   }
   async function readIndexBuiltAt(host, slug) {
-    return await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(slug);
+    return await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).agedFrom(slug, async () => await accountConfigured(host));
   }
   async function readPlatformState(host, store, status, source, options = {}) {
     const progress = status.platforms[source.slug];
@@ -26087,7 +26105,7 @@ ${zip}`;
       if (!doneInRun(progress, run)) continue;
       imported += 1;
       if (indexed.has(candidate) || progress?.state !== "ingested") continue;
-      const builtAt = await indexer.builtAt(candidate);
+      const builtAt = await indexer.agedFrom(candidate, async () => await accountConfigured(ctx.host));
       if (builtAt !== null && Date.now() - builtAt < COLLECTION_REFRESH_MS) {
         indexed.add(candidate);
         continue;

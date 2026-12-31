@@ -192,6 +192,7 @@ function parseLookupRecord(raw: string): LookupRecord | null {
       images: refsOf(record.images),
       packed: refsOf(record.packed),
       packedNames: refsOf(record.packedNames),
+      without: refsOf(record.without) as BuiltWithout[],
     };
   } catch {
     return null;
@@ -912,7 +913,14 @@ interface LookupRecord {
   packed: string[];
   /** Each packed bucket's member names (`PackedNames`), by the same position, `""` beside an empty one. */
   packedNames: string[];
+  without?: readonly BuiltWithout[];
 }
+
+/** What a build went without: the search, which did not answer, or the sets only an account may read, with none saved. */
+export type BuiltWithout = "search" | "account";
+
+/** An index built without its search is due again a day later, not a week. */
+const WITHOUT_SEARCH_MS = 6 * 24 * 60 * 60 * 1000;
 
 /**
  * One loose CHD or XISO of a set, filed under its name (`nameKey`): a disc image a trusted set holds
@@ -1194,7 +1202,7 @@ export class CollectionIndexer {
   async publish(
     platformSlug: string,
     parts: ReadonlyArray<SetPart>,
-    options: { builtAt: string; partial?: boolean },
+    options: { builtAt: string; partial?: boolean; without?: readonly BuiltWithout[] },
   ): Promise<CollectionIndex> {
     const archives: SetArchive[] = [];
     const buckets: SetArchive[][] = Array.from({ length: LOOKUP_BUCKETS }, () => []);
@@ -1265,7 +1273,7 @@ export class CollectionIndexer {
         const ref = await this.blobs.putText(`collections-${platformSlug}.json`, JSON.stringify(index));
         await this.kv.put(collectionKey(platformSlug), ref);
       }
-      await this.writeBuckets(platformSlug, buckets, digests, images, packed, { builtAt: index.builtAt, partial, archives: archives.length });
+      await this.writeBuckets(platformSlug, buckets, digests, images, packed, { builtAt: index.builtAt, partial, archives: archives.length, without: options.without ?? [] });
       return index;
     }
     if (!partial) await this.kv.put(collectionKey(platformSlug), JSON.stringify(index));
@@ -1297,7 +1305,7 @@ export class CollectionIndexer {
     digests: ReadonlyArray<readonly DigestEntry[]>,
     images: ReadonlyArray<readonly DiscImage[]>,
     packed: ReadonlyArray<readonly PackedEntry[]>,
-    meta: { builtAt: string; partial: boolean; archives: number },
+    meta: { builtAt: string; partial: boolean; archives: number; without: readonly BuiltWithout[] },
   ): Promise<void> {
     if (this.blobs === undefined) return;
     const refs: string[] = [];
@@ -1343,6 +1351,7 @@ export class CollectionIndexer {
       images: imageRefs,
       packed: packedRefs,
       packedNames: packedNameRefs,
+      ...(meta.without.length > 0 ? { without: meta.without } : {}),
     };
     await this.kv.put(lookupRefsKey(platformSlug), JSON.stringify(record));
   }
@@ -1389,6 +1398,17 @@ export class CollectionIndexer {
     if (record.query < setQueryRevision(platformSlug)) return 0;
     const at = Date.parse(record.builtAt);
     return Number.isFinite(at) ? at : 0;
+  }
+
+  /**
+   * {@link builtAt} for telling whether it is due again: sooner for one built without its search, and at once for one
+   * built with no account when `signedIn` now. Either was kept a week while a platform missed whole sets.
+   */
+  async agedFrom(platformSlug: string, signedIn: () => Promise<boolean>): Promise<number | null> {
+    const at = await this.builtAt(platformSlug);
+    const without = at === null ? [] : ((await this.lookupRecord(platformSlug))?.without ?? []);
+    if (without.includes("account") && (await signedIn())) return 0;
+    return at !== null && without.includes("search") ? at - WITHOUT_SEARCH_MS : at;
   }
 
   /**

@@ -16,6 +16,8 @@ import { describe, it } from "node:test";
 import { CollectionIndexer, indexedArchive, setQueryRevision, type SetSource } from "../src/providers/collections.ts";
 import { advanceSetIndex } from "../src/providers/set-index-build.ts";
 import { AMIGA_TOSEC_2025, DAT_PACKS, EF_TOSEC, SOFTWARE_LIST_ITEM, TOSEC_MAIN, type PackMember } from "../src/providers/packs.ts";
+import type { SetFinder } from "../src/providers/roles.ts";
+import { XISO_SETS } from "../src/sources/xiso.ts";
 import { gameHints } from "../src/intake/items.ts";
 import { heldInIndex } from "../src/testing/held.ts";
 import { toPart } from "../src/routes/kinds.ts";
@@ -50,11 +52,11 @@ function source(items: Record<string, Array<{ name: string; size: number }>>, di
   };
 }
 
-async function build(slug: string, provider: SetSource) {
+async function build(slug: string, provider: SetSource, curated?: SetFinder) {
   const host = new MemoryHost();
   const blobs = new BlobStore(host, LIBRARY_KEY);
   for (let call = 0; call < 50; call += 1) {
-    const step = await advanceSetIndex(host, slug, { provider, blobs, label: slug, deadlineAt: Number.POSITIVE_INFINITY });
+    const step = await advanceSetIndex(host, slug, { provider, blobs, label: slug, ...(curated ? { curated } : {}), deadlineAt: Number.POSITIVE_INFINITY });
     if (step.state === "complete") return { host, blobs, indexer: new CollectionIndexer(host.kv, { blobs }) };
     assert.notEqual(step.state, "failed", step.summary);
   }
@@ -139,8 +141,18 @@ describe("a multi-system item of one ZIP per DAT", () => {
     assert.ok(packs.some((pack) => pack.id === TOSEC_MAIN && pack.account === true));
     const zip = `Commodore/C64/Games/Commodore C64 - Games - Adventure - [D64] (TOSEC-v2025-03-01).zip`;
     const provider = source({ [EF_TOSEC]: [], [TOSEC_MAIN]: [{ name: zip, size: 10 }] }, {});
-    await build("c64", provider);
+    const { indexer } = await build("c64", provider);
     assert.deepEqual(provider.read, [], "no account: the signed-in users' item is not read");
+    const builtAt = await indexer.builtAt("c64");
+    assert.equal(await indexer.agedFrom("c64", async () => false), builtAt);
+    assert.equal(await indexer.agedFrom("c64", async () => true), 0, "an account since: due at once");
+  });
+
+  it("is due again in a day when the search did not answer", async () => {
+    const provider = source({ [XISO_SETS.xbox![0]!]: [{ name: "Example (USA).zip", size: 10 }] }, {});
+    const seeded = { setsFor: async () => [{ id: XISO_SETS.xbox![0]! }] } as never;
+    const { indexer } = await build("xbox", { ...provider, setIds: async () => Promise.reject(new Error("HTTP 503")) }, seeded);
+    assert.equal((await indexer.builtAt("xbox"))! - (await indexer.agedFrom("xbox", async () => true))!, 6 * 24 * 60 * 60 * 1000);
   });
 
   it("is not read on a platform it is not listed for", async () => {
