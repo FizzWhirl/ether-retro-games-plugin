@@ -21,6 +21,9 @@ const FIX_TITLE = "Address the automatic review";
 export const SOON = "release-soon";
 /** Fixes a review may add before a person looks. */
 const ROUNDS = 2;
+/** How long a run waits for checks that are under way, and how often it looks. */
+const PATIENCE_MS = 30 * 60_000;
+const LOOK_MS = 60_000;
 /** Changed lines past which a change is a person's to judge, the bundle aside. */
 const LINES = 1_500;
 /** How far a held count may have moved, as a share, for a review to accept it. */
@@ -129,7 +132,9 @@ export function ownersReasons(change: Change): string[] {
     if (!code) continue;
     const reach = /child_process|worker_threads|node:(?:vm|net|tls|dns|https?)\b|\beval\b|\bFunction\(|\bimport\(|\bprocess\s*(?:\.\s*env|\?|\[|;|$)/;
     const said = (line: string): boolean => /^\s*(?:\/\/|\*(?!.*\*\/)|#)/.test(line);
-    if (added.some((line) => !said(line) && reach.test(line))) reasons.add(`it reads the environment or runs code (${file.path})`);
+    // A test loads the plugin's own files so, and these rules read those too.
+    const known = (line: string): string => (file.path.startsWith("hosted/test/") ? line.replace(/\bimport\("(?:\.\.\/)+src(?:\/[\w-][\w.-]*)+\.ts"\)/g, "") : line);
+    if (added.some((line) => !said(line) && reach.test(known(line)))) reasons.add(`it reads the environment or runs code (${file.path})`);
     if (!file.path.startsWith("hosted/test/") && added.some((line) => !said(line) && /https?:\/\/(?!(?:127\.0\.0\.1|localhost)\b)/i.test(line))) reasons.add(`it adds an address (${file.path})`);
     if (added.some((line) => /\bINGEST_FORMAT\s*=/.test(line))) reasons.add("it changes the catalogue's format");
   }
@@ -217,43 +222,62 @@ const writing = (): string[] =>
     runsOf(workflow).some((run) => run.status !== "completed" && !(workflow === "compat.yml" && ["push", "pull_request"].includes(run.event))),
   );
 
+/** Wait for what is under way: GitHub starts few of the scheduled runs, so the next may be hours off. */
 function pick(): void {
+  const until = Date.now() + PATIENCE_MS;
+  let said = "";
+  for (;;) {
+    const waiting = look();
+    if (waiting === "") return;
+    if (waiting !== said) say(waiting);
+    said = waiting;
+    if (!on() || Date.now() >= until) return;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOOK_MS);
+  }
+}
+
+/** Name the pull request to read now. Answers what to wait for when there is none yet, or "" when there is no more to do. */
+function look(): string {
   const busy = writing();
-  if (busy.length > 0) return say(`Waiting for ${busy.join(", ")}.`);
+  if (busy.length > 0) return `Waiting for ${busy.join(", ")}.`;
+  const waiting: string[] = [];
   for (const pr of (JSON.parse(gh("pr", "list", "--state", "open", "--limit", "100", "--json", FIELDS)) as PullRequest[]).filter(isAutomatic)) {
     try {
-      if (isNext(pr)) return;
+      const state = readiness(pr);
+      if (state === "next") return "";
+      if (state === "waiting") waiting.push(`#${pr.number}`);
     } catch (error) {
       // One that cannot be readied must not keep the others waiting.
       handOver(pr, "it could not be made ready to read", String(error).slice(0, 2_000));
     }
   }
+  return waiting.length === 0 ? "" : `Waiting for the checks of ${waiting.join(", ")}.`;
 }
 
 /** Ready one pull request, and name it as the one to read when there is nothing left to wait for. */
-function isNext(pr: PullRequest): boolean {
-  if ((stateOf(pr.headRefOid) ?? "pending") !== "pending") return false;
+function readiness(pr: PullRequest): "next" | "waiting" | "done" {
+  if ((stateOf(pr.headRefOid) ?? "pending") !== "pending") return "done";
   const files = filesOf(pr.number);
   // Never read, since a review runs what a branch holds: its own instructions, workflows or install scripts.
   const owners = ownersPaths(files, isDependabot(pr));
   if (owners.length > 0) {
     handOver(pr, `it changes ${owners.slice(0, 3).join(", ")}`);
-    return false;
+    return "done";
   }
   const moved = refreshed(pr);
-  if (moved === null) handOver(pr, "it conflicts with main");
-  if (moved !== false) {
-    if (moved) say(`#${pr.number}: main was merged into it, and its checks started again.`);
-    return false;
+  if (moved === null) {
+    handOver(pr, "it conflicts with main");
+    return "done";
+  }
+  if (moved) {
+    say(`#${pr.number}: main was merged into it, and its checks started again.`);
+    return "waiting";
   }
   const ready = [finished("ci.yml", pr), !needsCompat(files.map((file) => file.path)) || finished("compat.yml", pr)];
-  if (ready.includes(false)) {
-    say(`#${pr.number}: its checks are not finished.`);
-    return false;
-  }
+  if (ready.includes(false)) return "waiting";
   say(`#${pr.number} (${pr.title}) is next.`);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `pr=${pr.number}\nsha=${pr.headRefOid}\n`);
-  return true;
+  return "next";
 }
 
 /** The bot that commits here, as GitHub shows its own. */
@@ -429,7 +453,11 @@ function accept(file: string): void {
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const [command, ...args] = process.argv.slice(2);
   if (command === "pick") pick();
-  else if (command === "act" && args.length === 3) act(args[0]!, args[1]!, args[2]!);
+  else if (command === "act" && args.length === 3) {
+    act(args[0]!, args[1]!, args[2]!);
+    // For a fix to read again, or the next pull request. With neither, that run ends in seconds.
+    if (on()) gh("workflow", "run", "auto-merge.yml", "--ref", "main");
+  }
   else if (command === "accept" && args.length === 1) accept(args[0]!);
   else {
     console.error("usage: node scripts/auto-merge.ts pick | act <pr> <sha> <dir> | accept <report>");
