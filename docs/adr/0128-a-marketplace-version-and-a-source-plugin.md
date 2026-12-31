@@ -70,7 +70,8 @@ both, and lets the library copy a release's file into its own cache. The two plu
    - Until a platform's text has come, its games are listed as the catalogue has them.
 
 10. **By itself, the Marketplace version searches the Internet Archive without naming anything there.** The owner asked for
-   it on 2026-12-31, after the maintainer had said that what matters is what a package brings along. For each console it asks
+   it on 2026-12-31, after the maintainer had said that what matters is what a package brings along, and the maintainer agreed to it
+   the same day for the Marketplace, after turning it down at first. For each console it asks
    for public items by the console's name, the 500 biggest first (`providers/archiveorg.ts`), and reads their file lists into
    the same index the full plugin has. No item, set or uploader is in the package, and the gate checks that
    (`namedSets` in `check-editions.mjs`). A file is served by the catalogue's checksum. A copy matched by name alone is served
