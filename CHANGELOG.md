@@ -10,23 +10,16 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ### Fixed
 
-- **The catalogue build reads the whole of Commodore 64's game list.** It stopped at 65,535 of 169,300 entries, so more than half
-  the games were missing, and which ones had cover art and details changed from build to build. An install lists about 29,000
-  where it listed 15,377, or 21,000 with one version per game on.
-- **Different games with one title are listed apart on home computers.** The Commodore 64 has seven unrelated games called `Battle`. They were
-  listed as one, and a download could give you any of them. The first released keeps the plain title and the others add their publisher.
-- **A computer game's disk is listed ahead of its tape, every time.** Which one you got depended on the order the source listed
-  them in, so it could change from one catalogue to the next.
-- **Games only Internet Archive members can download appear soon after you save an account.** The sets that need one were left out
-  for up to a week if their lists had been read before.
+- **The catalogue build reads the whole of Commodore 64's game list.** It stopped at 65,535 of 169,300 entries, so more than half the games were missing, and which ones had cover art and details changed from build to build. An install lists about 29,000 where it listed 15,377, or 21,000 with one version per game on.
+- **Different games with one title are listed apart on home computers.** The Commodore 64 has seven unrelated games called `Battle`. They were listed as one, and a download could give you any of them. The first released keeps the plain title and the others add their publisher.
+- **A computer game's disk is listed ahead of its tape, every time.** Which one you got depended on the order the source listed them in, so it could change from one catalogue to the next.
+- **Games only Internet Archive members can download appear soon after you save an account.** The sets that need one were left out for up to a week if their lists had been read before.
 - **A platform whose search for sets failed is searched again a day later**, not a week.
 - **More computer games keep their region.** No-Intro's name now stands wherever No-Intro lists any file of the game.
 
 ### Changed
 
-- **Commodore 64 lists games only.** Some 3,200 disk magazines, demos, music disks and hobbyists' numbered disks were listed among its
-  games, because the list they come from says nothing of what they are. The catalogue now works it out. To see them, list
-  Demos or Pirate copies under What the catalogue lists.
+- **Commodore 64 lists games only.** Some 3,200 disk magazines, demos, music disks and hobbyists' numbered disks were listed among its games, because the list they come from says nothing of what they are. The catalogue now works it out. To see them, list Demos or Pirate copies under What the catalogue lists.
 - **The health page's counts of what can be downloaded are worked out faster**, most of all for disc platforms.
 - **The plugin has an icon of its own** instead of RomM's logo: an adventurer holding a sword.
 
