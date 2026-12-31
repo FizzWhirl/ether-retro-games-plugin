@@ -117,10 +117,12 @@ export const LOOKUP_BUCKETS = 16;
  * through several platforms does not hold them all. **Read-only**: callers share the entries.
  *
  * **The budget holds the largest disc platform's**, whose pages ask name, image and digest buckets: 20.7 MB
- * on PlayStation (2026-12-26). At 12 MB it read about 27 of them again on every page. Amiga, C64, Atari ST
- * and ZX Spectrum have more, but a cartridge or computer game's listing asks digests first and seldom a name.
+ * on PlayStation (2026-12-26). At 12 MB it read about 27 of them again on every page. **And Commodore 64's name
+ * and digest buckets**, 29.7 MB (2026-12-31): at 24 MB one game in five read a digest bucket again, some 4 games a
+ * second in the guest. Amiga, C64, Atari ST and ZX Spectrum have more in all, but a cartridge or computer game's
+ * listing asks digests first and seldom a name or a pack.
  */
-const PARSED_BUCKET_BYTES = 24_000_000;
+const PARSED_BUCKET_BYTES = 32_000_000;
 const parsedBuckets = new RememberedUpTo<unknown>(PARSED_BUCKET_BYTES);
 
 async function parsedBucket(blobs: BlobStore, ref: string): Promise<unknown> {
