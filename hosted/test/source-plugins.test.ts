@@ -120,9 +120,13 @@ describe("the library's question to source plugins", () => {
   });
 
   it("asks again at once when a source plugin had not answered yet", async () => {
-    const { host, asked } = searching(({ kind }) => (kind === "indexer_search" ? { candidates: [], pending: [{ indexerId: "plugin:other.sources" }] } : {}));
-    for (let at = 0; at < 2; at++) assert.equal((await fromSourcePlugins(host, WANTED, [], Date.now() + 10_000))!.unanswered, true);
-    assert.equal(asked.filter(({ kind }) => kind === "indexer_search").length, 2);
+    const late = { indexerId: "plugin:other.sources" };
+    for (const answer of [{ pending: [late] }, { indexers: [{ ...late, status: "timed_out" }] }, { indexers: [{ ...late, status: "error" }] }]) {
+      forgetSourcePlugins();
+      const { host, asked } = searching(({ kind }) => (kind === "indexer_search" ? { candidates: [], ...answer } : {}));
+      for (let at = 0; at < 2; at++) assert.equal((await fromSourcePlugins(host, WANTED, [], Date.now() + 10_000))!.unanswered, true);
+      assert.equal(asked.filter(({ kind }) => kind === "indexer_search").length, 2);
+    }
   });
 
   it("streams a large plain file, and has an archive's member read whole", async () => {

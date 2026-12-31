@@ -82,7 +82,8 @@ interface Candidate {
 
 interface Found {
   candidates?: Candidate[];
-  indexers?: Array<{ indexerId?: string }>;
+  /** `status`: `answered`, `pending`, `timed_out`, `skipped` or `error`. */
+  indexers?: Array<{ indexerId?: string; status?: string }>;
   /** Those still searching when the first results came. */
   pending?: unknown[];
 }
@@ -185,7 +186,7 @@ export interface Copies {
   places: Place[];
   /** Torrents, and releases that a source plugin opens. */
   candidates: Candidate[];
-  /** A source plugin has not answered yet. */
+  /** A source plugin has not answered yet, or could not this time: it may have the file. */
   waiting: boolean;
 }
 
@@ -202,7 +203,7 @@ export async function searchCopies(host: Host, wanted: WantedFile, skip: readonl
   return {
     places,
     candidates: all.filter((each) => answers(each) && placeOf(each) === null).slice(0, MAX_COPIES),
-    waiting: (found.pending ?? []).length > 0,
+    waiting: (found.pending ?? []).length > 0 || (found.indexers ?? []).some(({ status }) => status === "timed_out" || status === "error"),
   };
 }
 

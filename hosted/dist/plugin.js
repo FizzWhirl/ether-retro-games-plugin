@@ -15395,6 +15395,7 @@ ${zip}`;
   var KEY6 = "picowesome";
   var PICOWESOME_ITEM = "picowesome-v-1.5-apr-12-2024";
   var PICOWESOME_ZIP = "PICOwesome v1.5 (apr-12-2024).zip";
+  var CARTS_KEY = "picowesome:v1:carts";
   function cartsByName(members) {
     const out = /* @__PURE__ */ new Map();
     for (const member of members) {
@@ -15424,9 +15425,26 @@ ${zip}`;
     holds(platformSlug, part) {
       return platformSlug === "pico-8" && /\.p8$/i.test(part.rom);
     }
-    /** The collection's carts by the catalogue's name, listed when first asked and again when stale. */
+    /**
+     * The collection's carts by the catalogue's name, listed when first asked and again when stale. Kept for every
+     * instance of the plugin: archive.org's listing is 1.8 MB and took a search 4 to 10 s of the 10 it has.
+     */
     async carts() {
-      return await this.listing.get(async () => cartsByName(await new ArchiveOrgProvider(this.host).members(PICOWESOME_ITEM, PICOWESOME_ZIP, { checksums: false })));
+      return await this.listing.get(async () => {
+        const kept3 = await this.kept();
+        if (kept3 !== null && Date.now() - kept3.at < LISTING_TTL_MS2) return cartsByName(kept3.members);
+        const listed = cartsByName(await new ArchiveOrgProvider(this.host).members(PICOWESOME_ITEM, PICOWESOME_ZIP, { checksums: false }));
+        if (listed.size > 0) await this.host.kv.put(CARTS_KEY, JSON.stringify({ at: Date.now(), members: [...listed.values()].map(({ name, size }) => ({ name, size })) }));
+        return listed;
+      });
+    }
+    async kept() {
+      try {
+        const kept3 = JSON.parse(await this.host.kv.get(CARTS_KEY) ?? "null");
+        return Array.isArray(kept3?.members) ? kept3 : null;
+      } catch {
+        return null;
+      }
     }
     /** The cart of a `.p8` file, by name: none for any other file, so no other platform's play lists the ZIP. */
     async candidates(_title, wanted) {
