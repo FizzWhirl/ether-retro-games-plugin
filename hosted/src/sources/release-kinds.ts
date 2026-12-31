@@ -10,6 +10,8 @@
 // Always listed, and left to the clients' own filters and 1G1R: betas, prototypes, `(Unl)`,
 // `(Aftermarket)`, homebrew, educational software and TOSEC `[a]` alternates.
 
+import { latelyMany } from "../remembered.ts";
+
 /** A kind of release other than a plain game. */
 export type ReleaseKind =
   | "bad"
@@ -113,6 +115,9 @@ const FLAGS: ReadonlyArray<readonly [string, ReleaseKind]> = [
 /** How bad a kind is: its place in {@link NAMED}, junk first. */
 const SEVERITY: ReadonlyMap<ReleaseKind, number> = new Map(NAMED.map(([kind], index) => [kind, index]));
 
+/** The worst kind a name says, {@link NAMED} being in that order. */
+const kindInName = latelyMany((name: string): ReleaseKind | null => NAMED.find(([, pattern]) => pattern.test(name))?.[0] ?? null);
+
 /** The TOSEC flags {@link FLAGS} reads, for a reader picking them out of a record's attributes. */
 export const KIND_FLAGS: ReadonlySet<string> = new Set(FLAGS.map(([flag]) => flag));
 
@@ -141,14 +146,8 @@ export function releaseKind(names: readonly string[], facts: KindFacts = {}): Re
     }
   }
   for (const name of names) {
-    if (name === "") continue;
-    for (const [kind, pattern] of NAMED) {
-      if (found !== null && SEVERITY.get(kind)! >= SEVERITY.get(found)!) break;
-      if (pattern.test(name)) {
-        found = kind;
-        break;
-      }
-    }
+    const kind = name === "" ? null : kindInName(name);
+    if (kind !== null && (found === null || SEVERITY.get(kind)! < SEVERITY.get(found)!)) found = kind;
   }
   if (found !== null) return found;
   // TOSEC files everything a machine ran: a record it filed under other categories only is not a

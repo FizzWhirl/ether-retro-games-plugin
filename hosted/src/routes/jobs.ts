@@ -4,6 +4,7 @@
 import type { Host } from "../host.ts";
 import { json, type Response } from "../http.ts";
 import { LIBRARY_KEY } from "../library.ts";
+import { accountConfigured } from "../sources/archive-account.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { INGEST_FORMAT, Ingest } from "../sources/ingest.ts";
 import { prebuiltBase } from "../sources/prebuilt.ts";
@@ -476,7 +477,7 @@ async function indexDueInRun(
     if (!doneInRun(progress, run)) continue;
     imported += 1;
     if (indexed.has(candidate) || progress?.state !== "ingested") continue;
-    const builtAt = await indexer.builtAt(candidate);
+    const builtAt = await indexer.agedFrom(candidate, async () => await accountConfigured(ctx.host));
     if (builtAt !== null && Date.now() - builtAt < COLLECTION_REFRESH_MS) {
       indexed.add(candidate);
       continue;

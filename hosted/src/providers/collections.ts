@@ -33,7 +33,7 @@ import { LIBRARY_KEY } from "../library.ts";
 import { utf8Decode } from "../sources/bytes.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { inspectable, servable } from "./archiveorg.ts";
-import { RememberedParse, RememberedUpTo } from "../remembered.ts";
+import { RememberedParse, RememberedUpTo, latelyMany } from "../remembered.ts";
 import { parseQualifiers } from "../sources/titles.ts";
 import { DAT_PACKS, PACK_PLATFORMS, inPack, memberBase, packZipMember, softwareListArchive, type PackMember } from "./packs.ts";
 import { SOFTWARE_LIBRARY } from "../sources/software-library.ts";
@@ -117,10 +117,12 @@ export const LOOKUP_BUCKETS = 16;
  * through several platforms does not hold them all. **Read-only**: callers share the entries.
  *
  * **The budget holds the largest disc platform's**, whose pages ask name, image and digest buckets: 20.7 MB
- * on PlayStation (2026-12-26). At 12 MB it read about 27 of them again on every page. Amiga, C64, Atari ST
- * and ZX Spectrum have more, but a cartridge or computer game's listing asks digests first and seldom a name.
+ * on PlayStation (2026-12-26). At 12 MB it read about 27 of them again on every page. **And Commodore 64's name
+ * and digest buckets**, 29.7 MB (2026-12-31): at 24 MB one game in five read a digest bucket again, some 4 games a
+ * second in the guest. Amiga, C64, Atari ST and ZX Spectrum have more in all, but a cartridge or computer game's
+ * listing asks digests first and seldom a name or a pack.
  */
-const PARSED_BUCKET_BYTES = 24_000_000;
+const PARSED_BUCKET_BYTES = 32_000_000;
 const parsedBuckets = new RememberedUpTo<unknown>(PARSED_BUCKET_BYTES);
 
 async function parsedBucket(blobs: BlobStore, ref: string): Promise<unknown> {
@@ -192,6 +194,7 @@ function parseLookupRecord(raw: string): LookupRecord | null {
       images: refsOf(record.images),
       packed: refsOf(record.packed),
       packedNames: refsOf(record.packedNames),
+      without: refsOf(record.without) as BuiltWithout[],
     };
   } catch {
     return null;
@@ -250,7 +253,7 @@ function best(matches: readonly SetArchive[], names: readonly string[], zipFirst
   const wantedKind = kind ?? releaseKind(names);
   const fits = matches.filter((archive) => (wantedKind === null || ofWantedKind(names, archive.name, wantedKind)) && !otherFormatFolder(names, archive.name));
   if (fits.length < 2) return fits[0] ?? null;
-  const wanted = names.map(readName);
+  const wanted = names.map((name) => readName(name));
   let chosen: SetArchive | null = null;
   let chosenScore = -Infinity;
   for (const archive of fits) {
@@ -437,7 +440,7 @@ function regionsOf(tags: readonly string[]): string[] {
  * wrong region is the same game by name and a different file by digest.
  */
 export function nameScore(wanted: readonly string[], named: string): number {
-  return scoreOf(wanted.map(readName), named);
+  return scoreOf(wanted.map((name) => readName(name)), named);
 }
 
 /** What {@link nameScore} reads of a wanted name. */
@@ -448,24 +451,32 @@ interface ReadName {
   bare: string;
 }
 
-function readName(name: string): ReadName {
+const readName = latelyMany((name: string): ReadName => {
   const tags = dumpTags(name);
   const terms = termsOf(tags);
   return { regions: regionsOf(tags), terms, words: new Set(otherTerms(terms)), bare: bareName(name) };
-}
+});
 
-function scoreOf(wanted: readonly ReadName[], named: string): number {
+/** What {@link scoreOf} reads of a candidate. */
+const readCandidate = latelyMany((named: string) => {
   // A pack member is scored by its own name: its folders carry the pack's tags (`[TOSEC]`, `[D64]`),
   // which say nothing about the dump.
   const candidate = memberBase(named);
-  const tags = new Set(dumpTags(candidate));
-  const candidateRegions = regionsOf([...tags]);
-  const candidateTerms = termsOf([...tags]);
-  const candidateUnfinished = candidateTerms.some((tag) => UNFINISHED.has(tag));
-  // A translation hack is bracketed as `[T-Pt ...]`, so it is recognised by its prefix.
-  const candidateDerived = candidateTerms.some((tag) => DERIVED.has(tag) || /^t-[a-z]{2}\b/.test(tag));
-  const candidateWords = otherTerms(candidateTerms);
-  const candidateBare = bareName(candidate);
+  const tags = [...new Set(dumpTags(candidate))];
+  const terms = termsOf(tags);
+  return {
+    candidateRegions: regionsOf(tags),
+    candidateTerms: terms,
+    candidateUnfinished: terms.some((tag) => UNFINISHED.has(tag)),
+    // A translation hack is bracketed as `[T-Pt ...]`, so it is recognised by its prefix.
+    candidateDerived: terms.some((tag) => DERIVED.has(tag) || /^t-[a-z]{2}\b/.test(tag)),
+    candidateWords: otherTerms(terms),
+    candidateBare: bareName(candidate),
+  };
+});
+
+function scoreOf(wanted: readonly ReadName[], named: string): number {
+  const { candidateRegions, candidateTerms, candidateUnfinished, candidateDerived, candidateWords, candidateBare } = readCandidate(named);
   let score = 0;
 
   for (const { regions: wantRegions, terms: wantTerms, words: wantWords, bare: wantBare } of wanted) {
@@ -552,7 +563,7 @@ function bareName(text: string): string {
  * differently — `Tetris (World) (Rev 1)` against `Tetris (World).zip` — and the digest
  * settles identity anyway. Everything else is reduced to lower-case words.
  */
-export function nameKey(text: string): string {
+export const nameKey = latelyMany((text: string): string => {
   // **The basename, not the path.** A set stores its games in folders — measured on one Atari 2600
   // set's index, every name is `Atari 2600/Combat ~ Tank-Plus (USA).zip` —
   // and keying the whole path put the folder's words into the key (`2600 atari combat plus tank`),
@@ -568,7 +579,7 @@ export function nameKey(text: string): string {
   // folding every run of other characters to one space, collapsing spaces and lower-casing again
   // are no-ops. Every file of every set is keyed here, so each pass is paid ~25,000 times a platform.
   return parseQualifiers(stem).base.toLowerCase().replace(/[^0-9a-z]+/g, " ").trim();
-}
+});
 
 /**
  * A name's title with **every** bracketed tag removed: region, languages, status, TOSEC's year and
@@ -578,7 +589,7 @@ export function nameKey(text: string): string {
  * No-Intro names `Aploon (Japan)`. Which copy is the catalogue's is then `nameScore`'s choice, and the
  * bytes are Ether's: every source declares the catalogue's digests, and a wrong dump is refused.
  */
-export function looseKey(text: string): string {
+export const looseKey = latelyMany((text: string): string => {
   const base = text.slice(Math.max(text.lastIndexOf("/"), text.lastIndexOf("\\")) + 1);
   return base
     .replace(/\.[A-Za-z0-9]{1,4}$/, "")
@@ -586,7 +597,7 @@ export function looseKey(text: string): string {
     .toLowerCase()
     .replace(/[^0-9a-z]+/g, " ")
     .trim();
-}
+});
 
 /**
  * A build date from wherever a set records one.
@@ -904,7 +915,14 @@ interface LookupRecord {
   packed: string[];
   /** Each packed bucket's member names (`PackedNames`), by the same position, `""` beside an empty one. */
   packedNames: string[];
+  without?: readonly BuiltWithout[];
 }
+
+/** What a build went without: the search, which did not answer, or the sets only an account may read, with none saved. */
+export type BuiltWithout = "search" | "account";
+
+/** An index built without its search is due again a day later, not a week. */
+const WITHOUT_SEARCH_MS = 6 * 24 * 60 * 60 * 1000;
 
 /**
  * One loose CHD or XISO of a set, filed under its name (`nameKey`): a disc image a trusted set holds
@@ -1186,7 +1204,7 @@ export class CollectionIndexer {
   async publish(
     platformSlug: string,
     parts: ReadonlyArray<SetPart>,
-    options: { builtAt: string; partial?: boolean },
+    options: { builtAt: string; partial?: boolean; without?: readonly BuiltWithout[] },
   ): Promise<CollectionIndex> {
     const archives: SetArchive[] = [];
     const buckets: SetArchive[][] = Array.from({ length: LOOKUP_BUCKETS }, () => []);
@@ -1257,7 +1275,7 @@ export class CollectionIndexer {
         const ref = await this.blobs.putText(`collections-${platformSlug}.json`, JSON.stringify(index));
         await this.kv.put(collectionKey(platformSlug), ref);
       }
-      await this.writeBuckets(platformSlug, buckets, digests, images, packed, { builtAt: index.builtAt, partial, archives: archives.length });
+      await this.writeBuckets(platformSlug, buckets, digests, images, packed, { builtAt: index.builtAt, partial, archives: archives.length, without: options.without ?? [] });
       return index;
     }
     if (!partial) await this.kv.put(collectionKey(platformSlug), JSON.stringify(index));
@@ -1289,7 +1307,7 @@ export class CollectionIndexer {
     digests: ReadonlyArray<readonly DigestEntry[]>,
     images: ReadonlyArray<readonly DiscImage[]>,
     packed: ReadonlyArray<readonly PackedEntry[]>,
-    meta: { builtAt: string; partial: boolean; archives: number },
+    meta: { builtAt: string; partial: boolean; archives: number; without: readonly BuiltWithout[] },
   ): Promise<void> {
     if (this.blobs === undefined) return;
     const refs: string[] = [];
@@ -1335,6 +1353,7 @@ export class CollectionIndexer {
       images: imageRefs,
       packed: packedRefs,
       packedNames: packedNameRefs,
+      ...(meta.without.length > 0 ? { without: meta.without } : {}),
     };
     await this.kv.put(lookupRefsKey(platformSlug), JSON.stringify(record));
   }
@@ -1381,6 +1400,17 @@ export class CollectionIndexer {
     if (record.query < setQueryRevision(platformSlug)) return 0;
     const at = Date.parse(record.builtAt);
     return Number.isFinite(at) ? at : 0;
+  }
+
+  /**
+   * {@link builtAt} for telling whether it is due again: sooner for one built without its search, and at once for one
+   * built with no account when `signedIn` now. Either was kept a week while a platform missed whole sets.
+   */
+  async agedFrom(platformSlug: string, signedIn: () => Promise<boolean>): Promise<number | null> {
+    const at = await this.builtAt(platformSlug);
+    const without = at === null ? [] : ((await this.lookupRecord(platformSlug))?.without ?? []);
+    if (without.includes("account") && (await signedIn())) return 0;
+    return at !== null && without.includes("search") ? at - WITHOUT_SEARCH_MS : at;
   }
 
   /**

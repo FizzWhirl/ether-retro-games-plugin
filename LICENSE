@@ -22,8 +22,7 @@ SOFTWARE.
 
 ---
 
-icon.svg is not covered by this licence. It is RomM's mark (frontend/assets/isotipo.svg in
-https://github.com/rommapp/romm), licensed under the GNU Affero General Public License v3.0.
+The logos in logos/ are not covered by this licence. They belong to the services they name.
 
 The catalogue data published in this repository's releases is not covered by this licence. It is a
 derived database offered under CC BY-SA 4.0, with its sources credited in CATALOGUE-LICENCE.md.

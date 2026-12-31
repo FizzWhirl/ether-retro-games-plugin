@@ -23,7 +23,7 @@
 
 import type { Host, KvService } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
-import { CollectionIndexer, packedKey, type Holdings, type HoldingsRead } from "../providers/collections.ts";
+import { CollectionIndexer, packedKey, type Holdings, type HoldingsRead, type SetArchive } from "../providers/collections.ts";
 import { storedIndex } from "../providers/minerva.ts";
 import { accountConfigured } from "../sources/archive-account.ts";
 import { BlobStore } from "../sources/blob.ts";
@@ -287,9 +287,10 @@ export function gameSources(slug: string, game: StoredGame, sources: CensusSourc
   if (parts.length === 0) return [];
   // The clock is looked at before every file: a disc game of 123 tracks took 1.2 s in Ether's QuickJS,
   // ten times that live, in one step.
+  const byName: NamedTracks = new Map();
   while (each.length < parts.length) {
     if (late()) return null;
-    const held = partSources(slug, game, parts[each.length]!, sources);
+    const held = partSources(slug, game, parts[each.length]!, sources, byName);
     // The first file no source holds settles it, unless a pack may hold it (`askPacks`).
     if (held.size === 0 && (sources.packs !== true || packKey(parts[each.length]!) === "")) return [];
     each.push(held);
@@ -321,7 +322,10 @@ function sharedSources(each: ReadonlyArray<ReadonlySet<Held>>): Verdict[] {
   return shared.length > 0 ? shared : CENSUS_SOURCES.filter((source) => each[0]!.has(source));
 }
 
-function partSources(slug: string, game: StoredGame, part: StoredGame["parts"][number], sources: CensusSources): Set<Held> {
+/** The archive found by name for a game's files, by the file's name without its track number: a disc's archive is looked for once. */
+type NamedTracks = Map<string, SetArchive | null>;
+
+function partSources(slug: string, game: StoredGame, part: StoredGame["parts"][number], sources: CensusSources, byName: NamedTracks): Set<Held> {
   const held = new Set<Held>();
   const sha1 = part.sha1.trim().toLowerCase();
   if (sources.holdings !== null) {
@@ -329,8 +333,13 @@ function partSources(slug: string, game: StoredGame, part: StoredGame["parts"][n
     if (set !== null) held.add(placeOf(set, sources.closed));
     // A digest only a closed set has may still be a name an open one has.
     if (set === null || held.has("login")) {
-      let named = heldByName(sources.holdings, slug, game, part);
-      if (named !== null && sources.closed?.has(named.identifier) === true) named = heldByName(sources.holdings, slug, game, part, sources.closed) ?? named;
+      const disc = part.rom.replace(/ ?\(Track \d+\)/i, "");
+      let named = byName.get(disc);
+      if (named === undefined) {
+        named = heldByName(sources.holdings, slug, game, part);
+        if (named !== null && sources.closed?.has(named.identifier) === true) named = heldByName(sources.holdings, slug, game, part, sources.closed) ?? named;
+        byName.set(disc, named);
+      }
       if (named !== null) held.add(placeOf(named.identifier, sources.closed));
     }
   }

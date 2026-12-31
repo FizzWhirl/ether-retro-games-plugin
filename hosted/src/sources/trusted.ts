@@ -19,9 +19,10 @@
 // 2026-12-20).
 
 import type { Host } from "../host.ts";
+import { latelyMany } from "../remembered.ts";
 import { toBytes } from "./bytes.ts";
 import { resolvePlatform } from "./platforms.ts";
-import { LANGUAGE_TOKENS, bareTitle, discNumber, foldUnicode, languagesIn, looseOfBare, nameRegions, parentheticals, parseQualifiers, regionsIn, tosecName } from "./titles.ts";
+import { LANGUAGE_TOKENS, bareTitle, discNumber, foldUnicode, languagesIn, looseOfBare, nameRegions as regionsNamed, parentheticals, parseQualifiers, regionsIn, tosecName } from "./titles.ts";
 import { RRomsIndexer, TOSEC_ISO_FOLDERS } from "./rroms.ts";
 import { releaseKind } from "./release-kinds.ts";
 import { noteKept } from "./discard.ts";
@@ -36,7 +37,7 @@ const COMPRESSED_IMAGES = new Set(["rvz", "wia", "gcz", "ciso", "wbfs", "chd", "
 /** NKit's inner extension, before the image's own (`.nkit.iso`, `.nkit.rvz`). */
 const NKIT = /\.nkit\.(?=[a-z0-9]+$)/i;
 
-function specialTags(name: string): Set<string> {
+const specialTags = latelyMany((name: string): ReadonlySet<string> => {
   const out = new Set<string>();
   for (const group of parentheticals(name)) {
     for (const raw of group.split(",")) {
@@ -45,7 +46,9 @@ function specialTags(name: string): Set<string> {
     }
   }
   return out;
-}
+});
+
+const nameRegions: (name: string) => readonly string[] = latelyMany(regionsNamed);
 
 /** How a refusal names a kind of release. */
 const KIND_WORDS: Record<string, string> = {
@@ -54,7 +57,7 @@ const KIND_WORDS: Record<string, string> = {
 };
 
 /** The title alone: no extension, region, revision, disc or special tag, which are compared on their own. */
-function titleOnly(name: string): string {
+const titleOnly = latelyMany((name: string): string => {
   // A language list is compared on its own too (`confidentMatch`): No-Intro has since added `(En)` to
   // names a set still holds without it, `Galaxian (Japan) (En)` beside `Galaxian (Japan).zip`.
   const stripped = parentheticals(name)
@@ -69,7 +72,7 @@ function titleOnly(name: string): string {
     // release `confidentMatch` has already compared.
     .replace(/\s*\[(?:!|a\d*)\]/gi, "");
   return bareTitle(stripped);
-}
+});
 
 /** A name's title (`titleOnly`) split into the words before its first group and what the groups say. */
 function titledGroups(name: string): { base: string; groups: string } {

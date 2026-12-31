@@ -1,4 +1,4 @@
-<p align="center"><img src="icon.svg" alt="RomM logo" width="96"></p>
+<p align="center"><img src="icon.svg" alt="Retro Games icon: an adventurer holding a sword" width="96"></p>
 
 # Retro Games for Ether
 
@@ -174,6 +174,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.
 
 The plugin is [MIT](LICENSE). The catalogue it downloads is separate: it is built partly from [libretro's database](https://github.com/libretro/libretro-database), so it is shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), with every source credited in [CATALOGUE-LICENCE.md](CATALOGUE-LICENCE.md).
 
-The logos aren't covered by either: `icon.svg`, also shown above, is RomM's mark (AGPL-3.0, from [rommapp/romm](https://github.com/rommapp/romm)), and those in [`logos/`](logos/README.md) belong to the services they name.
+The logos in [`logos/`](logos/README.md) aren't covered by either: they belong to the services they name.
 
 Not affiliated with or endorsed by RomM, Grout, Argosy or Ether. Built on [Ether](https://github.com/braedonsaunders/ether); speaks [RomM](https://github.com/rommapp/romm)'s API; BIOS manifest from [retrobios](https://github.com/Abdess/retrobios); metadata from [LaunchBox](https://gamesdb.launchbox-app.com), [OpenVGDB](https://github.com/OpenVGDB/OpenVGDB) and [Hasheous](https://hasheous.org); versions of a game matched with [Retool's clone lists](https://github.com/unexpectedpanda/retool-clonelists-metadata) (BSD 3-Clause); box art from [libretro](https://thumbnails.libretro.com); screenshots and trailers from [IGDB.com](https://www.igdb.com).

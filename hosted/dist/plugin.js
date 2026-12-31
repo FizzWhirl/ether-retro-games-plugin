@@ -634,6 +634,74 @@
     return PLAYER.test(player) ? player : null;
   }
 
+  // src/remembered.ts
+  var RememberedParse = class {
+    constructor(parse5) {
+      this.held = /* @__PURE__ */ new Map();
+      this.parse = parse5;
+    }
+    of(name, raw) {
+      const held2 = this.held.get(name);
+      if (held2 !== void 0 && held2.raw === raw) return held2.value;
+      const value = this.parse(raw);
+      this.held.set(name, { raw, value });
+      return value;
+    }
+  };
+  var RememberedUpTo = class {
+    constructor(budget) {
+      this.held = /* @__PURE__ */ new Map();
+      this.total = 0;
+      this.budget = budget;
+    }
+    get(name) {
+      const held2 = this.held.get(name);
+      if (held2 === void 0) return void 0;
+      this.held.delete(name);
+      this.held.set(name, held2);
+      return held2.value;
+    }
+    set(name, value, size) {
+      this.total += size - (this.held.get(name)?.size ?? 0);
+      this.held.delete(name);
+      this.held.set(name, { value, size });
+      for (const [oldest, held2] of this.held) {
+        if (this.total <= this.budget || oldest === name) break;
+        this.held.delete(oldest);
+        this.total -= held2.size;
+      }
+    }
+    clear() {
+      this.held.clear();
+      this.total = 0;
+    }
+  };
+  function lately(read2, keep = 4) {
+    const names2 = [];
+    const values = [];
+    let next = 0;
+    return (name) => {
+      const at = names2.indexOf(name);
+      if (at >= 0) return values[at];
+      const value = read2(name);
+      names2[next] = name;
+      values[next] = value;
+      next = (next + 1) % keep;
+      return value;
+    };
+  }
+  function latelyMany(read2, keep = 400) {
+    const held2 = /* @__PURE__ */ new Map();
+    return (name) => {
+      const known = held2.get(name);
+      if (known !== void 0) return known;
+      const value = read2(name);
+      if (held2.size >= keep) held2.clear();
+      held2.set(name, value);
+      return value;
+    };
+  }
+
   // src/sources/release-kinds.ts
   var LISTED_KINDS = [
     { kind: "bad", title: "Bad dumps", description: "Copies the dump groups mark as bad or incomplete ([b], [u]).", listed: false },
@@ -686,6 +754,7 @@
     ["f", "fix"]
   ];
   var SEVERITY = new Map(NAMED.map(([kind], index) => [kind, index]));
+  var kindInName = latelyMany((name) => NAMED.find(([, pattern]) => pattern.test(name))?.[0] ?? null);
   var KIND_FLAGS = new Set(FLAGS.map(([flag2]) => flag2));
   var GAME_CATEGORIES = /* @__PURE__ */ new Set(["Games", "Homebrew", "Educational"]);
   var FIRMWARE = /* @__PURE__ */ new Set(["Firmware", "Operating Systems"]);
@@ -702,14 +771,8 @@
       }
     }
     for (const name of names2) {
-      if (name === "") continue;
-      for (const [kind, pattern] of NAMED) {
-        if (found !== null && SEVERITY.get(kind) >= SEVERITY.get(found)) break;
-        if (pattern.test(name)) {
-          found = kind;
-          break;
-        }
-      }
+      const kind = name === "" ? null : kindInName(name);
+      if (kind !== null && (found === null || SEVERITY.get(kind) < SEVERITY.get(found))) found = kind;
     }
     if (found !== null) return found;
     const categories = facts.categories;
@@ -767,7 +830,7 @@
     "worldwide"
   ]);
   var REVISION = /^(?:rev(?:ision)?\s+[0-9a-z]+|v[0-9]+(?:\.[0-9]+)*)$/i;
-  function parseQualifiers(title) {
+  var parseQualifiers = latelyMany((title) => {
     if (!title) return { base: "", region: "", revision: "" };
     if (title.indexOf("(") < 0) {
       return { base: title.replace(/\s+/g, " ").trim() || title, region: "", revision: "" };
@@ -794,7 +857,7 @@
     for (const group of consumed) base2 = base2.replace(`(${group})`, "");
     base2 = base2.replace(/\s+/g, " ").trim();
     return { base: base2 || title, region, revision };
-  }
+  });
   function parentheticals(title) {
     const groups = [];
     let at = 0;
@@ -1101,7 +1164,7 @@
     const match = EXTENSION.exec(name);
     return match !== null && match.index > 0 ? name.slice(0, match.index) : name;
   }
-  function bareTitle(name) {
+  var bareTitle = latelyMany((name) => {
     name = foldUnicode(name);
     const stem2 = withoutExtension(name);
     let current = stem2.indexOf("[") >= 0 ? stem2.replace(/\s*\[[0-9a-f]{6,}\]\s*$/i, "") : stem2;
@@ -1112,7 +1175,7 @@
       if (current.indexOf("(") < 0) break;
     }
     return current.replace(/\s+/g, " ").trim().toLowerCase();
-  }
+  });
   var TOSEC_DATE = /^(?:19|20)[0-9x]{2}(?:-[0-9x]{2}(?:-[0-9x]{2})?)?$/i;
   function tosecName(name) {
     if (name.indexOf("(") < 0) return null;
@@ -3168,63 +3231,6 @@ ${credentials.password}`;
       throw new Error(`the archive has no member named ${basename}`);
     }
     throw new Error(`the archive has ${matches2.length} members named ${basename}`);
-  }
-
-  // src/remembered.ts
-  var RememberedParse = class {
-    constructor(parse5) {
-      this.held = /* @__PURE__ */ new Map();
-      this.parse = parse5;
-    }
-    of(name, raw) {
-      const held2 = this.held.get(name);
-      if (held2 !== void 0 && held2.raw === raw) return held2.value;
-      const value = this.parse(raw);
-      this.held.set(name, { raw, value });
-      return value;
-    }
-  };
-  var RememberedUpTo = class {
-    constructor(budget) {
-      this.held = /* @__PURE__ */ new Map();
-      this.total = 0;
-      this.budget = budget;
-    }
-    get(name) {
-      const held2 = this.held.get(name);
-      if (held2 === void 0) return void 0;
-      this.held.delete(name);
-      this.held.set(name, held2);
-      return held2.value;
-    }
-    set(name, value, size) {
-      this.total += size - (this.held.get(name)?.size ?? 0);
-      this.held.delete(name);
-      this.held.set(name, { value, size });
-      for (const [oldest, held2] of this.held) {
-        if (this.total <= this.budget || oldest === name) break;
-        this.held.delete(oldest);
-        this.total -= held2.size;
-      }
-    }
-    clear() {
-      this.held.clear();
-      this.total = 0;
-    }
-  };
-  function lately(read2, keep = 4) {
-    const names2 = [];
-    const values = [];
-    let next = 0;
-    return (name) => {
-      const at = names2.indexOf(name);
-      if (at >= 0) return values[at];
-      const value = read2(name);
-      names2[next] = name;
-      values[next] = value;
-      next = (next + 1) % keep;
-      return value;
-    };
   }
 
   // src/sources/catalogue-metadata.ts
@@ -11466,7 +11472,7 @@ ${credentials.password}`;
     return `collections:v1:${platformSlug}`;
   }
   var LOOKUP_BUCKETS = 16;
-  var PARSED_BUCKET_BYTES = 24e6;
+  var PARSED_BUCKET_BYTES = 32e6;
   var parsedBuckets = new RememberedUpTo(PARSED_BUCKET_BYTES);
   async function parsedBucket(blobs, ref2) {
     const kept3 = parsedBuckets.get(ref2);
@@ -11514,7 +11520,8 @@ ${credentials.password}`;
         digests: refsOf(record.digests),
         images: refsOf(record.images),
         packed: refsOf(record.packed),
-        packedNames: refsOf(record.packedNames)
+        packedNames: refsOf(record.packedNames),
+        without: refsOf(record.without)
       };
     } catch {
       return null;
@@ -11537,7 +11544,7 @@ ${credentials.password}`;
     const wantedKind = kind ?? releaseKind(names2);
     const fits2 = matches2.filter((archive) => (wantedKind === null || ofWantedKind(names2, archive.name, wantedKind)) && !otherFormatFolder(names2, archive.name));
     if (fits2.length < 2) return fits2[0] ?? null;
-    const wanted = names2.map(readName);
+    const wanted = names2.map((name) => readName(name));
     let chosen = null;
     let chosenScore = -Infinity;
     for (const archive of fits2) {
@@ -11621,22 +11628,29 @@ ${credentials.password}`;
     return termsOf(tags).filter((part) => REGIONS3.has(part));
   }
   function nameScore(wanted, named2) {
-    return scoreOf(wanted.map(readName), named2);
+    return scoreOf(wanted.map((name) => readName(name)), named2);
   }
-  function readName(name) {
+  var readName = latelyMany((name) => {
     const tags = dumpTags(name);
     const terms = termsOf(tags);
     return { regions: regionsOf(tags), terms, words: new Set(otherTerms(terms)), bare: bareName(name) };
-  }
-  function scoreOf(wanted, named2) {
+  });
+  var readCandidate = latelyMany((named2) => {
     const candidate = memberBase(named2);
-    const tags = new Set(dumpTags(candidate));
-    const candidateRegions = regionsOf([...tags]);
-    const candidateTerms = termsOf([...tags]);
-    const candidateUnfinished = candidateTerms.some((tag) => UNFINISHED.has(tag));
-    const candidateDerived = candidateTerms.some((tag) => DERIVED.has(tag) || /^t-[a-z]{2}\b/.test(tag));
-    const candidateWords = otherTerms(candidateTerms);
-    const candidateBare = bareName(candidate);
+    const tags = [...new Set(dumpTags(candidate))];
+    const terms = termsOf(tags);
+    return {
+      candidateRegions: regionsOf(tags),
+      candidateTerms: terms,
+      candidateUnfinished: terms.some((tag) => UNFINISHED.has(tag)),
+      // A translation hack is bracketed as `[T-Pt ...]`, so it is recognised by its prefix.
+      candidateDerived: terms.some((tag) => DERIVED.has(tag) || /^t-[a-z]{2}\b/.test(tag)),
+      candidateWords: otherTerms(terms),
+      candidateBare: bareName(candidate)
+    };
+  });
+  function scoreOf(wanted, named2) {
+    const { candidateRegions, candidateTerms, candidateUnfinished, candidateDerived, candidateWords, candidateBare } = readCandidate(named2);
     let score = 0;
     for (const { regions: wantRegions, terms: wantTerms, words: wantWords, bare: wantBare } of wanted) {
       if (wantRegions.length > 0) {
@@ -11672,15 +11686,15 @@ ${credentials.password}`;
   function bareName(text4) {
     return text4.replace(/\.(zip|7z|rar)$/i, "").trim().toLowerCase();
   }
-  function nameKey(text4) {
+  var nameKey = latelyMany((text4) => {
     const base2 = text4.slice(Math.max(text4.lastIndexOf("/"), text4.lastIndexOf("\\")) + 1);
     const stem2 = base2.replace(/\.(zip|7z|rar)$/i, "").replace(/\[[^\]]*\]/g, " ");
     return parseQualifiers(stem2).base.toLowerCase().replace(/[^0-9a-z]+/g, " ").trim();
-  }
-  function looseKey(text4) {
+  });
+  var looseKey = latelyMany((text4) => {
     const base2 = text4.slice(Math.max(text4.lastIndexOf("/"), text4.lastIndexOf("\\")) + 1);
     return base2.replace(/\.[A-Za-z0-9]{1,4}$/, "").replace(/\([^)]*\)|\[[^\]]*\]/g, " ").toLowerCase().replace(/[^0-9a-z]+/g, " ").trim();
-  }
+  });
   function setDate(identifier, publicDate) {
     const embedded = /(\d{4})-(\d{2})-(\d{2})/.exec(identifier) ?? /(\d{4})(\d{2})(\d{2})/.exec(identifier);
     if (embedded) {
@@ -11784,6 +11798,7 @@ ${zip}`;
   function setQueryRevision(platformSlug) {
     return Math.max(SET_QUERY_REVISION, SET_QUERY_REVISIONS[platformSlug] ?? 0);
   }
+  var WITHOUT_SEARCH_MS = 6 * 24 * 60 * 60 * 1e3;
   function isDiscImage(name, identifier = "") {
     return /\.chd$/i.test(name) || isXiso(identifier, name);
   }
@@ -11939,7 +11954,7 @@ ${zip}`;
           const ref2 = await this.blobs.putText(`collections-${platformSlug}.json`, JSON.stringify(index));
           await this.kv.put(collectionKey(platformSlug), ref2);
         }
-        await this.writeBuckets(platformSlug, buckets, digests, images, packed, { builtAt: index.builtAt, partial, archives: archives.length });
+        await this.writeBuckets(platformSlug, buckets, digests, images, packed, { builtAt: index.builtAt, partial, archives: archives.length, without: options.without ?? [] });
         return index;
       }
       if (!partial) await this.kv.put(collectionKey(platformSlug), JSON.stringify(index));
@@ -12006,7 +12021,8 @@ ${zip}`;
         digests: digestRefs,
         images: imageRefs,
         packed: packedRefs,
-        packedNames: packedNameRefs
+        packedNames: packedNameRefs,
+        ...meta.without.length > 0 ? { without: meta.without } : {}
       };
       await this.kv.put(lookupRefsKey(platformSlug), JSON.stringify(record));
     }
@@ -12047,6 +12063,16 @@ ${zip}`;
       if (record.query < setQueryRevision(platformSlug)) return 0;
       const at = Date.parse(record.builtAt);
       return Number.isFinite(at) ? at : 0;
+    }
+    /**
+     * {@link builtAt} for telling whether it is due again: sooner for one built without its search, and at once for one
+     * built with no account when `signedIn` now. Either was kept a week while a platform missed whole sets.
+     */
+    async agedFrom(platformSlug, signedIn) {
+      const at = await this.builtAt(platformSlug);
+      const without = at === null ? [] : (await this.lookupRecord(platformSlug))?.without ?? [];
+      if (without.includes("account") && await signedIn()) return 0;
+      return at !== null && without.includes("search") ? at - WITHOUT_SEARCH_MS : at;
     }
     /**
      * The archive this platform's index holds for one lookup key, from its bucket blob.
@@ -12810,7 +12836,7 @@ ${zip}`;
   var SPECIAL = /^(?:beta|proto|prototype|demo|sample|kiosk|preview|promo|unl|pirate|hack|alt|aftermarket|bonus disc|test program|debug)(?:\s+\d+)?$/i;
   var COMPRESSED_IMAGES = /* @__PURE__ */ new Set(["rvz", "wia", "gcz", "ciso", "wbfs", "chd", "cso", "zso", "pbp"]);
   var NKIT = /\.nkit\.(?=[a-z0-9]+$)/i;
-  function specialTags(name) {
+  var specialTags = latelyMany((name) => {
     const out = /* @__PURE__ */ new Set();
     for (const group of parentheticals(name)) {
       for (const raw of group.split(",")) {
@@ -12819,7 +12845,8 @@ ${zip}`;
       }
     }
     return out;
-  }
+  });
+  var nameRegions2 = latelyMany(nameRegions);
   var KIND_WORDS = {
     bad: "bad dump",
     overdump: "overdump",
@@ -12834,12 +12861,12 @@ ${zip}`;
     fix: "fixed copy",
     translation: "fan translation"
   };
-  function titleOnly(name) {
+  var titleOnly = latelyMany((name) => {
     const stripped = parentheticals(name).filter(
       (group) => /^\s*(?:disc|disk)\s*\S+\s*$/i.test(group) || group.split(",").every((token2) => SPECIAL.test(token2.trim())) || group.split(",").every((token2) => LANGUAGE_TOKENS.has(token2.trim()))
     ).reduce((text4, group) => text4.replace(`(${group})`, ""), name).replace(/\s*\[(?:!|a\d*)\]/gi, "");
     return bareTitle(stripped);
-  }
+  });
   function titledGroups(name) {
     const bare = titleOnly(name);
     const open2 = bare.indexOf("(");
@@ -12886,8 +12913,8 @@ ${zip}`;
       if (across === void 0) return `"${candidate}" is not the same title`;
       if (across !== null) return across;
     }
-    const theirs = nameRegions(candidate);
-    const named2 = nameRegions(catalogue.title).length + nameRegions(catalogue.rom).length > 0;
+    const theirs = nameRegions2(candidate);
+    const named2 = nameRegions2(catalogue.title).length + nameRegions2(catalogue.rom).length > 0;
     const main = parseQualifiers(catalogue.title).region !== "" || parseQualifiers(catalogue.rom).region !== "";
     if (theirs.length === 0 && main) return `"${candidate}" names no region`;
     const foreign = named2 ? foreignRegions(catalogue, candidate) : regionsIn(candidate);
@@ -12911,9 +12938,9 @@ ${zip}`;
     return null;
   }
   function foreignRegions(catalogue, candidate) {
-    const regions = new Set([...nameRegions(catalogue.title), ...nameRegions(catalogue.rom)].map((region) => region.toLowerCase()));
+    const regions = new Set([...nameRegions2(catalogue.title), ...nameRegions2(catalogue.rom)].map((region) => region.toLowerCase()));
     if (regions.size === 0) return [];
-    return nameRegions(candidate).filter((region) => !regions.has(region.toLowerCase()));
+    return nameRegions2(candidate).filter((region) => !regions.has(region.toLowerCase()));
   }
   function ownName(platformSlug, archiveName) {
     const slash = archiveName.lastIndexOf("/");
@@ -15315,6 +15342,47 @@ ${zip}`;
   function foldersKey(path) {
     return `minerva-folders:v1:${path}`;
   }
+  var filed = /* @__PURE__ */ new WeakMap();
+  function filedOf(index) {
+    const known = filed.get(index);
+    if (known !== void 0 && known.files === index.files.length) return known;
+    const made = { files: index.files.length, at: /* @__PURE__ */ new Map(), text: "", starts: [] };
+    const lines = [];
+    let start = 0;
+    for (const [position, { key }] of index.files.entries()) {
+      (made.at.get(key) ?? made.at.set(key, []).get(key)).push(position);
+      made.starts.push(start);
+      start += lines[lines.push(` ${key} `) - 1].length + 1;
+    }
+    made.text = lines.join("\n");
+    filed.set(index, made);
+    return made;
+  }
+  var inOrder = (index, positions) => [...new Set(positions)].sort((a, b) => a - b).map((position) => index.files[position]);
+  function filedUnder(index, keys) {
+    const { at } = filedOf(index);
+    return inOrder(index, [...keys].flatMap((key) => at.get(key) ?? []));
+  }
+  function filedWith(index, sought) {
+    const { text: text4, starts } = filedOf(index);
+    const found = [];
+    for (const words of sought) {
+      const longest = words.reduce((a, b) => b.length > a.length ? b : a);
+      for (let hit = text4.indexOf(longest); hit >= 0; ) {
+        let low = 0;
+        for (let high = starts.length - 1; low < high; ) {
+          const middle = low + high + 1 >> 1;
+          if (starts[middle] <= hit) low = middle;
+          else high = middle - 1;
+        }
+        const end = starts[low + 1] ?? text4.length + 1;
+        const line = text4.slice(starts[low], end - 1);
+        if (words.every((word) => line.includes(word))) found.push(low);
+        hit = text4.indexOf(longest, end);
+      }
+    }
+    return inOrder(index, found);
+  }
   function minervaKey(platformSlug) {
     return `minerva:v5:${platformSlug}`;
   }
@@ -16170,15 +16238,12 @@ ${zip}`;
       const names2 = [title, ...wanted ? [wanted] : []].filter((name) => name !== "");
       const keys = new Set([title, ...wanted ? [wanted.replace(/\.[a-z0-9]{1,4}$/i, "")] : []].map(nameKey));
       keys.delete("");
-      const exact = index.files.filter((file) => keys.has(file.key));
+      const exact = filedUnder(index, keys);
       const matches2 = exact.length > 0 ? exact : (() => {
         const cores = names2.map((name) => nameKey(name.replace(/\.[a-z0-9]{1,4}$/i, "").replace(/[([][^)\]]*[)\]]/g, " "))).map((key) => key.split(" ").filter((word) => word !== "")).filter((words) => words.length > 0);
         if (cores.length === 0) return [];
         const sought = cores.map((words) => words.some((word) => word.length > 2) ? words : words.map((word) => ` ${word} `));
-        return index.files.filter((file) => {
-          const key = ` ${file.key} `;
-          return sought.some((words) => words.every((word) => key.includes(word)));
-        });
+        return filedWith(index, sought);
       })();
       const bad = (name) => /\[b\d*\]/i.test(name) ? 1 : 0;
       return matches2.map((file, position) => ({ file, position, score: nameScore(names2, file.name) })).sort((a, b) => bad(a.file.name) - bad(b.file.name) || b.score - a.score || a.position - b.position).map((entry2) => entry2.file);
@@ -16186,10 +16251,11 @@ ${zip}`;
     /**
      * The ZIP of one disc in Minerva's sets, to serve whole as a multi-file game's download (ADR-0059):
      * the archive whose name is confidently the disc's, by its sheet's name. Stored index only unless
-     * `fetch`; null when there is none, or the index is not held.
+     * `fetch`; null when there is none, or the index is not held. A caller asking for a whole platform's
+     * discs hands over its `index`, which is read again for each otherwise.
      */
     async discArchive(disc2, options = {}) {
-      const { index } = await this.ensureIndex(disc2.platformSlug, options);
+      const index = options.index === void 0 ? (await this.ensureIndex(disc2.platformSlug, options)).index : options.index;
       if (index === null) return null;
       const catalogue = { title: disc2.title, rom: disc2.sheet, platformSlug: disc2.platformSlug };
       const file = this.find(index, disc2.title, disc2.sheet).find((candidate) => isZip(candidate.name) && trustedArchive(catalogue, candidate.name) === null);
@@ -22819,9 +22885,10 @@ ${zip}`;
   function gameSources(slug, game, sources, each = [], late = () => false) {
     const parts = countedParts(game);
     if (parts.length === 0) return [];
+    const byName = /* @__PURE__ */ new Map();
     while (each.length < parts.length) {
       if (late()) return null;
-      const held2 = partSources(slug, game, parts[each.length], sources);
+      const held2 = partSources(slug, game, parts[each.length], sources, byName);
       if (held2.size === 0 && (sources.packs !== true || packKey(parts[each.length]) === "")) return [];
       each.push(held2);
     }
@@ -22843,15 +22910,20 @@ ${zip}`;
     const shared = CENSUS_SOURCES.filter((source) => each.every((held2) => held2.has(source)));
     return shared.length > 0 ? shared : CENSUS_SOURCES.filter((source) => each[0].has(source));
   }
-  function partSources(slug, game, part, sources) {
+  function partSources(slug, game, part, sources, byName) {
     const held2 = /* @__PURE__ */ new Set();
     const sha1 = part.sha1.trim().toLowerCase();
     if (sources.holdings !== null) {
       const set = /^[0-9a-f]{40}$/.test(sha1) ? sources.holdings.digestSet(sha1) : null;
       if (set !== null) held2.add(placeOf(set, sources.closed));
       if (set === null || held2.has("login")) {
-        let named2 = heldByName(sources.holdings, slug, game, part);
-        if (named2 !== null && sources.closed?.has(named2.identifier) === true) named2 = heldByName(sources.holdings, slug, game, part, sources.closed) ?? named2;
+        const disc2 = part.rom.replace(/ ?\(Track \d+\)/i, "");
+        let named2 = byName.get(disc2);
+        if (named2 === void 0) {
+          named2 = heldByName(sources.holdings, slug, game, part);
+          if (named2 !== null && sources.closed?.has(named2.identifier) === true) named2 = heldByName(sources.holdings, slug, game, part, sources.closed) ?? named2;
+          byName.set(disc2, named2);
+        }
         if (named2 !== null) held2.add(placeOf(named2.identifier, sources.closed));
       }
     }
@@ -23755,8 +23827,12 @@ ${zip}`;
       sets.push({ id, date: "" });
     }
     if (searchFailed && !(curatedAnswered && sets.length > 0)) return null;
+    const without = searchFailed ? ["search"] : [];
     for (const pack of provider.directory === void 0 ? [] : DAT_PACKS[slug] ?? []) {
-      if (pack.account === true && !account) continue;
+      if (pack.account === true && !account) {
+        if (!without.includes("account")) without.push("account");
+        continue;
+      }
       let files;
       try {
         files = await provider.files(pack.id);
@@ -23785,7 +23861,8 @@ ${zip}`;
     return {
       sets: readOrder(sets),
       origin: searched === 0 ? "seed" : sets.length > searched ? "search+seed" : "search",
-      capped
+      capped,
+      without
     };
   }
   var LISTABLE_FILES = 3e4;
@@ -23959,7 +24036,7 @@ ${zip}`;
       if (found2 === null) {
         return { state: "failed", summary: "the set search failed and no curated list answered, so nothing was built" };
       }
-      record = { v: 1, startedAt: now(), origin: found2.origin, capped: found2.capped, sets: found2.sets };
+      record = { v: 1, startedAt: now(), origin: found2.origin, capped: found2.capped, sets: found2.sets, without: found2.without };
       await kv.put(buildKey(slug), JSON.stringify(record));
     }
     const listed = /* @__PURE__ */ new Map();
@@ -24013,7 +24090,7 @@ ${zip}`;
         await kv.put(buildKey(slug), JSON.stringify(record));
         return { state: "partial", read: record.sets.filter(settled).length, total, summary: "a set's stored part was evicted; it is read again next" };
       }
-      const index = await indexer.publish(slug, parts, { builtAt });
+      const index = await indexer.publish(slug, parts, { builtAt, without: record.without ?? [] });
       await kv.delete(buildKey(slug));
       return { state: "complete", archives: index.archives.length, sets: total, summary: completeSummary(record, index.archives.length, index.skipped) };
     }
@@ -24266,7 +24343,7 @@ ${zip}`;
     return Number.isFinite(at) ? at : null;
   }
   async function readIndexBuiltAt(host, slug) {
-    return await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(slug);
+    return await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).agedFrom(slug, async () => await accountConfigured(host));
   }
   async function readPlatformState(host, store, status, source, options = {}) {
     const progress = status.platforms[source.slug];
@@ -26028,7 +26105,7 @@ ${zip}`;
       if (!doneInRun(progress, run)) continue;
       imported += 1;
       if (indexed.has(candidate) || progress?.state !== "ingested") continue;
-      const builtAt = await indexer.builtAt(candidate);
+      const builtAt = await indexer.agedFrom(candidate, async () => await accountConfigured(ctx.host));
       if (builtAt !== null && Date.now() - builtAt < COLLECTION_REFRESH_MS) {
         indexed.add(candidate);
         continue;
@@ -31874,8 +31951,8 @@ ${zip}`;
   }
   function releaseOf(game) {
     const titled = revisionAndVersion(game.title);
-    const filed = revisionAndVersion(fileTags(game));
-    return { revision: titled.revision ?? filed.revision, version: titled.version ?? filed.version };
+    const filed2 = revisionAndVersion(fileTags(game));
+    return { revision: titled.revision ?? filed2.revision, version: titled.version ?? filed2.version };
   }
 
   // src/sources/firmware.ts
