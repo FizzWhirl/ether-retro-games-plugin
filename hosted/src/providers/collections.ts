@@ -33,7 +33,7 @@ import { LIBRARY_KEY } from "../library.ts";
 import { utf8Decode } from "../sources/bytes.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { inspectable, servable } from "./archiveorg.ts";
-import { RememberedParse, RememberedUpTo } from "../remembered.ts";
+import { RememberedParse, RememberedUpTo, latelyMany } from "../remembered.ts";
 import { parseQualifiers } from "../sources/titles.ts";
 import { DAT_PACKS, PACK_PLATFORMS, inPack, memberBase, packZipMember, softwareListArchive, type PackMember } from "./packs.ts";
 import { SOFTWARE_LIBRARY } from "../sources/software-library.ts";
@@ -250,7 +250,7 @@ function best(matches: readonly SetArchive[], names: readonly string[], zipFirst
   const wantedKind = kind ?? releaseKind(names);
   const fits = matches.filter((archive) => (wantedKind === null || ofWantedKind(names, archive.name, wantedKind)) && !otherFormatFolder(names, archive.name));
   if (fits.length < 2) return fits[0] ?? null;
-  const wanted = names.map(readName);
+  const wanted = names.map((name) => readName(name));
   let chosen: SetArchive | null = null;
   let chosenScore = -Infinity;
   for (const archive of fits) {
@@ -437,7 +437,7 @@ function regionsOf(tags: readonly string[]): string[] {
  * wrong region is the same game by name and a different file by digest.
  */
 export function nameScore(wanted: readonly string[], named: string): number {
-  return scoreOf(wanted.map(readName), named);
+  return scoreOf(wanted.map((name) => readName(name)), named);
 }
 
 /** What {@link nameScore} reads of a wanted name. */
@@ -448,24 +448,32 @@ interface ReadName {
   bare: string;
 }
 
-function readName(name: string): ReadName {
+const readName = latelyMany((name: string): ReadName => {
   const tags = dumpTags(name);
   const terms = termsOf(tags);
   return { regions: regionsOf(tags), terms, words: new Set(otherTerms(terms)), bare: bareName(name) };
-}
+});
 
-function scoreOf(wanted: readonly ReadName[], named: string): number {
+/** What {@link scoreOf} reads of a candidate. */
+const readCandidate = latelyMany((named: string) => {
   // A pack member is scored by its own name: its folders carry the pack's tags (`[TOSEC]`, `[D64]`),
   // which say nothing about the dump.
   const candidate = memberBase(named);
-  const tags = new Set(dumpTags(candidate));
-  const candidateRegions = regionsOf([...tags]);
-  const candidateTerms = termsOf([...tags]);
-  const candidateUnfinished = candidateTerms.some((tag) => UNFINISHED.has(tag));
-  // A translation hack is bracketed as `[T-Pt ...]`, so it is recognised by its prefix.
-  const candidateDerived = candidateTerms.some((tag) => DERIVED.has(tag) || /^t-[a-z]{2}\b/.test(tag));
-  const candidateWords = otherTerms(candidateTerms);
-  const candidateBare = bareName(candidate);
+  const tags = [...new Set(dumpTags(candidate))];
+  const terms = termsOf(tags);
+  return {
+    candidateRegions: regionsOf(tags),
+    candidateTerms: terms,
+    candidateUnfinished: terms.some((tag) => UNFINISHED.has(tag)),
+    // A translation hack is bracketed as `[T-Pt ...]`, so it is recognised by its prefix.
+    candidateDerived: terms.some((tag) => DERIVED.has(tag) || /^t-[a-z]{2}\b/.test(tag)),
+    candidateWords: otherTerms(terms),
+    candidateBare: bareName(candidate),
+  };
+});
+
+function scoreOf(wanted: readonly ReadName[], named: string): number {
+  const { candidateRegions, candidateTerms, candidateUnfinished, candidateDerived, candidateWords, candidateBare } = readCandidate(named);
   let score = 0;
 
   for (const { regions: wantRegions, terms: wantTerms, words: wantWords, bare: wantBare } of wanted) {
@@ -552,7 +560,7 @@ function bareName(text: string): string {
  * differently — `Tetris (World) (Rev 1)` against `Tetris (World).zip` — and the digest
  * settles identity anyway. Everything else is reduced to lower-case words.
  */
-export function nameKey(text: string): string {
+export const nameKey = latelyMany((text: string): string => {
   // **The basename, not the path.** A set stores its games in folders — measured on one Atari 2600
   // set's index, every name is `Atari 2600/Combat ~ Tank-Plus (USA).zip` —
   // and keying the whole path put the folder's words into the key (`2600 atari combat plus tank`),
@@ -568,7 +576,7 @@ export function nameKey(text: string): string {
   // folding every run of other characters to one space, collapsing spaces and lower-casing again
   // are no-ops. Every file of every set is keyed here, so each pass is paid ~25,000 times a platform.
   return parseQualifiers(stem).base.toLowerCase().replace(/[^0-9a-z]+/g, " ").trim();
-}
+});
 
 /**
  * A name's title with **every** bracketed tag removed: region, languages, status, TOSEC's year and
@@ -578,7 +586,7 @@ export function nameKey(text: string): string {
  * No-Intro names `Aploon (Japan)`. Which copy is the catalogue's is then `nameScore`'s choice, and the
  * bytes are Ether's: every source declares the catalogue's digests, and a wrong dump is refused.
  */
-export function looseKey(text: string): string {
+export const looseKey = latelyMany((text: string): string => {
   const base = text.slice(Math.max(text.lastIndexOf("/"), text.lastIndexOf("\\")) + 1);
   return base
     .replace(/\.[A-Za-z0-9]{1,4}$/, "")
@@ -586,7 +594,7 @@ export function looseKey(text: string): string {
     .toLowerCase()
     .replace(/[^0-9a-z]+/g, " ")
     .trim();
-}
+});
 
 /**
  * A build date from wherever a set records one.

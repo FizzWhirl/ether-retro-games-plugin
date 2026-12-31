@@ -81,3 +81,16 @@ export function lately<T>(read: (name: string) => T, keep = 4): (name: string) =
     return value;
   };
 }
+
+/** As {@link lately} for some hundred names: a platform's games are each looked for by several rules, which read the same names. */
+export function latelyMany<T>(read: (name: string) => T, keep = 400): (name: string) => T {
+  const held = new Map<string, T>();
+  return (name) => {
+    const known = held.get(name);
+    if (known !== undefined) return known;
+    const value = read(name);
+    if (held.size >= keep) held.clear();
+    held.set(name, value);
+    return value;
+  };
+}
