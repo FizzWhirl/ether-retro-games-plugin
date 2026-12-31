@@ -5,7 +5,11 @@ measurements: search it for the feature or platform you are working on rather th
 Move an entry to status.md's "Working" list once it has been seen on a device, and delete it here.*
 
 - **One Internet Archive sign-in for both plugins** (2027-01-01, [ADR-0128](adr/0128-a-marketplace-version-and-a-source-plugin.md),
-  decision 12). MEMBERS_RESULT
+  decision 12). Seen on the test instance, with the account saved in the library only: 25 of 26 patched games
+  downloaded with the right checksum, and the Internet Archive answered the other with a 503. One takes 5 to 9 s, and
+  eight asked for at once took 1 to 21 s. The members' TOSEC set's packs for Master System were read in 36 s, and a game only it holds downloaded.
+  The Internet Archive refuses logins with a 429 after about eight in half a minute, which stopped the first try, so none is tried for a minute after one.
+  Not yet seen: a handheld.
 - **The Marketplace version searching the Internet Archive** (2026-12-31, [ADR-0128](adr/0128-a-marketplace-version-and-a-source-plugin.md),
   decisions 10 to 12). Alone on a new install of a test Ether, with no account and nine platforms: a game could be downloaded within
   minutes, and each platform's sets took 3 to 25 minutes to read (15,773 archives for Game Boy, 109,557 for Mega Drive). Of 70 games picked at
