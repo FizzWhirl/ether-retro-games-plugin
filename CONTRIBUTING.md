@@ -206,7 +206,8 @@ lists changed too much but are right, run the `catalogue` workflow with
 
 - Bump `version` in `manifest.json` for every change a running install should pick up: Ether replaces
   an installed plugin only when the version is higher. `install-test.sh --bump` does it.
-- Add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for anything a user would notice.
+- Add a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for anything a user would notice,
+  each entry on one line: GitHub shows a line break in release notes as one.
 - **Releases are pull requests** ([ADR-0127](docs/adr/0127-automatic-pull-requests-merge-themselves.md)). At most once a week,
   `release-pr.yml` opens "Release <version>" from the Unreleased notes; merging it tags the version and publishes it. For one
   sooner, run the workflow with `now` set. A version bumped on main by hand is tagged too, once CHANGELOG.md has its section.
