@@ -10,7 +10,8 @@ Move an entry to status.md's "Working" list once it has been seen on a device, a
   random on eight platforms, 61 downloaded with the listed size, and the right checksum where one is compared; the nine others were five Game Boy homebrew
   games and four translations, hacks or prototypes. With the source plugin beside it, on the test instance with an account, 50 of 61 games
   on 29 platforms downloaded: eight of the others are in no source's list, two are in a 7z with a compression Ether cannot read, as in the full plugin,
-  and one waited for ever (a file with no SHA-1, fixed the same day). Not yet seen: a source plugin's first list
+  and one waited for ever (a file with no SHA-1, fixed the same day). On the finished Ether 0.4.2 by itself (2027-01-01) a new install
+  built its catalogue and downloaded cartridge games, checksums matching. Not yet seen: a source plugin's first list
   replacing the library's own index, and a handheld.
 - **The Marketplace version and Retro Games Sources** (2026-12-30, [ADR-0128](adr/0128-a-marketplace-version-and-a-source-plugin.md)).
   On the test instance, an Ether v0.4.2 with braedonsaunders/ether#2158 added, the pair took the full plugin's place with its

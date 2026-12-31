@@ -1,7 +1,7 @@
 # Retro Games Sources
 
 A source plugin for [Ether](https://github.com/braedonsaunders/ether). It finds more downloads for the **Retro Games** plugin that
-Ether's Marketplace lists.
+Ether's Marketplace lists. It needs Ether 0.4.3 or newer.
 
 It isn't part of the Marketplace: you install it from this page, and the Marketplace's reviewers haven't checked it.
 

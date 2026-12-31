@@ -334,7 +334,7 @@ describe("the editions' packages", () => {
 
   it("says on the Marketplace where games are looked for", () => {
     const { description } = manifestOf("marketplace");
-    for (const said of [/looked up by title on the Internet Archive/, /checked against the catalogue/, /your own archive\.org account/]) assert.match(description, said);
+    for (const said of [/looked up by title on the Internet Archive/, /checked by checksum where there is one to compare/, /your own archive\.org account/]) assert.match(description, said);
   });
 
   it("gives the source plugin an id of its own", () => {

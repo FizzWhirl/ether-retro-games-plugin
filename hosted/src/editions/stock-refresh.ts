@@ -81,7 +81,7 @@ async function fetchList(host: Host, release: Release, file: string): Promise<He
 }
 
 /**
- * Bring the lists of `slugs` up to date until `stopAt`. With no source plugin on, what was held is dropped, so the
+ * Bring the lists of `slugs` up to date until `stopAt`. With their source plugin no longer on, what was held is dropped, so the
  * library lists and downloads nothing by it; with one that does not answer now, it stands.
  */
 export async function refreshStock(host: Host, slugs: readonly string[], stopAt: number): Promise<Refreshed> {
@@ -89,16 +89,14 @@ export async function refreshStock(host: Host, slugs: readonly string[], stopAt:
   const { skip } = await indexerChoice(host);
   const blobs = new BlobStore(host, LIBRARY_KEY);
   const plugins = await sourcePluginIds(host, skip);
-  if (plugins.length === 0) {
-    if (before === null) return { changed: [], left: 0 };
+  if (before !== null && !plugins.includes(`plugin:${before.plugin}`)) {
     await host.kv.delete(STOCK_KEY);
     await blobs.discard(stockRefs(before), "the lists of a source plugin no longer on", [STOCK_KEY]);
     return { changed: Object.keys(before.platforms), left: 0 };
   }
-  const found = slugs.length === 0 ? null : await listing(host, slugs, skip, plugins.includes(`plugin:${before?.plugin}`) ? before!.plugin : undefined);
+  const found = slugs.length === 0 || plugins.length === 0 ? null : await listing(host, slugs, skip, before?.plugin);
   if (found === null) return { changed: [], left: 0 };
-  const same = before?.plugin === found.release.plugin;
-  let record: StockRecord = { plugin: found.release.plugin, ...(same && before.from !== undefined ? { from: before.from } : {}), platforms: same ? { ...before.platforms } : {} };
+  let record: StockRecord = before ?? { plugin: found.release.plugin, platforms: {} };
   const changed: string[] = [];
   let left = 0;
   for (const slug of slugs) {
@@ -127,8 +125,7 @@ export async function refreshStock(host: Host, slugs: readonly string[], stopAt:
       await host.kv.put(STOCK_KEY, JSON.stringify(record));
       changed.push(slug);
       const now = new Set(stockRefs(record));
-      // The first list of another source plugin takes the place of all the lists of the one before.
-      const old = !same && changed.length === 1 && before !== null ? stockRefs(before) : had === undefined ? [] : [had.ref, had.extras?.ref ?? ""];
+      const old = had === undefined ? [] : [had.ref, had.extras?.ref ?? ""];
       const replaced = old.filter((ref) => ref !== "" && !now.has(ref));
       await blobs.discard(replaced, "a source plugin's list now replaced", [STOCK_KEY]);
     } catch (caught) {

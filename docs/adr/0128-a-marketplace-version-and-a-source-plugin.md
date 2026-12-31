@@ -90,6 +90,9 @@ both, and lets the library copy a release's file into its own cache. The two plu
    keeps an account setting of its own, optional, for what its job downloads: at most 397 patched games and
    263 games of one members' TOSEC set, of 99,420 listed (2026-12-31).
 
+13. **Retro Games Sources needs the finished Ether that has the change above** (`minEther` in `edition-metadata.mjs`). On an older one its
+   lists never arrive, and the library would wait for them instead of searching by itself.
+
 ## Consequences
 
 - With the Marketplace version alone, an estimated 61,000 of the 84,000 games that the full plugin can download are found, and

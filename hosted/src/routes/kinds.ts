@@ -218,7 +218,7 @@ async function prepareFile(
   // @full-only
   const matched = source !== undefined && source.blobRef === undefined && /^(verified|stream):/.test(source.id);
   // @end-full
-  // @marketplace const matched = source !== undefined && source.blobRef === undefined && (/^(verified|stream):/.test(source.id) || (await told(ctx.host, platformSlug)));
+  // @marketplace const matched = source !== undefined && source.blobRef === undefined && (/^(verified|stream|plugin|torrent):/.test(source.id) || (await told(ctx.host, platformSlug)));
   const note =
     source === undefined
       ? `${part.rom}: ${missedBecause(answer.reasons)}`
@@ -311,7 +311,7 @@ export async function prepareItemStep(ctx: Context): Promise<Response> {
   // @full-only
   const reply = await prepareItemCall(ctx);
   // @end-full
-  // @marketplace const reply = await prepareItemCall(ctx).catch((caught: unknown) => waitForSource(caught, ctx.body));
+  // @marketplace const reply = await prepareItemCall(ctx).catch((caught: unknown) => waitForSource(ctx.host, caught, ctx.body, readHints(ctx.body ? safeJson(ctx.body) : {})));
   // **The HTTP refusals the call met, for the health page** (`sources/health-log.ts`): each provider
   // names a refused request as `<url> answered <status>` in the notes this progress line joins, so one
   // read of the line notes them all, by source and status, with the game as the sample.

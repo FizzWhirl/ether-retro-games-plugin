@@ -24,7 +24,7 @@ const editions = {
     manifest.version = manifest.version.replace(/^1/, "0");
     manifest.description =
       "A catalogue of verified retro games for your handheld, with save sync, for the Argosy and Grout apps. Games are looked up by title on the Internet Archive and " +
-      "your own indexers, and checked against the catalogue. Some need your own archive.org account.";
+      "your own indexers, and checked by checksum where there is one to compare. Some need your own archive.org account.";
     permissions.network = permissions.network.filter((host) => !removedHosts.includes(host));
     if (JSON.stringify(permissions.network) !== JSON.stringify(network)) throw new Error("Review Marketplace network permissions");
     permissions.secrets = permissions.secrets.filter((key) => !removedSettings.includes(key));
@@ -52,6 +52,8 @@ const editions = {
   sources() {
     manifest.id += "-sources";
     manifest.name = "Retro Games Sources";
+    // The first finished Ether that lets another plugin copy a source plugin's files (braedonsaunders/ether#2158).
+    manifest.minEther = "0.4.3";
     manifest.description =
       "Finds downloads for the Retro Games plugin from the Ether Marketplace. It has no games list of its own. " +
       "The full Retro Games plugin has these sources built in and doesn't need it.";

@@ -9,12 +9,12 @@ import { safeJson } from "../intake/request.ts";
 import type { Host } from "../host.ts";
 import { json, type Response } from "../http.ts";
 import { base64Decode, utf8Decode } from "../sources/bytes.ts";
-import { forgetNoSource, noSourceKey } from "../intake/no-source.ts";
+import { forgetNoSource, noSourceKey, rememberNoSource } from "../intake/no-source.ts";
 import { askAhead, debridCopy, fetchFromSourcePlugins, foundNoneLately, fromSourcePlugins, JOB_SEARCH_MS, noteOffer, searchCopies, StillPreparing, wantedNow, yetToAnswer } from "../intake/source-plugins.ts";
 import { ArchiveOrgProvider } from "../providers/archiveorg.ts";
 import { eachArchive, livePlaces, passPlaces, placesIndex } from "./places.ts";
 import { debridAnswer, decideCopy, heldQuicker, listedCopySource, prepareListedCopy, type ListedDecision } from "../intake/listed-copy.ts";
-import { indexerChoice, type PlayHints } from "../intake/play.ts";
+import { currentSources, indexerChoice, type PlayHints } from "../intake/play.ts";
 
 export function catalogueBody(response: { status: number; body: string; bodyBase64?: string }, url: string): string {
   if (response.status >= 400) throw new Error(`${url} answered ${response.status}`);
@@ -121,12 +121,20 @@ export async function askForNext(host: Host, body: string, platformSlug: string,
   if (isWaiting(body)) await askAhead(host, { platformSlug, title, set }, next, (await indexerChoice(host)).skip);
 }
 
-/** The job's answer while a source plugin is getting a file: the same call again soon. Any other failure stays one. */
-export function waitForSource(caught: unknown, body: string): Response {
+/**
+ * The job's answer while a source plugin is getting a file: the same call again soon. One that never answers is given up on,
+ * which refuses the plays of a game of one file for a while: they would start the job afresh. Any other failure stays one.
+ */
+export async function waitForSource(host: Host, caught: unknown, body: string, hints: PlayHints | null): Promise<Response> {
   if (!(caught instanceof StillPreparing)) throw caught;
   const { unanswered, asked = 0, ...continuation } = (safeJson(body) as { continuation?: { unanswered?: number; asked?: number } } | null)?.continuation ?? {};
   const since = caught.started ? undefined : (unanswered ?? Date.now());
-  if (since !== undefined && Date.now() - since > UNANSWERED_MS) return json(200, { done: true, progress: "No copy found. The source plugin does not answer." });
+  if (since !== undefined && Date.now() - since > UNANSWERED_MS) {
+    const [part] = hints?.parts ?? [];
+    const why = "The source plugin does not answer.";
+    if (part !== undefined && hints?.zipName === undefined && hints?.parts.length === 1) await rememberNoSource(host, noSourceKey(hints.platformSlug, part), await currentSources(host), why, true);
+    return json(200, { done: true, progress: `No copy found. ${why}` });
+  }
   const progress = caught.started ? `Waiting for a source plugin to get ${caught.message}.` : `Asking a source plugin for ${caught.message}.`;
   return json(200, { continueInMs: Math.min(MAX_WAIT_MS, WAIT_MS + 100 * asked), continuation: { ...continuation, asked: asked + 1, waiting: true, ...(since === undefined ? {} : { unanswered: since }) }, progress });
 }

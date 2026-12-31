@@ -218,7 +218,7 @@ export async function sourcesStep(host: Host): Promise<SetupReply> {
     parts.push(`Ether has ${own.length} ${own.length === 1 ? "indexer" : "indexers"}: ${shown}.`);
   }
   if (debrid) parts.push("Ether's debrid service is on.");
-  // @marketplace if (debrid && own.length === 0 && !indexers.sourcePlugin) return { ok: false, detail: "Ether's debrid service is on, but it has nowhere to look. Install Retro Games Sources, or add an indexer in Sources." };
+  // @marketplace if (debrid && own.length === 0 && !indexers.sourcePlugin) return { ok: false, detail: "Ether's debrid service is on, but it has nowhere to look. Add an indexer in Sources, or skip this step: the Internet Archive needs neither." };
   if (parts.length === 0) {
     return {
       ok: false,

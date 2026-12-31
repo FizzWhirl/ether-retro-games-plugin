@@ -17,6 +17,7 @@ import type { Host } from "../host.ts";
 // @marketplace import { resolveMarketplace } from "../editions/marketplace.ts";
 // @marketplace import { told } from "../editions/stock-record.ts";
 // @marketplace import { sourcePluginIds } from "./source-plugins.ts";
+// @marketplace import { indexerChoice } from "./play.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { BlobStore, noteEvicted } from "../sources/blob.ts";
 import { noteKept } from "../sources/discard.ts";
@@ -601,7 +602,7 @@ export async function resolveItem(
 ): Promise<ResolveResponse> {
   // @marketplace if (request.platformSlug && (await told(host, request.platformSlug))) return await fromSources(host, blobs, provider, request, options);
   const answer = await resolveTiers(host, blobs, provider, request, options);
-  // @marketplace if (answer.sources.length === 0 && request.platformSlug && request.platformSlug !== "tic-80" && (await sourcePluginIds(host)).length > 0) return await fromSources(host, blobs, provider, request, options);
+  // @marketplace if (answer.sources.length === 0 && request.platformSlug && request.platformSlug !== "tic-80" && (await sourcePluginIds(host, (await indexerChoice(host)).skip)).length > 0) return await fromSources(host, blobs, provider, request, options);
   // **Every source Ether fetches itself from archive.org carries the account** (ADR-0031): a
   // `range` URL, a container volume's URL. A `blobRef` and any other host are left alone, and so is
   // every source when no account is saved. Done here, once, so no tier can forget it.

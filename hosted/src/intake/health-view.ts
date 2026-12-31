@@ -336,7 +336,7 @@ export function adviceRows(install: Install, totals: CensusTotals): Rows {
       href: `${DRAWER}&setupStep=account`,
     });
   }
-  // @marketplace if (install.ether?.sourcePlugin === false) rows.push({ id: "sourcePlugin", what: "Install Retro Games Sources", why: "Finds downloads for more games", href: `${DRAWER}&setupStep=sourcePlugin` });
+  // @marketplace if (install.ether?.sourcePlugin === false) rows.push({ id: "sourcePlugin", what: "Add the sources plugin", why: "Optional. Finds downloads for more games", href: `${DRAWER}&setupStep=sourcePlugin` });
   if (install.ether !== null && install.ether.indexers === 0) {
     rows.push({ id: "indexers", what: "Add an indexer", why: totals.missing > 0 ? `Searches for the ${plural(totals.missing, "game")} not found yet` : "Another place to look for games", href: SOURCES });
   }

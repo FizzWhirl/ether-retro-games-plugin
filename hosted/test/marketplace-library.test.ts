@@ -292,6 +292,8 @@ describe("the lists' refresh", () => {
     const refs = Object.values((await library.stockRecord(made))!.platforms).map(({ ref }) => ref);
     plugins.shift();
     library.resetDiscards();
+    assert.deepEqual((await run()).changed, ["snes", "psx"]);
+    assert.equal(await library.stockRecord(made), null, "whether or not the other has any list");
     assert.deepEqual((await run()).changed, ["snes"]);
     const record = (await library.stockRecord(made))!;
     assert.deepEqual([record.plugin, Object.keys(record.platforms)], ["third.sources", ["snes"]]);
@@ -475,7 +477,7 @@ describe("where a source plugin says the Internet Archive keeps a file", () => {
     const body = request(slug, title, [wanted]);
     const play = async (headers = {}) => bodyOf(await library.dispatch({ method: "POST", path: "/ether/v1/kinds/platform/resolve", body, headers }));
     const job = async () => bodyOf(await library.dispatch({ method: "POST", path: "/ether/job/prepare-item", body }));
-    return { host, asked, play, job };
+    return { host, asked, play, job, body };
   };
 
   it("is where this plugin gets it, checked and with nothing asked of the source plugin's own copies", async () => {
@@ -532,6 +534,15 @@ describe("where a source plugin says the Internet Archive keeps a file", () => {
     await play();
     assert.match((await job()).progress, /Waiting for a source plugin/);
     assert.equal(asked.some(({ kind }) => kind === "release_files"), true);
+  });
+
+  it("is refused for a while once the job gave up twice on a source plugin that does not answer", async () => {
+    const { host, play, body } = await placed({}, []);
+    answering(host, ({ kind }) => (kind === "indexers" ? { indexers: [{ indexerId: `plugin:${PLUGIN}` }] } : { candidates: [], indexers: [{ indexerId: `plugin:${PLUGIN}`, status: "timed_out" }] }));
+    assert.equal((await play()).pending, true);
+    const asked = { ...(JSON.parse(body) as object), continuation: { waiting: true, unanswered: Date.now() - 100_000 } };
+    for (let n = 0; n < 2; n++) assert.match(bodyOf(await library.dispatch({ method: "POST", path: "/ether/job/prepare-item", body: JSON.stringify(asked) })).progress, /does not answer/);
+    assert.notEqual((await play()).pending, true);
   });
 
   it("is passed by in a play once the job has the file from the source plugin, with or without a SHA-1", async () => {
