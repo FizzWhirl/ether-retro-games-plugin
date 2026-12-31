@@ -17,8 +17,9 @@ So passing checks are not enough to merge on.
 
 ## Decision
 
-1. **A second Claude Code reads each automatic pull request**, looking for one every 15 minutes (hourly until 2026-12-29: GitHub had skipped most of a night), when its checks and any work on its branch have
-   finished. It did not write the change, is told to prove it wrong, and may mend it. A mended change is read again; after two
+1. **A second Claude Code reads each automatic pull request**, when its checks and any work on its branch have
+   finished. `ci` starts the reading when it ends on a branch a workflow started it on, and each reading starts the next (since
+   2027-01-01: a schedule of every 15 minutes was started 3 to 8 hours apart, and is kept for what those miss). It did not write the change, is told to prove it wrong, and may mend it. A mended change is read again; after two
    fixes it is the owner's. So is one whose review failed twice, that conflicts with main, or that GitHub refuses to merge.
 2. **Fixed rules decide what a review may merge** (`ownersReasons`). They list the paths it may: the plugin's source and tests, the
    catalogue build, the compatibility tests, docs, the vendored schema and the pins. A change to any other path goes to the owner unread, since a
@@ -44,8 +45,8 @@ So passing checks are not enough to merge on.
 
 - **GitHub's own auto-merge.** It merges when checks pass, which the first fix did.
 - **The author's Claude reviewing itself.** It had called that fix finished.
-- **Reading a change as soon as its checks finish.** A run started that way carries whoever caused it, anyone's comment or fork
-  included. A scheduled one is nobody's but the repository's.
+- **Reading a change after any workflow finishes (`workflow_run`).** A run started that way carries whoever caused it, anyone's
+  comment or fork included. `ci` starts one only when a workflow, or someone who can write here, started it.
 - **Releasing by itself too.** An install takes a release without its owner reading it, and a bad one cannot be recalled.
 
 ## Consequences
@@ -54,7 +55,7 @@ So passing checks are not enough to merge on.
 - Nothing tries a merged change on a running Ether or a device before a release. The release pull request says so.
 - The rules read a diff by pattern, so they catch a mistake and not a determined author. What bounds the plugin itself is the
   manifest: Ether lets it reach only the hosts listed there, which no review can change.
-- A run that fails is a scheduled one, which GitHub reports to the owner by email.
+- GitHub emails the owner when a scheduled run fails, and not when one a workflow started does. The next scheduled one tries again.
 - Updates to workflow actions stay the owner's, monthly in one pull request: a workflow's token may not change workflows.
 - A merge main regrets is reverted like any other, and no install has it before the next release. A catalogue change does reach
   installs at the next build: the guard (ADR-0116) holds what got worse, and the kept builds put it back.
