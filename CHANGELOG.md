@@ -13,6 +13,9 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 - **Retro Games Sources**, a source plugin for that version ([what it does](docs/source-plugin.md)): with it, that version does what
   this one does. If you installed this plugin from
   GitHub, you need neither: nothing changes for you, and Ether won't offer you the Marketplace version as an update.
+- **Icons for both**: the Marketplace version shows the adventurer, and Retro Games Sources the sword.
+
+## [1.0.5] - 2026-12-31
 
 ### Fixed
 
@@ -25,6 +28,7 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
   them in, so it could change from one catalogue to the next.
 - **Games only Internet Archive members can download appear soon after you save an account.** The sets that need one were left out
   for up to a week if their lists had been read before.
+- **A platform whose search for sets failed is searched again a day later**, not a week.
 - **More computer games keep their region.** No-Intro's name now stands wherever No-Intro lists any file of the game.
 
 ### Changed
@@ -32,8 +36,8 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 - **Commodore 64 lists games only.** Some 3,200 disk magazines, demos, music disks and hobbyists' numbered disks were listed among its
   games, because the list they come from says nothing of what they are. The catalogue now works it out. To see them, list
   Demos or Pirate copies under What the catalogue lists.
-- **The plugin has an icon of its own** instead of RomM's logo: an adventurer holding a sword. The Marketplace version shows
-  the adventurer and Retro Games Sources the sword.
+- **The health page's counts of what can be downloaded are worked out faster**, most of all for disc platforms.
+- **The plugin has an icon of its own** instead of RomM's logo: an adventurer holding a sword.
 
 ## [1.0.4] - 2026-12-28
 
