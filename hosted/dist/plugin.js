@@ -24037,6 +24037,9 @@ ${zip}`;
     }
     return { archives: out, packed };
   }
+  function readInside(id, archives) {
+    return archives.length <= PACK_ARCHIVES_PER_SET || PACK_SETS.has(id);
+  }
   async function readSet(entry2, provider, blobs, slug, inline, packs = "no", library, listed) {
     if (entry2.id === libraryId(slug)) return await readLibrary(entry2, blobs, slug, library);
     if (entry2.zip !== void 0) return await readDatZip(entry2, provider, blobs, slug, packs, listed);
@@ -24052,7 +24055,7 @@ ${zip}`;
     const skipped = read2.skipped;
     let archives = read2.archives;
     let packed = [];
-    if (packs !== "no" && provider.members !== void 0 && archives.length > 0 && (archives.length <= PACK_ARCHIVES_PER_SET || PACK_SETS.has(entry2.id))) {
+    if (packs !== "no" && provider.members !== void 0 && archives.length > 0 && readInside(entry2.id, archives)) {
       if (packs === "later") return "later";
       ({ archives, packed } = await openPacks(entry2, archives, skipped, provider.members.bind(provider)));
     }

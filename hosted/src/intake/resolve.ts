@@ -239,6 +239,11 @@ export interface FileIndex extends Pick<CollectionIndexer, "readiness" | "lookup
   archive: typeof indexedArchive;
   /** The sets whose copy may be served by a confident match of its name. */
   trusted(host: Host, platformSlug: string): Promise<ReadonlySet<string>>;
+  /**
+   * For an index of what somebody else says is there: whether archive.org publishes this SHA-1 for the file. Asked by a
+   * job of a file that is streamed, as nothing else checks it before it plays.
+   */
+  published?(identifier: string, name: string, sha1: string): Promise<boolean>;
 }
 
 /** The platform's own index. */
@@ -1639,6 +1644,10 @@ async function streamFromDigest(
     }
   }
   let streamOnly = false;
+  // @marketplace if (!byJob && indexer.published !== undefined) {
+  // @marketplace   if (viewer) return { kind: "pending", platformSlug, reason: `${entry.identifier}/${entry.name} is looked up by a job before it plays` };
+  // @marketplace   if (!(await indexer.published(entry.identifier, entry.name, matchedSha1))) return null;
+  // @marketplace }
   if (byJob) {
     // Downloaded and verified by the job, not streamed by range (ADR-0067).
     const label = `${entry.identifier}/${entry.name}`;

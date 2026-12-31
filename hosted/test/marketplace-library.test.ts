@@ -461,15 +461,18 @@ describe("where a source plugin says the Internet Archive keeps a file", () => {
   const data = new Uint8Array(40_000).fill(9);
   const file = { rom: `${title}.sfc`, sha1: sha1Hex(data), crc32: crc32(data), size: data.length };
   const zip = zipBuild([{ name: file.rom, data }]);
-  const body = request(slug, title, [file]);
   /** A library told of its platform, whose source plugin names `places` for every file it is asked for. */
-  const placed = async (files: Record<string, Uint8Array>, places: Place[]) => {
+  const placed = async (files: Record<string, Uint8Array>, places: Place[], { file: wanted = file, others = [], settings = {} }: { file?: typeof file; others?: object[]; settings?: object } = {}) => {
     library.forgetSourcePlugins();
     const host = copies(files);
     const asked = answering(host, ({ kind }) =>
-      kind === "indexers" ? { indexers: [{ indexerId: `plugin:${PLUGIN}` }] } : kind === "indexer_search" ? { candidates: places.map((place) => ({ title: "x", size: place.size, pluginRelease: { plugin: PLUGIN, id: placeId(place)! } })) } : { candidates: [] });
+      kind === "indexers" ? { indexers: [{ indexerId: `plugin:${PLUGIN}` }] }
+      : kind === "indexer_search" ? { candidates: [...places.map((place) => ({ title: "x", size: place.size, pluginRelease: { plugin: PLUGIN, id: placeId(place)! } })), ...others] }
+      : kind === "release_files" ? { started: true } : { candidates: [] });
+    (host as unknown as { settings: unknown }).settings = { get: async () => settings };
     await hold(host, slug, listText(head(slug), {}, {}));
-    library.configure({ host, catalogue: new InMemoryCatalogue([gameOf(slug, title, [file])]) });
+    library.configure({ host, catalogue: new InMemoryCatalogue([gameOf(slug, title, [wanted])]) });
+    const body = request(slug, title, [wanted]);
     const play = async () => bodyOf(await library.dispatch({ method: "POST", path: "/ether/v1/kinds/platform/resolve", body }));
     const job = async () => bodyOf(await library.dispatch({ method: "POST", path: "/ether/job/prepare-item", body }));
     return { host, asked, play, job };
@@ -497,6 +500,55 @@ describe("where a source plugin says the Internet Archive keeps a file", () => {
     assert.equal((await play()).sources[0]?.size, data.length);
   });
 
+  const gone: Place = { how: "a", identifier: "gone", name: "a.zip", size: 60_000_000 };
+  const large = { ...file, size: 9_000_000, sha1: "d".repeat(40) };
+
+  it("is waited for however often a play asks, and refused once the job could not get it", async () => {
+    const { play, job } = await placed({}, [gone], { file: large });
+    assert.equal((await play()).pending, true);
+    assert.equal((await play()).pending, true);
+    assert.match((await job()).progress, /No copy found/);
+    assert.notEqual((await play()).pending, true);
+  });
+
+  it("gives way to the file itself from the source plugin when nothing is there", async () => {
+    const { asked, play, job } = await placed({}, [gone], { file: large, others: [{ title: "x (prepared)", pluginRelease: { plugin: PLUGIN, id: "1.abc" } }] });
+    await play();
+    assert.match((await job()).progress, /Waiting for a source plugin/);
+    assert.equal(asked.some(({ kind }) => kind === "release_files"), true);
+  });
+
+  it("is not used with the Internet Archive off", async () => {
+    const { play } = await placed({ [`set/${title}.zip`]: zip }, [{ how: "a", identifier: "set", name: `${title}.zip`, size: zip.length }], { settings: { sourceArchiveOrg: false } });
+    assert.deepEqual((await play()).sources ?? [], []);
+  });
+
+  it("is streamed when too large to download only once archive.org itself gives the checksum", async () => {
+    const huge = { ...file, size: 3_000_000_000, sha1: "d".repeat(40), altSha1: ["e".repeat(40)] };
+    const place: Place = { how: "f", identifier: "set", name: "Game.iso", size: huge.size, nth: 1 };
+    for (const [sha1, served] of [["e".repeat(40), true], ["f".repeat(40), false]] as const) {
+      const { host, play, job } = await placed({}, [place], { file: huge });
+      const own = host.runtime.limits() as unknown as object;
+      (host as unknown as { runtime: unknown }).runtime = { ...host.runtime, limits: () => ({ ...own, fetchBytes: 1_000_000_000 }) };
+      const { respond } = host;
+      host.respond = (request) => request.url === "https://archive.org/metadata/set" ? { status: 200, body: JSON.stringify({ metadata: { identifier: "set" }, files: [{ name: "Game.iso", size: String(huge.size), sha1 }] }) } : respond!(request);
+      assert.equal((await play()).pending, true);
+      await job();
+      const { sources = [] } = await play();
+      assert.equal(sources.length > 0, served);
+      if (served) assert.deepEqual(sources[0].sha1s, ["e".repeat(40)]);
+    }
+  });
+
+  it("is tried after a torrent that did not open", async () => {
+    const torrent = { title: "Set›Example Quest (USA).sfc", infoHash: HASH, magnet: MAGNET, size: file.size };
+    const { asked, play } = await placed({}, [gone], { file: large, others: [torrent] });
+    await play();
+    await play();
+    const searches = asked.filter(({ kind, lookup }) => kind === "indexer_search" && lookup?.type === "rom");
+    assert.equal(searches[searches.length - 1]!.lookup!.fields.with0 !== undefined, true);
+  });
+
   it("needs this plugin's own account when only members may download there", async () => {
     const { host, play } = await placed({}, [{ how: "a", identifier: "members", name: "a.zip", size: zip.length, closed: true }]);
     const { sources } = await play();
@@ -513,6 +565,13 @@ describe("where a source plugin says the Internet Archive keeps a file", () => {
 });
 
 describe("the library by itself", () => {
+  it("asks Ether once for a page of games whether there is a source plugin", async () => {
+    const host = copies({});
+    const asked = answering(host, () => ({ indexers: [], candidates: [] }));
+    for (let n = 0; n < 50; n++) await library.told(host, "snes");
+    assert.equal(asked.filter(({ kind }) => kind === "indexers").length, 1);
+  });
+
   it("lists and gets the copies of its own index, whichever source plugin there is not", async () => {
     const [title, slug] = ["Example Quest (USA)", "snes"];
     const data = new Uint8Array(40_000).fill(9);

@@ -3,8 +3,12 @@
 
 import type { FileIndex, Part } from "../intake/resolve.ts";
 import { itemFileUrl } from "../providers/collections.ts";
-import { passedBy } from "../sources/remote-streams.ts";
+import type { Host } from "../host.ts";
+import { sha1sOf } from "../intake/source-plugins.ts";
+import { noteUnfetched, passedBy } from "../sources/remote-streams.ts";
 import type { Place } from "./stock.ts";
+
+const urlOf = ({ identifier, name }: Place): string => itemFileUrl(identifier, name);
 
 /** The places to look in by turns: all but the game's archives with its first archive, then each other archive alone. */
 export function eachArchive(places: readonly Place[]): Place[][] {
@@ -14,23 +18,32 @@ export function eachArchive(places: readonly Place[]): Place[][] {
   return [[...places.filter((place) => !isArchive(place)), ...(first === undefined ? [] : [first])], ...others.map((archive) => [archive])];
 }
 
-export function placesIndex(places: readonly Place[], part: Pick<Part, "sha1" | "crc32">): FileIndex {
+/** The places not passed by for this file: one that a job could not get it from is left alone for a while. */
+export async function livePlaces(host: Host, places: readonly Place[], { sha1 }: Pick<Part, "sha1">): Promise<Place[]> {
+  const live: Place[] = [];
+  for (const place of places) if (sha1 === "" || (await passedBy(host.kv, sha1, urlOf(place))) === null) live.push(place);
+  return live;
+}
+
+/** A job could not get the file from these: each waits longer after every failure, unless the job already said why. */
+export async function passPlaces(host: Host, places: readonly Place[], { sha1 }: Pick<Part, "sha1">, why: string): Promise<void> {
+  for (const place of await livePlaces(host, places, { sha1 })) await noteUnfetched(host.kv, sha1, urlOf(place), new Error(why));
+}
+
+export function placesIndex(places: readonly Place[], part: Pick<Part, "sha1" | "alt">, published: NonNullable<FileIndex["published"]> = async () => false): FileIndex {
   const of = (hows: string): Place[] => places.filter(({ how }) => hows.includes(how));
   return {
     readiness: async () => "complete",
     lookupDigest: async (_slug, sha1) => {
-      const [file] = of("f");
+      const file = of("f").find(({ nth = 0 }) => sha1sOf(part)[nth]?.toLowerCase() === sha1.toLowerCase());
       return file === undefined ? null : { identifier: file.identifier, name: file.name, size: file.size, sha1, published: "" };
     },
     lookupPackedAll: async (_slug, crc32, size) => of("m").map(({ identifier, name }) => ({ identifier, name, size, crc32, published: "" })),
-    // One found not to hold the file is passed by, and the next is looked at.
-    archive: async (host) => {
-      for (const { identifier, name, size } of of("at")) {
-        const url = itemFileUrl(identifier, name);
-        if (part.sha1 === "" || (await passedBy(host.kv, part.sha1, url)) === null) return { identifier, name, url, size };
-      }
-      return null;
+    archive: async () => {
+      const [place] = of("at");
+      return place === undefined ? null : { identifier: place.identifier, name: place.name, url: urlOf(place), size: place.size };
     },
     trusted: async () => new Set(of("t").map(({ identifier }) => identifier)),
+    published,
   };
 }

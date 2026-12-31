@@ -21,6 +21,7 @@ import type { PlayableSource } from "../sources/verify.ts";
 import { play } from "./play.ts";
 import { providerOptions } from "./provider-options.ts";
 import type { Part } from "./resolve.ts";
+import { sha1sOf } from "./source-plugins.ts";
 
 /** One file asked for, as the library's catalogue describes it. */
 export interface Ask {
@@ -112,9 +113,9 @@ export async function placesOf(host: Host, ask: Ask): Promise<Place[]> {
   const blobs = new BlobStore(host, LIBRARY_KEY);
   const indexer = new CollectionIndexer(host.kv, { blobs });
   const found: Place[] = [];
-  for (const sha1 of [part.sha1, ...(part.alt ?? [])]) {
+  for (const [nth, sha1] of sha1sOf(part).entries()) {
     const loose = await indexer.lookupDigest(platform, sha1, blobs);
-    if (loose !== null) found.push({ how: "f", identifier: loose.identifier, name: loose.name, size: loose.size });
+    if (loose !== null) found.push({ how: "f", identifier: loose.identifier, name: loose.name, size: loose.size, ...(nth === 0 ? {} : { nth }) });
   }
   if (part.crc32 && part.size) {
     const members = await indexer.lookupPackedAll(platform, part.crc32, part.size, blobs, async () => true);

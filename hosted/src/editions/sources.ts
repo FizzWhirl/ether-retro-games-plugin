@@ -29,7 +29,7 @@ import { readFileDigests } from "../sources/minerva-page.ts";
 import { MINERVA_SITE } from "../sources/extras-sources.ts";
 import { isDiscPlatform } from "../sources/platforms.ts";
 import { repairRRoms } from "../sources/rroms.ts";
-import { downloadedElsewhere, reachesMembers } from "../sources/restricted.ts";
+import { downloadedElsewhere } from "../sources/restricted.ts";
 import { sha1Hex } from "../sources/sha1.ts";
 import { biosStreams, biosFiles, biosUrlOf, isBiosRelease } from "./bios-shelf.ts";
 import { OUTCOMES, PREPARE_JOB, heldFile, prepareStep, preparedCopy, preparedFiles } from "./prepared.ts";
@@ -199,7 +199,7 @@ async function readStep(ctx: Context, body: string): Promise<Response> {
   const stock = await workOut(LARGE_STOCK);
   if (stock !== null) return next(stock);
   for (const [at, slug] of slugs.entries()) {
-    const builtAt = await indexOf(host).agedFrom(slug, async () => await reachesMembers(host));
+    const builtAt = await indexOf(host).agedFrom(slug, async () => await accountConfigured(host));
     if (failed.includes(slug) || (builtAt !== null && Date.now() - builtAt < INDEX_FRESH_MS)) continue;
     const built = await buildPlatformIndex(ctx, slug);
     if (settled.includes(slug)) settled.splice(settled.indexOf(slug), 1);

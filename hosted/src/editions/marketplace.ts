@@ -11,7 +11,8 @@ import { json, type Response } from "../http.ts";
 import { base64Decode, utf8Decode } from "../sources/bytes.ts";
 import { forgetNoSource, noSourceKey } from "../intake/no-source.ts";
 import { askAhead, debridCopy, fetchFromSourcePlugins, foundNoneLately, fromSourcePlugins, JOB_SEARCH_MS, noteOffer, searchCopies, StillPreparing, wantedNow } from "../intake/source-plugins.ts";
-import { eachArchive, placesIndex } from "./places.ts";
+import { ArchiveOrgProvider } from "../providers/archiveorg.ts";
+import { eachArchive, livePlaces, passPlaces, placesIndex } from "./places.ts";
 import { debridAnswer, decideCopy, heldQuicker, listedCopySource, prepareListedCopy, type ListedDecision } from "../intake/listed-copy.ts";
 import { indexerChoice, type PlayHints } from "../intake/play.ts";
 
@@ -62,9 +63,14 @@ export async function resolveMarketplace(
     const asked = one ? await wantedNow(host, wanted) : { ...wanted, set: request.siblings ?? [part.rom] };
     const found = await searchCopies(host, asked, skip, JOB_SEARCH_MS);
     const placed: string[] = [];
-    for (const places of eachArchive(found.places)) {
-      const answer = await own(placesIndex(places, part), false);
+    // A file too large to download is streamed, so archive.org has to say itself that it is the one.
+    const archive = providers.find((entry): entry is ArchiveOrgProvider => entry instanceof ArchiveOrgProvider);
+    const published = async (identifier: string, name: string, sha1: string): Promise<boolean> =>
+      (await archive?.files(identifier).catch(() => []))?.some((file) => file.name === name && file.sha1?.toLowerCase() === sha1.toLowerCase()) === true;
+    for (const places of eachArchive(await livePlaces(host, found.places, part))) {
+      const answer = await own(placesIndex(places, part, published), false);
       if (answer.sources.length > 0) return answer;
+      await passPlaces(host, places, part, answer.reasons[0] ?? "it does not hold the file");
       for (const reason of answer.reasons) placed.push(reason);
     }
     // A game that is one file is served from the source plugin itself, so the job only waits until it can be.
@@ -159,16 +165,17 @@ export async function offeredCopies(host: Host, hints: PlayHints, title: string,
   try {
     const wanted = await wantedNow(host, { platformSlug: hints.platformSlug, title: title || part.rom, part });
     if (foundNoneLately(wanted) || deadlineAt - Date.now() < LEAST_SEARCH_MS) return await fromSourcePlugins(host, wanted, skip, deadlineAt);
-    const found = await searchCopies(host, wanted, skip, deadlineAt - Date.now() - PLACES_MS);
-    if (found.places.length > 0) {
-      const torrents = await fromSourcePlugins(host, wanted, skip, deadlineAt - PLACES_MS, { ...found, candidates: found.candidates.filter(({ infoHash }) => infoHash !== undefined) });
-      const placed = await own(placesIndex(found.places, part));
-      const sources = [...(torrents?.sources ?? []), ...placed.sources];
+    const found = await searchCopies(host, wanted, skip, Math.min(JOB_SEARCH_MS, deadlineAt - Date.now() - PLACES_MS));
+    const places = await livePlaces(host, found.places, part);
+    if (places.length > 0) {
+      const torrents = found.candidates.filter(({ infoHash }) => infoHash !== undefined);
+      const streamed = torrents.length === 0 ? null : await fromSourcePlugins(host, wanted, skip, deadlineAt - PLACES_MS, { ...found, candidates: torrents });
+      if ((streamed?.sources.length ?? 0) > 0) await noteOffer(host, wanted);
+      const placed = await own(placesIndex(places, part));
+      const sources = [...(streamed?.sources ?? []), ...placed.sources];
       if (sources.length > 0) return { sources, reasons: placed.reasons };
-      if (placed.pending !== undefined) {
-        await forgetNoSource(host, noSourceKey(hints.platformSlug, part));
-        return placed;
-      }
+      // Refused once a job has found no copy, so that a play cannot wait for the same job for ever.
+      if (placed.pending !== undefined) return placed;
     }
     const answer = await fromSourcePlugins(host, wanted, skip, deadlineAt, found);
     if (answer !== null && answer.sources.length > 0) await noteOffer(host, wanted);
@@ -182,9 +189,9 @@ export async function offeredCopies(host: Host, hints: PlayHints, title: string,
 }
 
 /** A play asks nobody with less time than this left. */
-const LEAST_SEARCH_MS = 2_500;
-/** What a play keeps of its time for a place it is told of: a few reads. */
-const PLACES_MS = 1_000;
+const LEAST_SEARCH_MS = 3_500;
+/** What a play keeps of its time for a place it is told of: a few reads, the longest of which asks for 2 s. */
+const PLACES_MS = 2_500;
 
 /** Use the release's catalogue records and checksums without adopting its source attachments. */
 export function catalogueIndex(index: PrebuiltIndex): PrebuiltIndex {

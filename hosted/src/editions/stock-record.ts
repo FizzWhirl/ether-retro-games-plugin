@@ -52,8 +52,16 @@ export async function stockRecord(host: Pick<Host, "kv">): Promise<StockRecord |
 /** Whether the owner has a source plugin that gives lists, or its first are on their way. */
 export async function given(host: Host): Promise<boolean> {
   if ((await stockRecord(host)) !== null) return true;
-  return (await sourcePluginIds(host, (await indexerChoice(host)).skip).catch((): string[] => [])).includes(`plugin:${PLUGIN_ID}-sources`);
+  if (asked === null || asked.of !== host.kv || Date.now() - asked.at > ASKED_FOR_MS) {
+    const ids = await sourcePluginIds(host, (await indexerChoice(host)).skip).catch((): string[] => []);
+    asked = { of: host.kv, at: Date.now(), given: ids.includes(`plugin:${PLUGIN_ID}-sources`) };
+  }
+  return asked.given;
 }
+
+/** What Ether last said of the source plugin, since a page of games asks for each of them. */
+let asked: { of: unknown; at: number; given: boolean } | null = null;
+const ASKED_FOR_MS = 3_000;
 
 /**
  * Whether a platform's copies are the ones a source plugin gives. Until its list has come, a whole index of this

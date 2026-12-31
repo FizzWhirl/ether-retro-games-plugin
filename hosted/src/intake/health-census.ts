@@ -419,7 +419,8 @@ export async function censusStep(
 ): Promise<{ outcome: "done" | "more" | "idle"; slug?: string }> {
   // @marketplace const listed = [];
   // @marketplace for (const each of slugs) if (await told(host, each)) listed.push(each);
-  // @marketplace if (await givenCensus(host, store, listed, await accessOf(host), now, keep) !== null) return { outcome: "done" };
+  // @marketplace const given = await givenCensus(host, store, listed, await accessOf(host), now, keep);
+  // @marketplace if (given !== null) return { outcome: "done", slug: given };
   // @marketplace slugs = slugs.filter((each) => !listed.includes(each));
   const census = await readCensus(host.kv);
   const access = await accessOf(host);

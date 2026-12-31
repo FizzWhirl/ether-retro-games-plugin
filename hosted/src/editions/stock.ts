@@ -76,7 +76,8 @@ export interface StockExtras {
  * Where the Internet Archive keeps a file the library asked for: the library gets it from there itself, with the owner's
  * own account. A release of its own, `at.<how>.<set>/<path>`: the file as it is (`f`), a member of a ZIP with its
  * checksum (`m`), or the game's archive (`a`, and `t` in a set whose copy may be served by its name). A set only
- * members may download from has a `-` after the letter.
+ * members may download from has a `-` after the letter. A file as it is that has another of the checksums it was asked by
+ * than the first has that one's number before it (`at.f1.<set>/<path>`).
  */
 export interface Place {
   how: "f" | "m" | "a" | "t";
@@ -84,22 +85,24 @@ export interface Place {
   name: string;
   size: number;
   closed?: true;
+  /** Which of the SHA-1s asked for (`lookup.check`) the file has: 0, the first, when absent. */
+  nth?: number;
 }
 
-const PLACE = /^at\.([fmat])(-?)\.([\w.-]+)\/(.+)$/s;
+const PLACE = /^at\.([fmat])([1-9]?)(-?)\.([\w.-]+)\/(.+)$/s;
 /** Ether takes a release id of 512 bytes. */
 const MAX_ID_BYTES = 500;
 
-export function placeId({ how, identifier, name, closed }: Place): string | null {
-  const id = `at.${how}${closed ? "-" : ""}.${identifier}/${name}`;
+export function placeId({ how, identifier, name, closed, nth }: Place): string | null {
+  const id = `at.${how}${nth || ""}${closed ? "-" : ""}.${identifier}/${name}`;
   return utf8Encode(id).length <= MAX_ID_BYTES && placeIn(id, 0) !== null ? id : null;
 }
 
 /** The place a release id names; null for any other id, and for a path that steps out of its set. */
 export function placeIn(id: string, size: number): Place | null {
-  const [, how, closed, identifier = "", name = ""] = PLACE.exec(id) ?? [];
+  const [, how, nth, closed, identifier = "", name = ""] = PLACE.exec(id) ?? [];
   if (how === undefined || [identifier, ...name.split("/")].some((step) => ["", ".", ".."].includes(step))) return null;
-  return { how: how as Place["how"], identifier, name, size, ...(closed ? { closed: true } : {}) };
+  return { how: how as Place["how"], identifier, name, size, ...(closed ? { closed: true } : {}), ...(nth ? { nth: Number(nth) } : {}) };
 }
 
 /**

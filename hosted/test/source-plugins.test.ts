@@ -274,6 +274,18 @@ describe("the source plugin", () => {
     assert.match(step.progress, /^Could not read \d+ of \d+ platforms\./);
   });
 
+  it("reads a platform once when only the library has an account", async () => {
+    host.respond = ({ url }) => /advancedsearch/.test(url) ? { status: 200, body: '{"response":{"numFound":0,"docs":[]}}' } : /metadata/.test(url) ? { status: 200, body: '{"files":[{"name":"x.txt","size":"1"}],"metadata":{}}' } : { status: 404, body: "" };
+    const { ingestable } = await import("../src/routes/jobs.ts");
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    for (const { slug } of ingestable()) if (slug !== "acpc") await new CollectionIndexer(host.kv, { blobs }).build(slug, []);
+    await call("/ether/search", { query: "x", category: "1000", lookup: "stock", "lookup.platforms0": "acpc", "lookup.account": "yes" });
+    let step: { done?: boolean; continuation?: unknown } = {};
+    let steps = 0;
+    do step = (await handle({ method: "POST", path: "/ether/job/index", body: JSON.stringify({ continuation: step.continuation }) } as never)).body as never; while (step.done !== true && ++steps < 12);
+    assert.equal(step.done, true);
+  });
+
   it("has a job look up a PlayStation Store game", async () => {
     assert.equal((await prepared({ ...WANTED, platformSlug: "ps3", part: { ...PART, rom: "Example Quest.pkg" } })).pending, true);
   });

@@ -422,6 +422,13 @@ async function openPacks(
   return { archives: out, packed };
 }
 
+/** Whether a pack platform's set is one of packs, each holding many games, rather than of games (ADR-0041). */
+function readInside(id: string, archives: readonly ArchiveTuple[]): boolean {
+  // This edition names no pack: a few dozen archives of 20 MB each, on a machine of small games, are packs too.
+  // @marketplace if (archives.length <= 24 && archives.reduce((sum, [, size]) => sum + (size ?? 0), 0) >= archives.length * 20_000_000) return true;
+  return archives.length <= PACK_ARCHIVES_PER_SET || PACK_SETS.has(id);
+}
+
 /**
  * Read one set and store its part. Mutates `entry`.
  *
@@ -454,7 +461,7 @@ async function readSet(
   const skipped = read.skipped;
   let archives = read.archives;
   let packed: PackedTuple[] = [];
-  if (packs !== "no" && provider.members !== undefined && archives.length > 0 && (archives.length <= PACK_ARCHIVES_PER_SET || PACK_SETS.has(entry.id))) {
+  if (packs !== "no" && provider.members !== undefined && archives.length > 0 && readInside(entry.id, archives)) {
     if (packs === "later") return "later";
     ({ archives, packed } = await openPacks(entry, archives, skipped, provider.members.bind(provider)));
   }

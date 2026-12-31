@@ -13,6 +13,7 @@ import type { FetchCacheRequest, Host } from "../host.ts";
 import { originOf, placeIn, type Place } from "../editions/stock.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { UNPACKED_IN_TIME_BYTES } from "../limits.ts";
+import { providerOptions } from "./provider-options.ts";
 import { romMime, type Part, type ResolveResponse } from "./resolve.ts";
 import { BlobStore, guardedCacheWrite } from "../sources/blob.ts";
 import { utf8Encode } from "../sources/bytes.ts";
@@ -118,9 +119,12 @@ function nameFields(names: readonly string[], room: number): Record<string, stri
   return Object.fromEntries(fields.map((field, at) => [`with${at}`, field]));
 }
 
+/** The checksums a file is asked for by: its own, then those of its other good copies. */
+export const sha1sOf = (part: Pick<Part, "sha1" | "alt">): string[] => [part.sha1, ...(part.alt ?? [])].filter(Boolean).slice(0, 5);
+
 /** The lookup's fields: `check` is `<size>:<crc32>:<sha1>[,<sha1>…]`, whatever the catalogue has of it. */
 export function lookupFields({ platformSlug, title, part, set }: WantedFile): Record<string, string> {
-  const sha1s = [part.sha1, ...(part.alt ?? [])].filter(Boolean).slice(0, 5).join(",");
+  const sha1s = sha1sOf(part).join(",");
   const fields = {
     platform: platformSlug,
     title: lookupField(title),
@@ -190,7 +194,9 @@ export async function searchCopies(host: Host, wanted: WantedFile, skip: readonl
   const found = await searchSources(host, query, { type: ROM_LOOKUP, fields: lookupFields(wanted) }, skip, timeoutMs);
   const all = found.candidates ?? [];
   const placeOf = ({ pluginRelease, size = 0 }: Candidate): Place | null => (pluginRelease === undefined ? null : placeIn(pluginRelease.id, size));
-  const places = all.flatMap((each) => placeOf(each) ?? []);
+  // With the Internet Archive off here, a source plugin gets the file itself.
+  const { enabled } = await providerOptions(host);
+  const places = enabled !== undefined && !enabled.includes("archive_org") ? [] : all.flatMap((each) => placeOf(each) ?? []);
   // This plugin has read nothing about these sets: what it opens of a members' one has to be signed.
   for (const { closed, identifier } of places) if (closed === true) await noteRestriction(host.kv, identifier, true);
   return {
@@ -298,6 +304,8 @@ export async function fromSourcePlugins(host: Host, wanted: WantedFile, skip: re
   if (preparing) return { sources, reasons: ["A source plugin is getting this file"], pending: { platformSlug: wanted.platformSlug } };
   if (failed.length > 0) return { sources, reasons: failed };
   if (unread) return unanswered;
+  // A place it named is still to be got.
+  if ((found?.places.length ?? 0) > 0) return null;
   if (none.size > 200) none.clear();
   none.set(fileKey(wanted), Date.now());
   return null;
