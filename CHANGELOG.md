@@ -6,6 +6,10 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ## [Unreleased]
 
+### Changed
+
+- Tested with Argosy 3.16.2; its app-update device report, which sends no name, keeps the device's name.
+
 ## [1.0.5] - 2026-12-31
 
 ### Fixed
