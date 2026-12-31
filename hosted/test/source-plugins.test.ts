@@ -278,6 +278,13 @@ describe("the source plugin", () => {
     assert.match(step.progress, /^Could not read \d+ of \d+ platforms\./);
   });
 
+  it("reads the platforms the library lists before the others", async () => {
+    host.respond = ({ url }) => (/advancedsearch/.test(url) ? { status: 200, body: '{"response":{"numFound":0,"docs":[]}}' } : { status: 404, body: "" });
+    await call("/ether/search", { query: "x", category: "1000", lookup: "stock", "lookup.platforms0": "zxs" });
+    const { body } = await handle({ method: "POST", path: "/ether/job/index", body: "{}" } as never);
+    assert.match((body as unknown as { progress: string }).progress, /^Platform 1 of \d+, zxs:/);
+  });
+
   it("reads a platform once when only the library has an account", async () => {
     host.respond = ({ url }) => /advancedsearch/.test(url) ? { status: 200, body: '{"response":{"numFound":0,"docs":[]}}' } : /metadata/.test(url) ? { status: 200, body: '{"files":[{"name":"x.txt","size":"1"}],"metadata":{}}' } : { status: 404, body: "" };
     const { ingestable } = await import("../src/routes/jobs.ts");

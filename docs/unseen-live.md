@@ -4,6 +4,14 @@
 measurements: search it for the feature or platform you are working on rather than reading it through.
 Move an entry to status.md's "Working" list once it has been seen on a device, and delete it here.*
 
+- **The Marketplace version searching the Internet Archive** (2026-12-31, [ADR-0128](adr/0128-a-marketplace-version-and-a-source-plugin.md),
+  decisions 10 to 12). Alone on a new install of a test Ether, with no account and nine platforms: a game could be downloaded within
+  minutes, and each platform's sets took 3 to 25 minutes to read (15,773 archives for Game Boy, 109,557 for Mega Drive). Of 70 games picked at
+  random on eight platforms, 61 downloaded with the listed size, and the right checksum where one is compared; the nine others were five Game Boy homebrew
+  games and four translations, hacks or prototypes. With the source plugin beside it, on the test instance with an account, 50 of 61 games
+  on 29 platforms downloaded: eight of the others are in no source's list, two are in a 7z with a compression Ether cannot read, as in the full plugin,
+  and one waited for ever (a file with no SHA-1, fixed the same day). Not yet seen: a source plugin's first list
+  replacing the library's own index, and a handheld.
 - **The Marketplace version and Retro Games Sources** (2026-12-30, [ADR-0128](adr/0128-a-marketplace-version-and-a-source-plugin.md)).
   On the test instance, an Ether v0.4.2 with braedonsaunders/ether#2158 added, the pair took the full plugin's place with its
   settings and records kept. Downloaded there with the listed size, and the right checksum where one is known: cartridge,

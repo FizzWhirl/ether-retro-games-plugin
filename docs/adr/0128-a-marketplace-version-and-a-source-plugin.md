@@ -83,7 +83,7 @@ both, and lets the library copy a release's file into its own cache. The two plu
    plugin uses for its own.
    A place a job could not get the file from is passed by for a while, longer after each failure. A file too
    large to download is only streamed once a job has seen the checksum in archive.org's own record of the item, since a source plugin's
-   word is not proof. With the Internet Archive off in the library, its places are not used and the source plugin gets the file.
+   word is not proof. A file the catalogue has no SHA-1 for is downloaded and checked by its CRC-32 and size. With the Internet Archive off in the library, its places are not used and the source plugin gets the file.
 12. **The Internet Archive account is the library's.** The `stock` lookup says whether there is one (`account`), and the
    source plugin then counts and names what only members may download. The login itself never leaves the library. The source plugin
    keeps an account setting of its own, optional, for what its job downloads: at most 397 patched games and

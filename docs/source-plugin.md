@@ -82,7 +82,8 @@ versions by what can be downloaded. The format is in [`stock.ts`](../hosted/src/
 A file that the Internet Archive keeps needs no listing: name the release's `id` `at.<how>.<item>/<path>` and give its `size`, and
 Retro Games gets it from there itself, with the owner's account. `<how>` is `f` for the file as it is, `m` for a member of a ZIP (`Pack.zip/Game.sfc`) with the
 file's checksum, or `a` for an archive of the game. Add a `-` after the letter for an item that only members may download from.
-With `lookup.account` in a `stock` lookup, the owner has an account.
+For `f`, when the file has another of the SHA-1s in `lookup.check` than the first, put that one's place in the list after
+the letter, counting from 0 (`at.f1.<item>/<path>`). With `lookup.account` in a `stock` lookup, the owner has an account.
 
 You may begin a listed file's path with where the copy came from and a `¦` (`Internet Archive¦Game.zip/*`), which History then shows.
 

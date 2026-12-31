@@ -18,16 +18,20 @@ export function eachArchive(places: readonly Place[]): Place[][] {
   return [[...places.filter((place) => !isArchive(place)), ...(first === undefined ? [] : [first])], ...others.map((archive) => [archive])];
 }
 
+type Digests = Pick<Part, "sha1" | "crc32">;
+/** What a file's passed places are kept under. Without a CRC-32 as well, a play and its job would wait for each other for ever. */
+const passKey = ({ sha1, crc32 }: Digests): string => sha1 || crc32;
+
 /** The places not passed by for this file: one that a job could not get it from is left alone for a while. */
-export async function livePlaces(host: Host, places: readonly Place[], { sha1 }: Pick<Part, "sha1">): Promise<Place[]> {
+export async function livePlaces(host: Host, places: readonly Place[], digests: Digests): Promise<Place[]> {
   const live: Place[] = [];
-  for (const place of places) if (sha1 === "" || (await passedBy(host.kv, sha1, urlOf(place))) === null) live.push(place);
+  for (const place of places) if ((await passedBy(host.kv, passKey(digests), urlOf(place))) === null) live.push(place);
   return live;
 }
 
 /** A job could not get the file from these: each waits longer after every failure, unless the job already said why. */
-export async function passPlaces(host: Host, places: readonly Place[], { sha1 }: Pick<Part, "sha1">, why: string): Promise<void> {
-  for (const place of await livePlaces(host, places, { sha1 })) await noteUnfetched(host.kv, sha1, urlOf(place), new Error(why));
+export async function passPlaces(host: Host, places: readonly Place[], digests: Digests, why: string): Promise<void> {
+  for (const place of await livePlaces(host, places, digests)) await noteUnfetched(host.kv, passKey(digests), urlOf(place), new Error(why));
 }
 
 export function placesIndex(places: readonly Place[], part: Pick<Part, "sha1" | "alt">, published: NonNullable<FileIndex["published"]> = async () => false): FileIndex {

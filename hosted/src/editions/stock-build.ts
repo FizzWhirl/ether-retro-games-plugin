@@ -95,6 +95,9 @@ export async function noteListed(host: Host, slugs: readonly string[], account: 
   if (slugs.length > 0 && (await host.kv.get(LISTED)) !== text) await host.kv.put(LISTED, text);
 }
 
+/** The platforms the library lists, as it last said. */
+export const platformsListed = async (host: Host): Promise<string[]> => (await stored<string[]>(host, LISTED)) ?? [];
+
 /** What a platform's stock is worked out from: any change works it out again. */
 async function basisOf(host: Host, slug: string, sets: string, catalogue: string): Promise<string> {
   const { enabled = [] } = await providerOptions(host);
@@ -115,7 +118,7 @@ export interface Passed {
  * `passed.settled`, since asking it of every platform takes as long as some hundreds of games.
  */
 export async function stockStep(host: Host, slugs: readonly string[], stopAt: number, first: ReadonlySet<string> = new Set(), most = Number.POSITIVE_INFINITY, passed: Passed = { failed: [], settled: [] }): Promise<string | null> {
-  const listed = (await stored<string[]>(host, LISTED)) ?? [];
+  const listed = await platformsListed(host);
   const base = prebuiltBase(INGEST_FORMAT);
   const catalogue = await prebuiltIndex(host, base, INGEST_FORMAT);
   const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });

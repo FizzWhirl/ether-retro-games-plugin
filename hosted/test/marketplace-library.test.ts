@@ -462,13 +462,13 @@ describe("where a source plugin says the Internet Archive keeps a file", () => {
   const file = { rom: `${title}.sfc`, sha1: sha1Hex(data), crc32: crc32(data), size: data.length };
   const zip = zipBuild([{ name: file.rom, data }]);
   /** A library told of its platform, whose source plugin names `places` for every file it is asked for. */
-  const placed = async (files: Record<string, Uint8Array>, places: Place[], { file: wanted = file, others = [], settings = {} }: { file?: typeof file; others?: object[]; settings?: object } = {}) => {
+  const placed = async (files: Record<string, Uint8Array>, places: Place[], { file: wanted = file, others = [], ready = false, settings = {} }: { file?: typeof file; others?: object[]; ready?: boolean; settings?: object } = {}) => {
     library.forgetSourcePlugins();
     const host = copies(files);
     const asked = answering(host, ({ kind }) =>
       kind === "indexers" ? { indexers: [{ indexerId: `plugin:${PLUGIN}` }] }
       : kind === "indexer_search" ? { candidates: [...places.map((place) => ({ title: "x", size: place.size, pluginRelease: { plugin: PLUGIN, id: placeId(place)! } })), ...others] }
-      : kind === "release_files" ? { started: true } : { candidates: [] });
+      : kind === "release_files" ? (ready ? { candidates: [{ files: [{ path: wanted.rom, size: wanted.size }] }] } : { started: true }) : { candidates: [] });
     (host as unknown as { settings: unknown }).settings = { get: async () => settings };
     await hold(host, slug, listText(head(slug), {}, {}));
     library.configure({ host, catalogue: new InMemoryCatalogue([gameOf(slug, title, [wanted])]) });
@@ -532,6 +532,16 @@ describe("where a source plugin says the Internet Archive keeps a file", () => {
     await play();
     assert.match((await job()).progress, /Waiting for a source plugin/);
     assert.equal(asked.some(({ kind }) => kind === "release_files"), true);
+  });
+
+  it("is passed by in a play once the job has the file from the source plugin, with or without a SHA-1", async () => {
+    for (const sha1 of [large.sha1, ""]) {
+      const { play, job } = await placed({}, [gone], { file: { ...large, sha1 }, ready: true, others: [{ title: "x (prepared)", pluginRelease: { plugin: PLUGIN, id: "1.abc" } }] });
+      assert.equal((await play()).pending, true);
+      assert.match((await job()).progress, /Ready to download/);
+      const { sources = [], pending } = await play();
+      assert.deepEqual([sources.length, pending === true], [1, false], sha1);
+    }
   });
 
   it("is not used with the Internet Archive off", async () => {
