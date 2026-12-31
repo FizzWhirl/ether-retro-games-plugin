@@ -28,6 +28,10 @@ const editions = {
     permissions.network = permissions.network.filter((host) => !removedHosts.includes(host));
     if (JSON.stringify(permissions.network) !== JSON.stringify(network)) throw new Error("Review Marketplace network permissions");
     permissions.secrets = permissions.secrets.filter((key) => !removedSettings.includes(key));
+    // For the source plugin alone, which has files for members of the Internet Archive got with this plugin's account
+    // (`members.ts`). It answers no search, and the category is one nothing searches.
+    ether.capabilities.push("stream_source");
+    contributes.source = { class: "indexer", scope: "shared", abilities: ["search"], search: { categories: [8999], lookups: ["members"] } };
     const { setup } = contributes;
     const step = (key) => setup.steps.find((each) => each.key === key);
     // After the account, which is this plugin's and serves both.
@@ -61,11 +65,10 @@ const editions = {
     ether.capabilities = ["kind_resolver", "stream_source"];
     ether.schedule = [{ call: "/ether/schedule/index", every: "15m" }];
     permissions.network = permissions.network.filter((host) => !["hasheous.org", "tic80.com", "id.twitch.tv", "api.igdb.com", "retroachievements.org"].includes(host));
-    permissions.secrets = ["archiveOrgPassword"];
+    delete permissions.secrets;
     delete permissions.catalog;
     delete permissions.ai;
     const [kind, ...temporary] = contributes.mediaKinds;
-    const account = contributes.setup.steps.find((step) => step.key === "account");
     ether.contributes = {
       source: { class: "indexer", scope: "shared", abilities: ["search"], search: { categories: [1000], lookups: ["rom", "bios", "stock"], background: true } },
       // No library: the kind is there for its cache, which holds the lists of where games are.
@@ -74,7 +77,6 @@ const editions = {
         intro: "Finds downloads for the Retro Games plugin from the Marketplace. You need both.",
         closing: "You're set up. Download games on your device as usual.",
         steps: [
-          { ...account, body: "Only a few patched games need this. Every other game uses the account in the Retro Games plugin.", optional: true },
           {
             key: "index",
             title: "Get the download lists",

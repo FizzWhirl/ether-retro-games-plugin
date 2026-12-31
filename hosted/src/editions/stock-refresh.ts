@@ -3,17 +3,18 @@
 
 import type { FetchCacheRequest, Host } from "../host.ts";
 import { indexerChoice } from "../intake/play.ts";
-import { releaseFiles, searchSources, sourcePluginIds } from "../intake/source-plugins.ts";
+import { releaseFiles, searchPlugins, sourcePluginIds } from "../intake/source-plugins.ts";
 import { LIBRARY_KEY, PLUGIN_ID } from "../library.ts";
-import { accountConfigured } from "../sources/archive-account.ts";
 import { BlobStore, guardedCacheWrite } from "../sources/blob.ts";
 import { toBytes, utf8Decode, utf8Encode } from "../sources/bytes.ts";
 import type { DebridCopy } from "../sources/debrid-whole.ts";
 import { noteKept } from "../sources/discard.ts";
+import { membersKey } from "./members-library.ts";
 import { STOCK_FIELDS, STOCK_LOOKUP, STOCK_PREFIX, SUM_RELEASE } from "./stock.ts";
 import { Stock } from "./stock-list.ts";
 import { STOCK_KEY, stockRecord, stockRefs, type HeldFile, type PlatformStock, type StockRecord } from "./stock-record.ts";
 
+const SOURCES = `${PLUGIN_ID}-sources`;
 const SEARCH_MS = 9_000;
 /** One list: the longest, PlayStation's, is a few megabytes. */
 const FETCH_MS = 60_000;
@@ -29,15 +30,15 @@ export interface Refreshed {
   left: number;
 }
 
-/** The platforms as the lookup names them, and whether this plugin signs in to the Internet Archive. */
-export function platformFields(slugs: readonly string[], account = false): Record<string, string> {
+/** The platforms as the lookup names them, and `account` when this plugin signs in to the Internet Archive. */
+export function platformFields(slugs: readonly string[], account = ""): Record<string, string> {
   const fields: string[] = [];
   for (const slug of slugs) {
     const last = fields[fields.length - 1];
     if (last !== undefined && utf8Encode(`${last},${slug}`).length <= FIELD_BYTES) fields[fields.length - 1] = `${last},${slug}`;
     else fields.push(slug);
   }
-  return { ...Object.fromEntries(fields.slice(0, STOCK_FIELDS.length).map((field, at) => [STOCK_FIELDS[at]!, field])), ...(account ? { account: "yes" } : {}) };
+  return { ...Object.fromEntries(fields.slice(0, STOCK_FIELDS.length).map((field, at) => [STOCK_FIELDS[at]!, field])), ...(account === "" ? {} : { account }) };
 }
 
 interface Release {
@@ -46,13 +47,17 @@ interface Release {
 }
 
 /**
- * The lists a source plugin has now, by platform; null when it did not answer. The one asked last time, `known`, is asked
- * as long as it is on: another that answers sooner does not take its place.
+ * The lists a source plugin has now, by platform; null when it did not answer. Retro Games Sources is asked alone where it
+ * is one of `plugins`, with the key to this plugin's account (`members.ts`), which no other gets. Otherwise the one asked
+ * last time, `known`, is asked as long as it is on: another that answers sooner does not take its place.
  */
-async function listing(host: Host, slugs: readonly string[], skip: readonly string[], known: string | undefined): Promise<{ release: Release; files: Map<string, { text?: string; extras?: string }> } | null> {
-  const { candidates = [] } = await searchSources(host, "Games the sources hold", { type: STOCK_LOOKUP, fields: platformFields(slugs, await accountConfigured(host).catch(() => false)) }, skip, SEARCH_MS);
+async function listing(host: Host, slugs: readonly string[], plugins: readonly string[], known: string | undefined): Promise<{ release: Release; files: Map<string, { text?: string; extras?: string }> } | null> {
+  const ours = plugins.includes(`plugin:${SOURCES}`);
+  const key = await membersKey(host);
+  const fields = platformFields(slugs, key === null ? "" : ours ? key : "yes");
+  const { candidates = [] } = await searchPlugins(host, "Games the sources hold", { type: STOCK_LOOKUP, fields }, ours ? [`plugin:${SOURCES}`] : plugins, SEARCH_MS);
   const releases = candidates.flatMap(({ pluginRelease }) => (pluginRelease?.id.startsWith(STOCK_PREFIX) ? [pluginRelease] : []));
-  const release = known !== undefined ? releases.find(({ plugin }) => plugin === known) : (releases.find(({ plugin }) => plugin === `${PLUGIN_ID}-sources`) ?? releases[0]);
+  const release = ours || known === undefined ? releases[0] : releases.find(({ plugin }) => plugin === known);
   if (release === undefined) return null;
   const listed = await releaseFiles(host, { pluginRelease: release });
   if (listed === "preparing" || listed.length === 0) return null;
@@ -94,7 +99,7 @@ export async function refreshStock(host: Host, slugs: readonly string[], stopAt:
     await blobs.discard(stockRefs(before), "the lists of a source plugin no longer on", [STOCK_KEY]);
     return { changed: Object.keys(before.platforms), left: 0 };
   }
-  const found = slugs.length === 0 || plugins.length === 0 ? null : await listing(host, slugs, skip, before?.plugin);
+  const found = slugs.length === 0 || plugins.length === 0 ? null : await listing(host, slugs, plugins, before?.plugin);
   if (found === null) return { changed: [], left: 0 };
   let record: StockRecord = before ?? { plugin: found.release.plugin, platforms: {} };
   const changed: string[] = [];

@@ -85,10 +85,21 @@ both, and lets the library copy a release's file into its own cache. The two plu
    A place a job could not get the file from is passed by for a while, longer after each failure. A file too
    large to download is only streamed once a job has seen the checksum in archive.org's own record of the item, since a source plugin's
    word is not proof. A file the catalogue has no SHA-1 for is downloaded and checked by its CRC-32 and size. With the Internet Archive off in the library, its places are not used and the source plugin gets the file.
-12. **The Internet Archive account is the library's.** The `stock` lookup says whether there is one (`account`), and the
-   source plugin then counts and names what only members may download. The login itself never leaves the library. The source plugin
-   keeps an account setting of its own, optional, for what its job downloads: at most 397 patched games and
-   263 games of one members' TOSEC set, of 99,420 listed (2026-12-31).
+12. **The Internet Archive account is the library's alone, and the library downloads with it for the source plugin.** The
+   source plugin has no sign-in. Most of what only members may download the library gets itself, from the places it is told of. Some
+   the source plugin has to have in hand, to patch it or to read a pack's list: at most 397 patched games and 263 games of one
+   members' TOSEC set, of 99,420 listed (2026-12-31). The owner asked for one login to serve both (2027-01-01).
+   - So the library is a source plugin too, for that one plugin (`editions/members.ts`). A request is the id of a release: a page, a range,
+     a file, a ZIP's member or a checksum. The library gets it on its own connections in a job, puts it in its cache, and Ether
+     copies it over within the machine, so nothing is slower than in the full plugin. The login never leaves the library.
+   - In the source plugin only its host's `http` service knows of this (`editions/members-client.ts`): what reads the
+     Internet Archive is the full plugin's code, unchanged.
+   - An id is signed with a key the library makes and gives Retro Games Sources alone, in the `stock` lookup's `account` field. It can name
+     nothing but a download from the Internet Archive. No other plugin can download through the owner's account.
+   - Ether runs four preparing jobs of a plugin at once. Four games waiting for the source plugin would hold them all while it waits
+     for the library, so a waiting game's job also gets what is asked for (`serveMembers`).
+   - The library answers every search with nothing, and declares a category nothing searches (8999). Ether then lists it among
+     the owner's indexers; the plugin leaves itself out of its own lists of them.
 
 13. **Retro Games Sources needs the finished Ether that has the change above** (`minEther` in `edition-metadata.mjs`). On an older one its
    lists never arrive, and the library would wait for them instead of searching by itself.

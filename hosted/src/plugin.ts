@@ -73,6 +73,7 @@ import {
 } from "./routes/owner.ts";
 import { rommRoute } from "./routes/romm.ts";
 import { setCacheWriteGuard } from "./sources/blob.ts";
+// @marketplace import { membersRoute } from "./editions/members-library.ts";
 import { keepVerifiedGuard, keptRefs } from "./intake/keep.ts";
 import { setKeptRefs } from "./sources/discard.ts";
 import { noteRuntimeOpened } from "./sources/debrid-offers.ts";
@@ -151,6 +152,10 @@ function hostInUse(): Host {
 /** The Ether route for a request; RomM's routes are tried first, in `routes/romm.ts`. */
 async function etherRoute(ctx: Context, route: string, method: string, rawBody: unknown): Promise<Response | undefined> {
   if (route === "/ether/health") return json(200, { status: "ok", reason: "" });
+
+  // What Retro Games Sources asks for.
+  // @marketplace const members = await membersRoute(ctx.host, route, ctx.body);
+  // @marketplace if (members !== null) return members;
 
   // The console's Test button. A missing route answered "Something went wrong" (`Manager.Test`
   // treats a non-2xx as an error), and an operator read that as the plugin being broken.

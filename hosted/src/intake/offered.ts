@@ -18,6 +18,7 @@ import { BlobStore } from "../sources/blob.ts";
 import { beyondAccount, restrictedItems } from "../sources/restricted.ts";
 import { trustedSets } from "../sources/trusted.ts";
 import type { PlayableSource } from "../sources/verify.ts";
+import { mayBePatched } from "./patched.ts";
 import { play } from "./play.ts";
 import { providerOptions } from "./provider-options.ts";
 import type { Part } from "./resolve.ts";
@@ -147,6 +148,9 @@ export interface Offered {
 export async function offered(host: Host, ask: Ask, deadlineAt: number): Promise<Offered> {
   const { platform, title, part } = ask;
   const places = await placesOf(host, ask);
+  // The job patches it, and only then looks in an archive named like it, as the full plugin's does. Trying that archive
+  // first took the library 15 s a game, for a copy that was not the file.
+  if (mayBePatched(platform, part)) return { torrents: [], places: places.filter(({ how }) => how === "f" || how === "m"), preparable: true };
   if (ask.set !== undefined) return { torrents: [], places, preparable: true };
   const answer = await play(withoutIndexers(host), { hints: { platformSlug: platform, parts: [part], partCount: 1, files: [part] }, title }, deadlineAt);
   // An archive is unpacked while the device waits, so a large file has to be there as it is.

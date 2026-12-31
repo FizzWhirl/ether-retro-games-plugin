@@ -78,7 +78,8 @@ function sources() {
   equal(manifest.version, full.version);
   deepEqual(keys, sourceSettings);
   deepEqual(manifest.ether.permissions.network.filter((host) => /tic80|igdb/.test(host)), []);
-  deepEqual(manifest.ether.permissions.secrets, ["archiveOrgPassword"]);
+  // It has no account: what needs one it gets from the library.
+  equal(manifest.ether.permissions.secrets, undefined);
   deepEqual(manifest.ether.capabilities, ["kind_resolver", "stream_source"]);
   deepEqual(Object.keys(manifest.ether.contributes), ["source", "mediaKinds", "setup"]);
   // A kind with a library would put an empty one in Plex or Jellyfin.

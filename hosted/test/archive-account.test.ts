@@ -16,7 +16,9 @@ import {
   CHECK_URL,
   LOGIN_URL,
   PASSWORD_SECRET,
+  LIMITED_RETRY_MS,
   REFUSED_RETRY_MS,
+  accountRefused,
   RELOGIN_MIN_AGE_MS,
   SIGN_IN_BACKOFF_MS,
   accountNote,
@@ -477,6 +479,23 @@ describe("a sign-in that is slow or fails", () => {
     mock.method(Date, "now", () => clock.now);
     asJob(host, clock);
     assert.equal(await sessionForSources(host), null, "an ordinary call does not insist");
+    assert.equal((await sessionForSources(host, Date.now, { insist: true }))?.access, "AK1");
+  });
+
+  it("leaves it for a minute after a login refused for being one too many, which is no wrong password", async () => {
+    let limited = true;
+    const archive = new FakeArchive();
+    const host = new MemoryHost({ respond: (request) => (request.url === LOGIN_URL && limited ? { status: 429, body: "<html>" } : archive.answer(request)) });
+    host.settings.get = () => ({ archiveOrgUsername: EMAIL });
+    host.secrets.set(PASSWORD_SECRET, PASSWORD);
+    const clock = { now: 29_000_000 };
+    mock.method(Date, "now", () => clock.now);
+    asJob(host, clock);
+    for (let times = 0; times < 3; times += 1) assert.equal(await sessionForSources(host, Date.now, { insist: true }), null);
+    assert.equal(loginRequests(host).length, 1);
+    assert.equal(await accountRefused(host), false);
+    limited = false;
+    clock.now += LIMITED_RETRY_MS;
     assert.equal((await sessionForSources(host, Date.now, { insist: true }))?.access, "AK1");
   });
 });

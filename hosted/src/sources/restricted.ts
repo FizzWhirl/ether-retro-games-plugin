@@ -119,19 +119,7 @@ export async function noteRestriction(kv: KvService | undefined, identifier: str
  */
 export async function beyondAccount(host: Host, identifier: string): Promise<boolean> {
   if (!(await restrictedItems(host.kv)).has(identifier)) return false;
-  return !(await reachesMembers(host));
-}
-
-/** Whether whoever downloads the copies has an account: this plugin, or the one it finds them for ({@link downloadedElsewhere}). */
-export async function reachesMembers(host: Host): Promise<boolean> {
-  return (await accountConfigured(host).catch(() => false)) || (await elsewhere(host));
-}
-
-let elsewhere: (host: Host) => Promise<boolean> = async () => false;
-
-/** The source plugin finds copies that another plugin downloads, with an account of its own (`editions/sources.ts`). */
-export function downloadedElsewhere(signedIn: (host: Host) => Promise<boolean>): void {
-  elsewhere = signedIn;
+  return !(await accountConfigured(host).catch(() => false));
 }
 
 /**

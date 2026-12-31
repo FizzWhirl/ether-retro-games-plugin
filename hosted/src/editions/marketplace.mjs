@@ -4,8 +4,8 @@ import { dirname, relative, resolve } from "node:path";
 // Marketplace build inputs. The full edition's files are also its source of truth.
 export const removedSettings = ["sourceRRoms", "sourceNoPayStation", "sourceMinerva"];
 
-/** The source plugin's settings: those, and what it reads the Internet Archive with. */
-export const sourceSettings = ["sourceArchiveOrg", ...removedSettings, "archiveOrgUsername", "archiveOrgPassword"];
+/** The source plugin's settings: those, and the Internet Archive's switch. */
+export const sourceSettings = ["sourceArchiveOrg", ...removedSettings];
 
 export const removedHosts = ["nopaystation.com", "*.dl.playstation.net", "minerva-archive.org"];
 

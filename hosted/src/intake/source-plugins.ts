@@ -11,7 +11,7 @@
 
 import type { FetchCacheRequest, Host } from "../host.ts";
 import { originOf, placeIn, type Place } from "../editions/stock.ts";
-import { LIBRARY_KEY } from "../library.ts";
+import { LIBRARY_KEY, PLUGIN_ID } from "../library.ts";
 import { UNPACKED_IN_TIME_BYTES } from "../limits.ts";
 import { providerOptions } from "./provider-options.ts";
 import { romMime, type Part, type ResolveResponse } from "./resolve.ts";
@@ -166,16 +166,23 @@ export const askSources = async <T>(host: Host, query: Record<string, unknown>):
 /** Whether a candidate is one this plugin can open: a lazy release, or a torrent whose name is a path in it. */
 const answers = (each: Candidate): boolean => each.pluginRelease !== undefined || (each.infoHash !== undefined && each.title?.includes("›") === true);
 
-/** The installed source plugins, which Ether lists among the indexers under their own ids, but for those in `skip`. */
+/**
+ * The installed source plugins, which Ether lists among the indexers under their own ids, but for those in `skip` and this
+ * plugin, which is one for Retro Games Sources alone (`editions/members.ts`).
+ */
 export async function sourcePluginIds(host: Host, skip: readonly string[] = []): Promise<string[]> {
   if (host.sources === undefined) return [];
   const { indexers = [] } = (await askSources<Found | null>(host, { kind: "indexers" })) ?? {};
-  return indexers.map((each) => each.indexerId ?? "").filter((id) => id.startsWith("plugin:") && !skip.includes(id)).slice(0, MAX_FILTERS);
+  return indexers.map((each) => each.indexerId ?? "").filter((id) => id.startsWith("plugin:") && id !== `plugin:${PLUGIN_ID}` && !skip.includes(id)).slice(0, MAX_FILTERS);
 }
 
 /** What the source plugins answer to one lookup; an install with none has nobody to ask. */
 export async function searchSources(host: Host, query: string, lookup: { type: string; fields: Record<string, string> }, skip: readonly string[], timeoutMs: number): Promise<Found> {
-  const onlyIndexers = await sourcePluginIds(host, skip);
+  return await searchPlugins(host, query, lookup, await sourcePluginIds(host, skip), timeoutMs);
+}
+
+/** What these of them answer. */
+export async function searchPlugins(host: Host, query: string, lookup: { type: string; fields: Record<string, string> }, onlyIndexers: readonly string[], timeoutMs: number): Promise<Found> {
   if (onlyIndexers.length === 0) return {};
   return (await askSources<Found | null>(host, { kind: "indexer_search", query, category: ROM_CATEGORY, firstResults: true, timeoutMs, lookup, onlyIndexers })) ?? {};
 }

@@ -25,6 +25,7 @@
 // library until it passes (`SetupBlockers`). Contract: docs/upstream/contract.md, "Guided setup".
 
 import type { Host, KvService } from "../host.ts";
+import { PLUGIN_ID } from "../library.ts";
 import { activeRun } from "./build-run.ts";
 import { plural, sortIndexers, type ListedIndexer } from "./health-view.ts";
 
@@ -173,7 +174,7 @@ export async function indexerOptions(host: Host): Promise<Array<{ value: string;
     const options: Array<{ value: string; label: string }> = [];
     for (const indexer of listed?.indexers ?? []) {
       const value = indexer.indexerId || indexer.indexer;
-      if (value) options.push({ value, label: indexer.indexer || value });
+      if (value && value !== `plugin:${PLUGIN_ID}`) options.push({ value, label: indexer.indexer || value });
     }
     return options;
   } catch {

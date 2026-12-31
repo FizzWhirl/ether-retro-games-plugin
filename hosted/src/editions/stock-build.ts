@@ -15,6 +15,7 @@ import { CollectionIndexer, blobGone, type Holdings } from "../providers/collect
 import { isMinerva, minervaKey, storedIndex, type MinervaIndex } from "../providers/minerva.ts";
 import { loadProviders } from "../providers/registry.ts";
 import { minervaOn } from "../settings.ts";
+import { accountConfigured } from "../sources/archive-account.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { utf8Decode, utf8Encode } from "../sources/bytes.ts";
 import type { DebridCopy } from "../sources/debrid-whole.ts";
@@ -27,7 +28,7 @@ import { INGEST_FORMAT } from "../sources/ingest.ts";
 import { baseOf } from "../sources/names.ts";
 import { adoptPrebuilt, prebuiltBase, prebuiltIndex } from "../sources/prebuilt.ts";
 import { PSN_PLATFORM } from "../sources/psn.ts";
-import { beyondAccount, reachesMembers, restrictedItems } from "../sources/restricted.ts";
+import { beyondAccount, restrictedItems } from "../sources/restricted.ts";
 import { sha1Hex } from "../sources/sha1.ts";
 import { BLOB_GAMES_PER_SHARD, IndexStore, type StoredGame } from "../sources/store.ts";
 import { numberedDiscs, wholeSheet } from "../sources/whole-archive.ts";
@@ -41,7 +42,7 @@ export const RUN = "stock-run:v1:";
 const ASKED_FIRST = 10;
 /** The platforms the library lists. */
 const LISTED = "stock-listed:v1";
-/** Kept while the library signs in to the Internet Archive itself. */
+/** The key to ask the library with for what its account reaches (`members.ts`), kept while it has one. */
 const LIBRARY_ACCOUNT = "stock-account:v1";
 /** **A change to what a row says needs the next number**, which works every platform out again. */
 const FORMAT = 1;
@@ -85,12 +86,12 @@ async function stored<T>(host: Host, key: string): Promise<T | null> {
   return safeJson((await host.kv.get(key)) ?? "null") as T | null;
 }
 
-/** Whether the library that asks here has an account to download with. */
-export const libraryHasAccount = async (host: Host): Promise<boolean> => (await host.kv.get(LIBRARY_ACCOUNT)) !== null;
+/** The key the library gave, or null while it has no account. */
+export const libraryAccount = async (host: Host): Promise<string | null> => await host.kv.get(LIBRARY_ACCOUNT);
 
-/** The platforms the library asked about, which are worked out and no others, and whether it has an account. */
-export async function noteListed(host: Host, slugs: readonly string[], account: boolean): Promise<void> {
-  if (slugs.length > 0 && account !== (await libraryHasAccount(host))) await (account ? host.kv.put(LIBRARY_ACCOUNT, "yes") : host.kv.delete(LIBRARY_ACCOUNT));
+/** The platforms the library asked about, which are worked out and no others, and its `account` key, or none. */
+export async function noteListed(host: Host, slugs: readonly string[], account: string): Promise<void> {
+  if (slugs.length > 0 && account !== ((await libraryAccount(host)) ?? "")) await (account === "" ? host.kv.delete(LIBRARY_ACCOUNT) : host.kv.put(LIBRARY_ACCOUNT, account));
   const text = JSON.stringify(slugs);
   if (slugs.length > 0 && (await host.kv.get(LISTED)) !== text) await host.kv.put(LISTED, text);
 }
@@ -101,7 +102,7 @@ export const platformsListed = async (host: Host): Promise<string[]> => (await s
 /** What a platform's stock is worked out from: any change works it out again. */
 async function basisOf(host: Host, slug: string, sets: string, catalogue: string): Promise<string> {
   const { enabled = [] } = await providerOptions(host);
-  const parts = [FORMAT, sets, catalogue, (await host.kv.get(minervaKey(slug))) ?? "", await reachesMembers(host), enabled, slug === "xbox" ? await host.kv.get(XISO_REFUSED_KEY) : ""];
+  const parts = [FORMAT, sets, catalogue, (await host.kv.get(minervaKey(slug))) ?? "", await accountConfigured(host), enabled, slug === "xbox" ? await host.kv.get(XISO_REFUSED_KEY) : ""];
   return sha1Hex(utf8Encode(JSON.stringify(parts))).slice(0, 16);
 }
 
@@ -174,7 +175,7 @@ async function stands(host: Host, kept: Kept): Promise<boolean> {
   } catch (caught) {
     if (blobGone(caught)) return false;
   }
-  if (await reachesMembers(host)) return true;
+  if (await accountConfigured(host)) return true;
   const closed = await restrictedItems(host.kv);
   return kept.sets.every((set) => !closed.has(set) || kept.closed?.includes(set) === true);
 }
@@ -193,7 +194,7 @@ async function gamesStep(host: Host, slug: string, basis: string, prior: Run | n
   const run: Run = prior ?? { basis, at: 0, refs: [], torrents: [], bucket: 0, inPacks: {} };
   const store = new IndexStore(host.kv, host);
   const meta = await adoptPrebuilt(host, store, prebuiltBase(INGEST_FORMAT), INGEST_FORMAT, slug);
-  const closed = (await reachesMembers(host)) ? new Set<string>() : await restrictedItems(host.kv);
+  const closed = (await accountConfigured(host)) ? new Set<string>() : await restrictedItems(host.kv);
   const save = async (rows: readonly string[]): Promise<string> => {
     if (rows.length > 0) run.refs.push(await blobs.putText(`stock-${slug}-part-${run.refs.length}.txt`, rows.join("\n"), { temporary: true }));
     await host.kv.put(`${RUN}${slug}`, JSON.stringify(run));
@@ -253,7 +254,7 @@ async function gamesStep(host: Host, slug: string, basis: string, prior: Run | n
   }
   for (const [key, game] of games) if (game[0] > 0 || game[1] !== null || key.includes("|")) out.set(key, JSON.stringify(game));
   const head: StockHead = {
-    v: 1, slug, signedIn: await reachesMembers(host), sources: CENSUS_SOURCES.map((source) => SOURCE_NAMES[source]),
+    v: 1, slug, signedIn: await accountConfigured(host), sources: CENSUS_SOURCES.map((source) => SOURCE_NAMES[source]),
     from: { copies: SOURCE_NAMES["archive.org"], torrents: SOURCE_NAMES.Minerva },
     archives: await indexer.archiveCount(slug), torrents: run.torrents,
   };

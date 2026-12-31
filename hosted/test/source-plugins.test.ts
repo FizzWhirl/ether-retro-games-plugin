@@ -211,7 +211,7 @@ describe("the source plugin", () => {
     await host.kv.put(RESTRICTED_KEY, JSON.stringify(["set-one"]));
     assert.deepEqual((await placesFor(WANTED)).places, ["a set-two/Example Quest (USA).7z"]);
     const stock = { query: "x", category: "1000", lookup: "stock", "lookup.platforms0": "snes" };
-    await call("/ether/search", { ...stock, "lookup.account": "yes" });
+    await call("/ether/search", { ...stock, "lookup.account": "a-key" });
     assert.ok((await placesFor(WANTED)).places.includes("a- set-one/Example Quest (USA).zip"));
     await call("/ether/search", stock);
     assert.equal((await placesFor(WANTED)).places.length, 1);
@@ -290,7 +290,7 @@ describe("the source plugin", () => {
     const { ingestable } = await import("../src/routes/jobs.ts");
     const blobs = new BlobStore(host, LIBRARY_KEY);
     for (const { slug } of ingestable()) if (slug !== "acpc") await new CollectionIndexer(host.kv, { blobs }).build(slug, []);
-    await call("/ether/search", { query: "x", category: "1000", lookup: "stock", "lookup.platforms0": "acpc", "lookup.account": "yes" });
+    await call("/ether/search", { query: "x", category: "1000", lookup: "stock", "lookup.platforms0": "acpc", "lookup.account": "a-key" });
     let step: { done?: boolean; continuation?: unknown } = {};
     let steps = 0;
     do step = (await handle({ method: "POST", path: "/ether/job/index", body: JSON.stringify({ continuation: step.continuation }) } as never)).body as never; while (step.done !== true && ++steps < 12);

@@ -30,6 +30,7 @@ import {
 import { setQuery, siblingNames } from "../src/providers/archiveorg.ts";
 import { LIBRARY_KEY } from "../src/library.ts";
 import { utf8Encode } from "../src/sources/bytes.ts";
+import { offered, placesOf } from "../src/intake/offered.ts";
 
 const ROM = utf8Encode("the catalogued bytes");
 
@@ -749,6 +750,16 @@ describe("a Romhacking.net file by name", () => {
     const other = "Fire Emblem - Seisen no Keifu (Japan) (En)";
     const found = await indexedArchive(host, "snes", other, `${other}.sfc`, undefined, false, "translation");
     assert.notEqual(found, null);
+  });
+
+  it("is offered to the library as a job's to patch, without the archive named like it", async () => {
+    clearParsedBuckets();
+    const host = new MemoryHost();
+    const name = "Example Quest (USA)";
+    await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).build("snes", [{ identifier: "translations", files: [{ name: `${name}.zip`, size: 900_000 }] }]);
+    const ask = { platform: "snes", title: name, part: { rom: `${name}.sfc`, sha1: "", crc32: "0a1b2c3d", size: 1_048_576, kind: "hack" as const } };
+    assert.equal((await placesOf(host, ask)).length, 1);
+    assert.deepEqual(await offered(host, ask, Date.now() + 8_000), { torrents: [], places: [], preparable: true });
   });
 });
 

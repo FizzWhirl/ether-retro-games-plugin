@@ -119,6 +119,11 @@ export const REFUSED_RETRY_MS = 10 * 60_000;
  */
 export const SIGN_IN_BACKOFF_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000, 120_000];
 /**
+ * How long to leave it after the Internet Archive answers a login with 429, whoever needs the account: seen 2027-01-01
+ * after eight logins in half a minute, and each further try kept the limit up.
+ */
+export const LIMITED_RETRY_MS = 60_000;
+/**
  * The pauses before each sign-in a job makes when its item needs the account and there is no
  * session: the first at once, then after these. Each starts only if it fits before the deadline.
  */
@@ -195,7 +200,7 @@ export type LoginResult =
   /** The request did not complete. */
   | { kind: "unreachable"; detail: string }
   /** It answered, but not in the documented shape. */
-  | { kind: "unexpected"; detail: string };
+  | { kind: "unexpected"; detail: string; limited?: true };
 
 /** True for archive.org and its subdomains, and nothing that merely contains the name. */
 export function isArchiveUrl(url: string): boolean {
@@ -277,6 +282,8 @@ interface SessionEntry {
   failures: number;
   /** Whether the last failure was a refusal of the email or password. */
   refused: boolean;
+  /** Whether it was of so many logins, which one more would only prolong. */
+  limited: boolean;
   /** The last failure in words, without a credential. */
   why: string | null;
   pending: Promise<ArchiveSession | null> | null;
@@ -312,7 +319,7 @@ function keyOf(credentials: Credentials): string {
 function entryFor(credentials: Credentials): SessionEntry {
   const key = keyOf(credentials);
   if (entry === null || entry.key !== key) {
-    entry = { key, session: null, retryAt: null, failures: 0, refused: false, why: null, pending: null };
+    entry = { key, session: null, retryAt: null, failures: 0, refused: false, limited: false, why: null, pending: null };
   }
   return entry;
 }
@@ -390,6 +397,7 @@ export async function logIn(host: Host, credentials: Credentials, now: () => num
     return { kind: "unreachable", detail: caught instanceof Error ? caught.message : String(caught) };
   }
 
+  if (response.status === 429) return { kind: "unexpected", detail: "it answered 429: too many sign-ins", limited: true };
   let answer: unknown;
   try {
     answer = JSON.parse(bodyText(response));
@@ -428,9 +436,10 @@ async function loginInto(host: Host, credentials: Credentials, target: SessionEn
     target.session = null;
     const why = result.kind === "refused" ? `refused (${result.reason})` : result.detail;
     target.refused = result.kind === "refused";
+    target.limited = result.kind === "unexpected" && result.limited === true;
     target.why = why;
-    let wait = REFUSED_RETRY_MS;
-    if (!target.refused) {
+    let wait = target.limited ? LIMITED_RETRY_MS : REFUSED_RETRY_MS;
+    if (!target.refused && !target.limited) {
       wait = SIGN_IN_BACKOFF_MS[Math.min(target.failures, SIGN_IN_BACKOFF_MS.length - 1)]!;
       target.failures += 1;
     }
@@ -456,6 +465,7 @@ function adopt(target: SessionEntry, session: ArchiveSession): void {
   target.retryAt = null;
   target.failures = 0;
   target.refused = false;
+  target.limited = false;
   target.why = null;
 }
 
@@ -475,14 +485,14 @@ async function sessionFor(host: Host, credentials: Credentials, now: () => numbe
 /**
  * A session for something that **needs** the account, now: signs in even while a failed login's
  * wait runs, and, from a call that may wait, tries again after each of {@link SIGN_IN_RETRY_WAITS_MS}
- * while the deadline leaves room. A refused password is not retried: it will not fix itself.
+ * while the deadline leaves room. A refused password is not retried: it will not fix itself, nor is a login refused for being one too many.
  */
 async function insistentSession(host: Host, credentials: Credentials, now: () => number): Promise<ArchiveSession | null> {
   const target = entryFor(credentials);
   const call = callByHost.get(host);
   for (let attempt = 0; attempt < SIGN_IN_RETRY_WAITS_MS.length; attempt += 1) {
     if (target.session !== null) return target.session;
-    if (target.refused && backingOff(target, now)) return null;
+    if ((target.refused || target.limited) && backingOff(target, now)) return null;
     const wait = SIGN_IN_RETRY_WAITS_MS[attempt]!;
     if (wait > 0) {
       // A viewer call never waits, and a call with no way to wait tries only once.
@@ -510,9 +520,21 @@ export async function archiveAuthHeaders(host: Host, url: string, now: () => num
   return authHeadersFor(url, await sessionFor(host, credentials, now));
 }
 
+let elsewhere: (host: Host) => Promise<boolean> = async () => false;
+
+/** The source plugin has what needs an account got by the library, with the library's (`editions/members.ts`). */
+export function accountElsewhere(has: typeof elsewhere): void {
+  elsewhere = has;
+}
+
 /** Whether an email and a password are saved. Reads settings and the secret; never signs in. */
 export async function accountConfigured(host: Host): Promise<boolean> {
-  return (await credentialsOf(host)) !== null;
+  return (await credentialsOf(host)) !== null || (await elsewhere(host));
+}
+
+/** Whether the account can be used now: signs in when there is no session ({@link sessionForSources}). */
+export async function accountUsable(host: Host): Promise<boolean> {
+  return (await elsewhere(host)) || (await sessionForSources(host, Date.now, { insist: true })) !== null;
 }
 
 /**
@@ -637,6 +659,16 @@ export async function signSources<T extends SignableSource>(host: Host, sources:
   }
 }
 
+function heldSession(credentials: Credentials | null, now: () => number): ArchiveSession | null {
+  const held = credentials !== null && entry !== null && entry.key === keyOf(credentials) ? entry.session : null;
+  return held === null || now() - held.obtainedAt >= SIGNED_SESSION_MAX_AGE_MS ? null : held;
+}
+
+/** Whether this instance is signed in now, so that a request needs no login first. */
+export async function sessionHeld(host: Host, now: () => number = Date.now): Promise<boolean> {
+  return heldSession(await credentialsOf(host), now) !== null;
+}
+
 /**
  * Sign sources with a session this instance **already holds**, never signing in (ADR-0032).
  *
@@ -648,9 +680,8 @@ export async function signSources<T extends SignableSource>(host: Host, sources:
 export async function signWithHeldSession<T extends SignableSource>(host: Host, sources: readonly T[], now: () => number = Date.now): Promise<T[] | null> {
   try {
     const credentials = await credentialsOf(host);
-    if (credentials === null) return null;
-    const held = entry !== null && entry.key === keyOf(credentials) ? entry.session : null;
-    if (held === null || now() - held.obtainedAt >= SIGNED_SESSION_MAX_AGE_MS) return null;
+    const held = heldSession(credentials, now);
+    if (credentials === null || held === null) return null;
     return sources.map((source) => signSource(source, held, { now, password: credentials.password }));
   } catch {
     return null;

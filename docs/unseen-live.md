@@ -4,6 +4,8 @@
 measurements: search it for the feature or platform you are working on rather than reading it through.
 Move an entry to status.md's "Working" list once it has been seen on a device, and delete it here.*
 
+- **One Internet Archive sign-in for both plugins** (2027-01-01, [ADR-0128](adr/0128-a-marketplace-version-and-a-source-plugin.md),
+  decision 12). MEMBERS_RESULT
 - **The Marketplace version searching the Internet Archive** (2026-12-31, [ADR-0128](adr/0128-a-marketplace-version-and-a-source-plugin.md),
   decisions 10 to 12). Alone on a new install of a test Ether, with no account and nine platforms: a game could be downloaded within
   minutes, and each platform's sets took 3 to 25 minutes to read (15,773 archives for Game Boy, 109,557 for Mega Drive). Of 70 games picked at

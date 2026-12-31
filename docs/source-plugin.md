@@ -16,12 +16,9 @@ It isn't part of the Marketplace: you install it from this page, and the Marketp
    ```
    https://github.com/FizzWhirl/ether-retro-games-plugin/releases/download/sources/sources.etherpkg
    ```
-3. Run its setup:
-   1. **Sign in to the Internet Archive** (optional). Only a few patched games need it: every other game uses the account you
-      signed in with in Retro Games.
-   2. **Get the download lists.** This starts by itself once the plugin is installed and runs in the background: the main
-      cartridge consoles take about half an hour, and the rest a few hours. Each platform works as soon as its list is read.
-      Smaller copies, updates and DLC follow once it has compared the list with the catalogue.
+3. Let it get the download lists. This starts by itself once the plugin is installed and runs in the background: the main
+   cartridge consoles take about half an hour, and the rest a few hours. Each platform works as soon as its list is read.
+   Smaller copies, updates and DLC follow once it has compared the list with the catalogue.
 
 Then download games on your device as usual. There is nothing to choose: Retro Games asks every source plugin you have.
 
@@ -40,7 +37,8 @@ Then download games on your device as usual. There is nothing to choose: Retro G
 | Updates and DLC | | Yes | Yes |
 | Updates | By Ether | By you: **Check for updates** in the plugin's menu | The same, if installed from its GitHub link |
 
-Many disc games are only available to members of the Internet Archive, so sign in to it in the Retro Games setup.
+Many disc games are only available to members of the Internet Archive, so sign in to it in the Retro Games setup. One sign-in
+serves both plugins: Retro Games Sources never sees it, and has Retro Games download what needs it.
 
 To move from the Marketplace version to the full plugin, install the full package over it. Your saves and settings stay.
 
@@ -83,7 +81,7 @@ A file that the Internet Archive keeps needs no listing: name the release's `id`
 Retro Games gets it from there itself, with the owner's account. `<how>` is `f` for the file as it is, `m` for a member of a ZIP (`Pack.zip/Game.sfc`) with the
 file's checksum, or `a` for an archive of the game. Add a `-` after the letter for an item that only members may download from.
 For `f`, when the file has another of the SHA-1s in `lookup.check` than the first, put that one's place in the list after
-the letter, counting from 0 (`at.f1.<item>/<path>`). With `lookup.account` in a `stock` lookup, the owner has an account.
+the letter, counting from 0 (`at.f1.<item>/<path>`). `lookup.account` is `yes` in a `stock` lookup when the owner has an account.
 
 You may begin a listed file's path with where the copy came from and a `¦` (`Internet Archive¦Game.zip/*`), which History then shows.
 

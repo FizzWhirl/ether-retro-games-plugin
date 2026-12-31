@@ -12,6 +12,7 @@ import { base64Decode, utf8Decode } from "../sources/bytes.ts";
 import { forgetNoSource, noSourceKey, rememberNoSource } from "../intake/no-source.ts";
 import { askAhead, debridCopy, fetchFromSourcePlugins, foundNoneLately, fromSourcePlugins, JOB_SEARCH_MS, noteOffer, searchCopies, StillPreparing, wantedNow, yetToAnswer } from "../intake/source-plugins.ts";
 import { ArchiveOrgProvider } from "../providers/archiveorg.ts";
+import { serveMembers } from "./members-library.ts";
 import { eachArchive, livePlaces, passPlaces, placesIndex } from "./places.ts";
 import { debridAnswer, decideCopy, heldQuicker, listedCopySource, prepareListedCopy, type ListedDecision } from "../intake/listed-copy.ts";
 import { currentSources, indexerChoice, type PlayHints } from "../intake/play.ts";
@@ -127,6 +128,8 @@ export async function askForNext(host: Host, body: string, platformSlug: string,
  */
 export async function waitForSource(host: Host, caught: unknown, body: string, hints: PlayHints | null): Promise<Response> {
   if (!(caught instanceof StillPreparing)) throw caught;
+  // It may be waiting for this plugin, whose own job for it cannot start while others fill Ether's places.
+  await serveMembers(host).catch(() => undefined);
   const { unanswered, asked = 0, ...continuation } = (safeJson(body) as { continuation?: { unanswered?: number; asked?: number } } | null)?.continuation ?? {};
   const since = caught.started ? undefined : (unanswered ?? Date.now());
   if (since !== undefined && Date.now() - since > UNANSWERED_MS) {

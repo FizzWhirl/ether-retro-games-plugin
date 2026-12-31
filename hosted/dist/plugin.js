@@ -1654,6 +1654,7 @@
   var CHECK_URL = "https://archive.org/services/user.php?op=whoami";
   var REFUSED_RETRY_MS = 10 * 6e4;
   var SIGN_IN_BACKOFF_MS = [5e3, 15e3, 3e4, 6e4, 12e4];
+  var LIMITED_RETRY_MS = 6e4;
   var SIGN_IN_RETRY_WAITS_MS = [0, 2e3, 5e3];
   var RELOGIN_MIN_AGE_MS = 10 * 6e4;
   var JOB_SIGN_IN_TIMEOUT_MS = 3e4;
@@ -1710,7 +1711,7 @@ ${credentials.password}`;
   function entryFor(credentials) {
     const key = keyOf(credentials);
     if (entry === null || entry.key !== key) {
-      entry = { key, session: null, retryAt: null, failures: 0, refused: false, why: null, pending: null };
+      entry = { key, session: null, retryAt: null, failures: 0, refused: false, limited: false, why: null, pending: null };
     }
     return entry;
   }
@@ -1765,6 +1766,7 @@ ${credentials.password}`;
     } catch (caught) {
       return { kind: "unreachable", detail: caught instanceof Error ? caught.message : String(caught) };
     }
+    if (response.status === 429) return { kind: "unexpected", detail: "it answered 429: too many sign-ins", limited: true };
     let answer;
     try {
       answer = JSON.parse(bodyText(response));
@@ -1801,9 +1803,10 @@ ${credentials.password}`;
       target.session = null;
       const why = result.kind === "refused" ? `refused (${result.reason})` : result.detail;
       target.refused = result.kind === "refused";
+      target.limited = result.kind === "unexpected" && result.limited === true;
       target.why = why;
-      let wait = REFUSED_RETRY_MS;
-      if (!target.refused) {
+      let wait = target.limited ? LIMITED_RETRY_MS : REFUSED_RETRY_MS;
+      if (!target.refused && !target.limited) {
         wait = SIGN_IN_BACKOFF_MS[Math.min(target.failures, SIGN_IN_BACKOFF_MS.length - 1)];
         target.failures += 1;
       }
@@ -1826,6 +1829,7 @@ ${credentials.password}`;
     target.retryAt = null;
     target.failures = 0;
     target.refused = false;
+    target.limited = false;
     target.why = null;
   }
   function backingOff(target, now) {
@@ -1842,7 +1846,7 @@ ${credentials.password}`;
     const call = callByHost.get(host);
     for (let attempt = 0; attempt < SIGN_IN_RETRY_WAITS_MS.length; attempt += 1) {
       if (target.session !== null) return target.session;
-      if (target.refused && backingOff(target, now)) return null;
+      if ((target.refused || target.limited) && backingOff(target, now)) return null;
       const wait = SIGN_IN_RETRY_WAITS_MS[attempt];
       if (wait > 0) {
         if (call === void 0 || call.viewer || call.pause === void 0) return null;
@@ -1861,8 +1865,12 @@ ${credentials.password}`;
     if (credentials === null) return EMPTY;
     return authHeadersFor(url, await sessionFor(host, credentials, now));
   }
+  var elsewhere = async () => false;
   async function accountConfigured(host) {
-    return await credentialsOf(host) !== null;
+    return await credentialsOf(host) !== null || await elsewhere(host);
+  }
+  async function accountUsable(host) {
+    return await elsewhere(host) || await sessionForSources(host, Date.now, { insist: true }) !== null;
   }
   async function sessionForSources(host, now = Date.now, options = {}) {
     const credentials = await credentialsOf(host);
@@ -1932,12 +1940,15 @@ ${credentials.password}`;
       return [...sources];
     }
   }
+  function heldSession(credentials, now) {
+    const held2 = credentials !== null && entry !== null && entry.key === keyOf(credentials) ? entry.session : null;
+    return held2 === null || now() - held2.obtainedAt >= SIGNED_SESSION_MAX_AGE_MS ? null : held2;
+  }
   async function signWithHeldSession(host, sources, now = Date.now) {
     try {
       const credentials = await credentialsOf(host);
-      if (credentials === null) return null;
-      const held2 = entry !== null && entry.key === keyOf(credentials) ? entry.session : null;
-      if (held2 === null || now() - held2.obtainedAt >= SIGNED_SESSION_MAX_AGE_MS) return null;
+      const held2 = heldSession(credentials, now);
+      if (credentials === null || held2 === null) return null;
       return sources.map((source) => signSource(source, held2, { now, password: credentials.password }));
     } catch {
       return null;
@@ -8419,12 +8430,8 @@ ${credentials.password}`;
   }
   async function beyondAccount(host, identifier) {
     if (!(await restrictedItems(host.kv)).has(identifier)) return false;
-    return !await reachesMembers(host);
+    return !await accountConfigured(host).catch(() => false);
   }
-  async function reachesMembers(host) {
-    return await accountConfigured(host).catch(() => false) || await elsewhere(host);
-  }
-  var elsewhere = async () => false;
   async function noteRefusal(kv, url, caught) {
     const identifier = identifierOf(url);
     if (identifier !== null && refusalInError(caught) !== null) await noteRestriction(kv, identifier, true);
@@ -8631,17 +8638,21 @@ ${credentials.password}`;
     }
     return directoryEntries(directory);
   }
-  async function dataOffsetOf(file, entry2, label) {
-    const header = (await file.read(`${entry2.localOffset}-${entry2.localOffset + 29}`)).bytes;
-    if (header.length < 30 || viewOf(header).getUint32(0, true) !== LOCAL_SIG) throw new Error(`${label}: no local header where the directory says`);
-    return entry2.localOffset + 30 + viewOf(header).getUint16(26, true) + viewOf(header).getUint16(28, true);
+  var EXTRA_BYTES = 1024;
+  async function compressedInto(out, at, file, entry2, label) {
+    const ask2 = Math.min(RANGE_CHUNK_BYTES, 30 + entry2.name.length + EXTRA_BYTES + entry2.compressedSize);
+    const { bytes } = await file.read(`${entry2.localOffset}-${entry2.localOffset + ask2 - 1}`);
+    if (bytes.length < 30 || viewOf(bytes).getUint32(0, true) !== LOCAL_SIG) throw new Error(`${label}: no local header where the directory says`);
+    const start = 30 + viewOf(bytes).getUint16(26, true) + viewOf(bytes).getUint16(28, true);
+    const held2 = bytes.subarray(start, start + entry2.compressedSize);
+    out.set(held2, at);
+    await file.readInto(out, at + held2.length, entry2.localOffset + start + held2.length, entry2.compressedSize - held2.length);
   }
   async function oneEntryZip(file, entry2, inner, label) {
-    const dataOffset = await dataOffsetOf(file, entry2, label);
     const nameBytes = utf8Encode(inner);
     const zip = new Uint8Array(30 + nameBytes.length + entry2.compressedSize + 46 + nameBytes.length + 22);
     writeOneEntryHeaders(zip, entry2, nameBytes, entry2.compressedSize);
-    await file.readInto(zip, 30 + nameBytes.length, dataOffset, entry2.compressedSize);
+    await compressedInto(zip, 30 + nameBytes.length, file, entry2, label);
     return zip;
   }
   async function rangedZipMember(host, blobs, url, member, name) {
@@ -8674,7 +8685,7 @@ ${credentials.password}`;
     }
     if (entry2.method === 0) {
       const data = new Uint8Array(entry2.compressedSize);
-      await file.readInto(data, 0, await dataOffsetOf(file, entry2, member), entry2.compressedSize);
+      await compressedInto(data, 0, file, entry2, member);
       return { blob: await blobs.putTemporary(name, data), size: data.length };
     }
     const zip = await oneEntryZip(file, entry2, "member", member);
@@ -27872,7 +27883,7 @@ ${zip}`;
   }
   function accountAccess(host, options) {
     let answer = null;
-    const reachable = () => answer ??= (options.signIn ? sessionForSources(host, Date.now, { insist: true }).then((session2) => session2 !== null) : accountConfigured(host)).catch(() => false);
+    const reachable = () => answer ??= (options.signIn ? accountUsable(host) : accountConfigured(host)).catch(() => false);
     const reason = async (label) => {
       const saved = await accountConfigured(host).catch(() => false);
       return needsAccountReason(label, saved ? accountNote() ?? "the sign-in did not succeed" : null);
@@ -28848,7 +28859,7 @@ ${zip}`;
       const options = [];
       for (const indexer of listed?.indexers ?? []) {
         const value = indexer.indexerId || indexer.indexer;
-        if (value) options.push({ value, label: indexer.indexer || value });
+        if (value && value !== `plugin:${PLUGIN_ID}`) options.push({ value, label: indexer.indexer || value });
       }
       return options;
     } catch {

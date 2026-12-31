@@ -5,7 +5,7 @@
 // from itself (`Place`). One release more is a job's, for what the library cannot get (`prepared.ts`). Another job reads where every platform's games
 // are kept, so an answer needs no fetch. The `bios` lookup lists the BIOS files it can get (`bios-shelf.ts`).
 
-import { etherHost, withWriteRetry, spinWait, type Host } from "../host.ts";
+import { etherHost, withWriteRetry, type Host } from "../host.ts";
 import { pageResponse, type Response } from "../http.ts";
 import { deadlineMsFor } from "../intake/budget.ts";
 import { alsoKeep, keepVerifiedGuard, keptRefs } from "../intake/keep.ts";
@@ -18,8 +18,7 @@ import { CollectionIndexer } from "../providers/collections.ts";
 import type { Context } from "../romm/routes.ts";
 import { headerMap, splitPath, type RawRequest } from "../routes/envelope.ts";
 import { buildPlatformIndex, ingestable } from "../routes/jobs.ts";
-import { setupAccountTest } from "../routes/owner.ts";
-import { accountConfigured, accountRefused, bindCall, signSources, type SignableSource } from "../sources/archive-account.ts";
+import { accountConfigured, accountElsewhere } from "../sources/archive-account.ts";
 import { BlobStore, setCacheWriteGuard } from "../sources/blob.ts";
 import { utf8Encode } from "../sources/bytes.ts";
 import { setKeptRefs } from "../sources/discard.ts";
@@ -29,12 +28,12 @@ import { readFileDigests } from "../sources/minerva-page.ts";
 import { MINERVA_SITE } from "../sources/extras-sources.ts";
 import { isDiscPlatform } from "../sources/platforms.ts";
 import { repairRRoms } from "../sources/rroms.ts";
-import { downloadedElsewhere } from "../sources/restricted.ts";
 import { sha1Hex } from "../sources/sha1.ts";
 import { biosStreams, biosFiles, biosUrlOf, isBiosRelease } from "./bios-shelf.ts";
+import { withMembersItems } from "./members-client.ts";
 import { OUTCOMES, PREPARE_JOB, heldFile, prepareStep, preparedCopy, preparedFiles } from "./prepared.ts";
 import { placeId, STOCK_FIELDS, STOCK_LOOKUP, STOCK_PREFIX, SUM_RELEASE, withOrigin } from "./stock.ts";
-import { RUN, STOCK, libraryHasAccount, noteListed, platformsListed, stockFiles, stockRef, stockStep, stockStreams } from "./stock-build.ts";
+import { RUN, STOCK, libraryAccount, noteListed, platformsListed, stockFiles, stockRef, stockStep, stockStreams } from "./stock-build.ts";
 
 const NAME = "Retro Games Sources";
 /** One file asked for, under the day it was, so that old ones are deleted by their key alone. */
@@ -58,7 +57,7 @@ const ANSWER_MS = 8_000;
 // As the full plugin's `plugin.ts`: what is still named is opened before a large download, so the cache lets go of
 // other files first, and what nothing names is deleted.
 alsoKeep({ warm: [STOCK], held: [RUN] });
-downloadedElsewhere(libraryHasAccount);
+accountElsewhere(async (host) => (await libraryAccount(host)) !== null);
 setCacheWriteGuard(keepVerifiedGuard);
 setKeptRefs(keptRefs);
 
@@ -105,7 +104,7 @@ async function want(host: Host, platform: string): Promise<void> {
 async function search(host: Host, get: (key: string) => string, until: number): Promise<Response> {
   if (get("lookup") === "bios") return answer(200, { streams: biosStreams(NAME, get("lookup.file")) });
   if (get("lookup") === STOCK_LOOKUP) {
-    await noteListed(host, STOCK_FIELDS.flatMap((field) => get(`lookup.${field}`).split(",")).filter(Boolean), get("lookup.account") === "yes");
+    await noteListed(host, STOCK_FIELDS.flatMap((field) => get(`lookup.${field}`).split(",")).filter(Boolean), get("lookup.account"));
     return answer(200, { streams: await stockStreams(host, NAME) });
   }
   const ask = get("lookup") === "rom" ? askOf(get) : null;
@@ -159,8 +158,7 @@ async function open(host: Host, id: string, file: string): Promise<Response> {
   const copy = ask === null ? (isBiosRelease(id) ? biosUrlOf(id) : null) : await preparedCopy(host, ask);
   if (copy !== null && "blob" in copy) return answer(200, { blobRef: copy.blob });
   if (copy === null) return answer(404, { error: { code: "not_offered", message: "This copy is no longer offered" } });
-  const [signed] = await signSources<SignableSource>(host, [{ url: copy.url }]);
-  return answer(200, { url: signed!.url, ...(signed!.headers === undefined ? {} : { headers: signed!.headers }) });
+  return answer(200, { url: copy.url });
 }
 
 /** One step of the job Ether runs for a release whose listing said *pending*: it names the release in the call. */
@@ -229,8 +227,7 @@ async function readSoFar(host: Host): Promise<string | null> {
 async function test(host: Host): Promise<Response> {
   const read = await readSoFar(host);
   if (read === null) return answer(200, { ok: true, message: "Working. The first list is still being read." });
-  const refused = (await accountRefused(host)) ? " The Internet Archive refused your sign-in: check the email and password." : "";
-  return answer(200, { ok: true, message: `Working. ${read}${refused}` });
+  return answer(200, { ok: true, message: `Working. ${read}` });
 }
 
 /** Passes at once: Ether starts the reading itself within seconds of installing, and nobody has to wait for it here. */
@@ -244,8 +241,8 @@ export async function handle(request: RawRequest): Promise<Response> {
   const headers = headerMap(request.headers);
   const deadlineAt = Date.now() + deadlineMsFor(route, headers);
   const job = route.startsWith("/ether/job/");
-  const host = withWriteRetry(etherHost(), { deadlineAt, retry: job });
-  bindCall(host, { deadlineAt, viewer: !job, pause: spinWait });
+  const own = withWriteRetry(etherHost(), { deadlineAt, retry: job });
+  const host = withMembersItems(own, async () => await libraryAccount(own), deadlineAt);
   const asked = { ...(query as unknown as Record<string, unknown>), ...((request.query ?? {}) as Record<string, unknown>) };
   const get = (key: string): string => {
     const value = asked[key];
@@ -265,9 +262,6 @@ export async function handle(request: RawRequest): Promise<Response> {
     if (route === "/ether/configure") return answer(200, { errors: {} });
     if (route === "/ether/test") return await test(host);
     if (route === "/ether/v1/setup/index/test") return await indexStep(host);
-    if (route === "/ether/v1/setup/account/test") {
-      return (await accountConfigured(host)) ? await setupAccountTest(ctx) : answer(200, { ok: false, detail: "Enter your email address and password first." });
-    }
     return answer(404, { error: { code: "not_found", message: `No route ${route}` } });
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : String((caught as { message?: unknown })?.message ?? caught);

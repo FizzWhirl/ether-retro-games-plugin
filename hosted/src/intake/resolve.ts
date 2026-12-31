@@ -47,7 +47,7 @@ import { sizeWords } from "../numbers.ts";
 import { viewerDownloadBytes } from "./budget.ts";
 import { archiveMime, decisionFor, provenWords, servesCopy, servesWhole, type ListedDecision } from "./listed-copy.ts";
 import { badPackMembers, choosePackMember, earlyPackSource, packOrigin, rememberBadPackMember } from "./early-pack.ts";
-import { accountConfigured, accountNote, sessionForSources, signSources, signWithHeldSession, withArchiveAccount } from "../sources/archive-account.ts";
+import { accountConfigured, accountNote, accountUsable, sessionForSources, signSources, signWithHeldSession, withArchiveAccount } from "../sources/archive-account.ts";
 import { needsAccountReason, restrictedItems } from "../sources/restricted.ts";
 import { failedStreamUrl, forgetUnfetched, noteAbsent, noteOffered, noteUnread, passedBy, rememberRemote, streamGate, type RemoteRecord } from "../sources/remote-streams.ts";
 import { baseOf, extensionOf } from "../sources/names.ts";
@@ -653,7 +653,7 @@ function accountAccess(host: Host, options: { signIn: boolean }): { reachable: (
   let answer: Promise<boolean> | null = null;
   const reachable = (): Promise<boolean> =>
     (answer ??= (options.signIn
-      ? sessionForSources(host, Date.now, { insist: true }).then((session) => session !== null)
+      ? accountUsable(host)
       : accountConfigured(host)
     ).catch(() => false));
   const reason = async (label: string): Promise<string> => {
