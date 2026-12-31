@@ -80,7 +80,8 @@ interface Candidate {
 
 interface Found {
   candidates?: Candidate[];
-  indexers?: Array<{ indexerId?: string }>;
+  /** `status`: `answered`, `pending`, `timed_out`, `skipped` or `error`. */
+  indexers?: Array<{ indexerId?: string; status?: string }>;
   /** Those still searching when the first results came. */
   pending?: unknown[];
 }
@@ -175,7 +176,11 @@ export async function searchSources(host: Host, query: string, lookup: { type: s
 async function search(host: Host, wanted: WantedFile, skip: readonly string[], timeoutMs: number): Promise<{ candidates: Candidate[]; waiting: boolean }> {
   const query = `${wanted.title || wanted.part.rom} ${wanted.platformSlug}`;
   const found = await searchSources(host, query, { type: ROM_LOOKUP, fields: lookupFields(wanted) }, skip, timeoutMs);
-  return { candidates: (found.candidates ?? []).filter(answers).slice(0, MAX_COPIES), waiting: (found.pending ?? []).length > 0 };
+  return {
+    candidates: (found.candidates ?? []).filter(answers).slice(0, MAX_COPIES),
+    // One that could not answer this time may have the file.
+    waiting: (found.pending ?? []).length > 0 || (found.indexers ?? []).some(({ status }) => status === "timed_out" || status === "error"),
+  };
 }
 
 /** The files of a source plugin's release, or `preparing` while it is still getting them. */

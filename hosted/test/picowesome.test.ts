@@ -62,6 +62,9 @@ describe("PICOwesome's carts", () => {
     const [found] = await provider.candidates("Celeste", "Celeste (v1.0).p8");
     assert.equal(found?.url, MEMBER_URL);
     assert.equal(found?.size, CART.length);
+    const listed = fetched.length;
+    assert.deepEqual(await new PicowesomeProvider(host).candidates("Celeste", "Celeste (v1.0).p8"), [found]);
+    assert.equal(fetched.length, listed, "another instance of the plugin reads the kept list");
   });
 });
 

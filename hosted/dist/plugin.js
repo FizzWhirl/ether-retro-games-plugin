@@ -8609,12 +8609,14 @@ ${credentials.password}`;
   async function readRange2(host, url, offset, length) {
     return (await new RangedFile(host, url).read(`${offset}-${offset + length - 1}`)).bytes;
   }
+  var DIRECTORY_MAX_BYTES = 24 * 1024 * 1024;
   async function directoryOf(file) {
     return await directoryFrom(file, await file.read(`-${TAIL_BYTES}`));
   }
   async function directoryFrom(file, tail) {
     if (!Number.isFinite(tail.total)) throw new Error(`a range of ${file.url} did not say the file's size`);
     const where = centralDirectoryOf(tail.bytes);
+    if (where.size > DIRECTORY_MAX_BYTES) throw new Error(`${file.url} has a directory of ${where.size} bytes, too large to read`);
     const tailStart = tail.total - tail.bytes.length;
     let directory;
     if (where.offset >= tailStart) {
@@ -9775,7 +9777,7 @@ ${credentials.password}`;
      * an item only signed-in users may download; Ether keeps the account on that redirect (#688).
      * Throws on a refusal or a failed read.
      */
-    async members(identifier, archive) {
+    async members(identifier, archive, { checksums = true } = {}) {
       const url = `${downloadUrl(identifier, archive)}/`;
       let response;
       try {
@@ -9794,7 +9796,7 @@ ${credentials.password}`;
       }
       if (response.status >= 400) throw new ArchiveOrgError(`${url} answered ${response.status}`, response.status === 429 || response.status >= 500);
       const listed = parseArchiveListing(response.bodyBase64 ? utf8Decode(decode(response.bodyBase64)) : response.body);
-      if (!listed.some((member) => looseMember(member.name))) return listed;
+      if (!checksums || !listed.some((member) => looseMember(member.name))) return listed;
       try {
         return await rangedZipFiles(this.host, downloadUrl(identifier, archive));
       } catch {
@@ -15320,6 +15322,7 @@ ${zip}`;
   var KEY5 = "picowesome";
   var PICOWESOME_ITEM = "picowesome-v-1.5-apr-12-2024";
   var PICOWESOME_ZIP = "PICOwesome v1.5 (apr-12-2024).zip";
+  var CARTS_KEY = "picowesome:v1:carts";
   function cartsByName(members) {
     const out = /* @__PURE__ */ new Map();
     for (const member of members) {
@@ -15349,9 +15352,26 @@ ${zip}`;
     holds(platformSlug, part) {
       return platformSlug === "pico-8" && /\.p8$/i.test(part.rom);
     }
-    /** The collection's carts by the catalogue's name, listed when first asked and again when stale. */
+    /**
+     * The collection's carts by the catalogue's name, listed when first asked and again when stale. Kept for every
+     * instance of the plugin: archive.org's listing is 1.8 MB and took a search 4 to 10 s of the 10 it has.
+     */
     async carts() {
-      return await this.listing.get(async () => cartsByName(await new ArchiveOrgProvider(this.host).members(PICOWESOME_ITEM, PICOWESOME_ZIP)));
+      return await this.listing.get(async () => {
+        const kept3 = await this.kept();
+        if (kept3 !== null && Date.now() - kept3.at < LISTING_TTL_MS2) return cartsByName(kept3.members);
+        const listed = cartsByName(await new ArchiveOrgProvider(this.host).members(PICOWESOME_ITEM, PICOWESOME_ZIP, { checksums: false }));
+        if (listed.size > 0) await this.host.kv.put(CARTS_KEY, JSON.stringify({ at: Date.now(), members: [...listed.values()].map(({ name, size }) => ({ name, size })) }));
+        return listed;
+      });
+    }
+    async kept() {
+      try {
+        const kept3 = JSON.parse(await this.host.kv.get(CARTS_KEY) ?? "null");
+        return Array.isArray(kept3?.members) ? kept3 : null;
+      } catch {
+        return null;
+      }
     }
     /** The cart of a `.p8` file, by name: none for any other file, so no other platform's play lists the ZIP. */
     async candidates(_title, wanted) {

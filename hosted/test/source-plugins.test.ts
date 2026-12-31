@@ -119,9 +119,13 @@ describe("the library's question to source plugins", () => {
   });
 
   it("asks again at once when a source plugin had not answered yet", async () => {
-    const { host, asked } = searching(({ kind }) => (kind === "indexer_search" ? { candidates: [], pending: [{ indexerId: "plugin:other.sources" }] } : {}));
-    for (let at = 0; at < 2; at++) assert.equal((await fromSourcePlugins(host, WANTED, [], Date.now() + 10_000))!.unanswered, true);
-    assert.equal(asked.filter(({ kind }) => kind === "indexer_search").length, 2);
+    const late = { indexerId: "plugin:other.sources" };
+    for (const answer of [{ pending: [late] }, { indexers: [{ ...late, status: "timed_out" }] }, { indexers: [{ ...late, status: "error" }] }]) {
+      forgetSourcePlugins();
+      const { host, asked } = searching(({ kind }) => (kind === "indexer_search" ? { candidates: [], ...answer } : {}));
+      for (let at = 0; at < 2; at++) assert.equal((await fromSourcePlugins(host, WANTED, [], Date.now() + 10_000))!.unanswered, true);
+      assert.equal(asked.filter(({ kind }) => kind === "indexer_search").length, 2);
+    }
   });
 
   it("streams a large plain file, and has an archive's member read whole", async () => {
@@ -273,6 +277,13 @@ describe("the source plugin", () => {
     assert.deepEqual((await call("/ether/search", { query: "example quest", category: "1000" })).body, { streams: [] });
     await call("/ether/search", lookup());
     assert.deepEqual(asked.filter(({ kind }) => kind === "indexer_search"), []);
+  });
+
+  it("reads the platforms the library lists before the others", async () => {
+    host.respond = ({ url }) => (/advancedsearch/.test(url) ? { status: 200, body: '{"response":{"numFound":0,"docs":[]}}' } : { status: 404, body: "" });
+    await call("/ether/search", { query: "x", category: "1000", lookup: "stock", "lookup.platforms0": "zxs" });
+    const { body } = await handle({ method: "POST", path: "/ether/job/index", body: "{}" } as never);
+    assert.match((body as unknown as { progress: string }).progress, /^Platform 1 of \d+, zxs:/);
   });
 
   it("goes on past platforms it cannot read, and says how many are left", async () => {

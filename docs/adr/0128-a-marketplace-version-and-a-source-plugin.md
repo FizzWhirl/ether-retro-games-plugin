@@ -72,6 +72,10 @@ both, and lets the library copy a release's file into its own cache. The two plu
    - Updates and DLC: the source plugin reads the sets' file lists; the library asks its own debrid service and matches the names.
    - Until a platform's text has come, its games are listed as the catalogue has them.
 
+10. **The Internet Archive stays in the source plugin.** A version that searched it without naming any item was built and tried on
+   2026-12-31. Ether's maintainer turned it down for the Marketplace the same day: such a search would
+   mostly find the commercial sets that were left out. In the source plugin, with the owner's own account, it is welcome.
+
 ## Consequences
 
 - With the Marketplace version alone, only TIC-80 games and what the owner's own indexers hold can be downloaded.

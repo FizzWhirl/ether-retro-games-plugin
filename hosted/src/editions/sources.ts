@@ -37,7 +37,7 @@ import { sha1Hex } from "../sources/sha1.ts";
 import { biosStreams, biosFiles, biosUrlOf, isBiosRelease } from "./bios-shelf.ts";
 import { COPIES, OUTCOMES, PREPARE_JOB, copyFiles, copyStep, dropCopies, heldCopy, heldFile, prepareStep, preparedCopy, preparedFiles } from "./prepared.ts";
 import { COPY_RELEASE, STOCK_FIELDS, STOCK_LOOKUP, STOCK_PREFIX, SUM_RELEASE, withOrigin } from "./stock.ts";
-import { RUN, STOCK, isStocked, noteListed, stockFiles, stockRef, stockStep, stockStreams } from "./stock-build.ts";
+import { RUN, STOCK, isStocked, noteListed, platformsListed, stockFiles, stockRef, stockStep, stockStreams } from "./stock-build.ts";
 
 const NAME = "Retro Games Sources";
 /** One file asked for and the copies offered of it, under the day they were, so that old ones are deleted by their key alone. */
@@ -273,7 +273,7 @@ interface ReadContinuation {
   settledAt?: number;
 }
 
-/** One step of the job: a platform's sets, the platforms asked for lately first and disc platforms last, then the torrent sets' listings. */
+/** One step of the job: a platform's sets, the platforms asked for lately first, then those the library lists, and disc platforms last of each, then the torrent sets' listings. */
 async function readStep(ctx: Context, body: string): Promise<Response> {
   const { host } = ctx;
   // Platforms whose sets could not be read, or whose list could not be worked out, this time: the next run of the job tries them again.
@@ -284,7 +284,8 @@ async function readStep(ctx: Context, body: string): Promise<Response> {
   // Disc platforms last: few of their games open where they are, and their lists are the longest.
   const known = ingestable().map(({ slug }) => slug).sort((a, b) => Number(isDiscPlatform(a)) - Number(isDiscPlatform(b)));
   const wanted = ((await stored<string[]>(host, WANTED)) ?? []).filter((slug) => known.includes(slug));
-  const slugs = [...new Set([...wanted, ...known])];
+  const listed = await platformsListed(host);
+  const slugs = [...new Set([...wanted, ...known.filter((slug) => listed.includes(slug)), ...known])];
   const workOut = async (most?: number): Promise<string | null> =>
     await stockStep(host, slugs, Date.now() + STOCK_SLICE_MS, new Set(wanted), most, { failed: notWorkedOut, settled }).catch((caught: unknown) => {
       console.log(`[stock] ${caught instanceof Error ? caught.message : String((caught as { message?: unknown })?.message ?? caught)}`);
