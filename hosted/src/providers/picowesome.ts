@@ -63,7 +63,8 @@ export class PicowesomeProvider {
 
   /** The collection's carts by the catalogue's name, listed when first asked and again when stale. */
   async carts(): Promise<Map<string, PackMember>> {
-    return await this.listing.get(async () => cartsByName(await new ArchiveOrgProvider(this.host).members(PICOWESOME_ITEM, PICOWESOME_ZIP)));
+    // Its few loose files are no carts: the 3.9 GB ZIP's own directory is not read for their checksums.
+    return await this.listing.get(async () => cartsByName(await new ArchiveOrgProvider(this.host).members(PICOWESOME_ITEM, PICOWESOME_ZIP, { checksums: false })));
   }
 
   /** The cart of a `.p8` file, by name: none for any other file, so no other platform's play lists the ZIP. */

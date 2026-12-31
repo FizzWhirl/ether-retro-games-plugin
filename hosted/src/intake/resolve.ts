@@ -244,6 +244,8 @@ export interface FileIndex extends Pick<CollectionIndexer, "readiness" | "lookup
    * job of a file that is streamed, as nothing else checks it before it plays.
    */
   published?(identifier: string, name: string, sha1: string): Promise<boolean>;
+  /** For such an index: the files said to be this one, where the catalogue has no SHA-1 to look one up by. */
+  unproven?(): Candidate[];
 }
 
 /** The platform's own index. */
@@ -614,7 +616,7 @@ export async function resolveItem(
 // @marketplace   const answer = await resolveMarketplace(host, blobs, Array.isArray(provider) ? provider : [provider],
 // @marketplace     request, checked.part, checked.expected, options, romMime(checked.part.rom), proofKey(checked.part),
 // @marketplace     () => answerFromVerified(host, request), (proof, record) => rememberVerified(host.kv, proof, record),
-// @marketplace     (index, search) => resolveTiers(host, blobs, search ? provider : [], { ...request, index }, options));
+// @marketplace     (index, search) => resolveTiers(host, blobs, search ? provider : [{ key: "places", candidates: async () => index.unproven() }], { ...request, index }, options));
 // @marketplace   return { ...answer, sources: await signSources(host, answer.sources) };
 // @marketplace }
 

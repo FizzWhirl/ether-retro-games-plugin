@@ -10,7 +10,7 @@ import type { Host } from "../host.ts";
 import { json, type Response } from "../http.ts";
 import { base64Decode, utf8Decode } from "../sources/bytes.ts";
 import { forgetNoSource, noSourceKey } from "../intake/no-source.ts";
-import { askAhead, debridCopy, fetchFromSourcePlugins, foundNoneLately, fromSourcePlugins, JOB_SEARCH_MS, noteOffer, searchCopies, StillPreparing, wantedNow } from "../intake/source-plugins.ts";
+import { askAhead, debridCopy, fetchFromSourcePlugins, foundNoneLately, fromSourcePlugins, JOB_SEARCH_MS, noteOffer, searchCopies, StillPreparing, wantedNow, yetToAnswer } from "../intake/source-plugins.ts";
 import { ArchiveOrgProvider } from "../providers/archiveorg.ts";
 import { eachArchive, livePlaces, passPlaces, placesIndex } from "./places.ts";
 import { debridAnswer, decideCopy, heldQuicker, listedCopySource, prepareListedCopy, type ListedDecision } from "../intake/listed-copy.ts";
@@ -164,7 +164,9 @@ export async function offeredCopies(host: Host, hints: PlayHints, title: string,
   if (part === undefined || hints.parts.length > 1 || hints.platformSlug === "" || hints.platformSlug === "tic-80") return null;
   try {
     const wanted = await wantedNow(host, { platformSlug: hints.platformSlug, title: title || part.rom, part });
-    if (foundNoneLately(wanted) || deadlineAt - Date.now() < LEAST_SEARCH_MS) return await fromSourcePlugins(host, wanted, skip, deadlineAt);
+    if (foundNoneLately(wanted)) return null;
+    // Too late to hear of a place, so not the time to have the source plugin get the file as well.
+    if (deadlineAt - Date.now() < LEAST_SEARCH_MS) return yetToAnswer(wanted);
     const found = await searchCopies(host, wanted, skip, Math.min(JOB_SEARCH_MS, deadlineAt - Date.now() - PLACES_MS));
     const places = await livePlaces(host, found.places, part);
     if (places.length > 0) {
@@ -176,6 +178,8 @@ export async function offeredCopies(host: Host, hints: PlayHints, title: string,
       if (sources.length > 0) return { sources, reasons: placed.reasons };
       // Refused once a job has found no copy, so that a play cannot wait for the same job for ever.
       if (placed.pending !== undefined) return placed;
+      // A file the catalogue has no SHA-1 for is checked by downloading it, which is a job's.
+      if ((placesIndex(places, part).unproven?.() ?? []).length > 0) return { ...placed, pending: { platformSlug: hints.platformSlug } };
     }
     const answer = await fromSourcePlugins(host, wanted, skip, deadlineAt, found);
     if (answer !== null && answer.sources.length > 0) await noteOffer(host, wanted);

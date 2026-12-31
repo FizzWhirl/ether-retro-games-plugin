@@ -8,7 +8,7 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ### Added
 
-- **A version for Ether's Marketplace**, with the same catalogue, saves and achievements. It downloads TIC-80 games and what your own indexers have, and asks any source plugin you install for the rest, BIOS files included.
+- **A version for Ether's Marketplace**, with the same catalogue, saves and achievements. It looks games up by title on the Internet Archive and on your own indexers, and asks any source plugin you install for the rest, BIOS files included.
 - **Retro Games Sources**, a source plugin for that version ([what it does](docs/source-plugin.md)): with it, that version does what this one does. If you installed this plugin from GitHub, you need neither: nothing changes for you, and Ether won't offer you the Marketplace version as an update.
 - **Icons for both**: the Marketplace version shows the adventurer, and Retro Games Sources the sword.
 

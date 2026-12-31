@@ -870,7 +870,7 @@ export class ArchiveOrgProvider {
    * an item only signed-in users may download; Ether keeps the account on that redirect (#688).
    * Throws on a refusal or a failed read.
    */
-  async members(identifier: string, archive: string): Promise<PackMember[]> {
+  async members(identifier: string, archive: string, { checksums = true } = {}): Promise<PackMember[]> {
     const url = `${downloadUrl(identifier, archive)}/`;
     let response: Awaited<ReturnType<Host["http"]["fetch"]>>;
     try {
@@ -895,7 +895,7 @@ export class ArchiveOrgProvider {
     // **A pack of loose files is listed from its ZIP's directory** (ADR-0100): such a member is a copy
     // only by its CRC-32, which the listing does not give. One ranged read of the directory more; a pack
     // of per-game archives, every other pack measured, is not read again. Unread, the listing stands.
-    if (!listed.some((member) => looseMember(member.name))) return listed;
+    if (!checksums || !listed.some((member) => looseMember(member.name))) return listed;
     try {
       return await rangedZipFiles(this.host, downloadUrl(identifier, archive));
     } catch {

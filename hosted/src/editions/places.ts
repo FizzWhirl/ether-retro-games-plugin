@@ -45,5 +45,6 @@ export function placesIndex(places: readonly Place[], part: Pick<Part, "sha1" | 
     },
     trusted: async () => new Set(of("t").map(({ identifier }) => identifier)),
     published,
+    unproven: () => (sha1sOf(part).length > 0 ? [] : of("f").map((place) => ({ identifier: place.identifier, name: place.name, url: urlOf(place), size: place.size, sha1: "", md5: "", crc32: "" }))),
   };
 }

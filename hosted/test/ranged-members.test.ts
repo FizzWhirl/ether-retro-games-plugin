@@ -169,4 +169,12 @@ describe("several ZIPs' directories read together", () => {
     assert.deepEqual(small, await rangedZipFiles(host, url("small")));
     assert.deepEqual(large, await rangedZipFiles(host, url("large")));
   });
+
+  it("does not read a directory of a hundred megabytes", async () => {
+    const zip = zipBuild([{ name: "source.c", data: utf8Encode("one") }]);
+    new DataView(zip.buffer, zip.byteOffset).setUint32(zip.length - 10, 100_000_000, true);
+    const host = new MemoryHost({ network: { [url("code")]: { bytes: zip } } });
+    await assert.rejects(rangedZipFiles(host, url("code")), /too large to read/);
+    assert.equal(host.requests.length, 1);
+  });
 });

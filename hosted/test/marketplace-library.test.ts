@@ -473,7 +473,7 @@ describe("where a source plugin says the Internet Archive keeps a file", () => {
     await hold(host, slug, listText(head(slug), {}, {}));
     library.configure({ host, catalogue: new InMemoryCatalogue([gameOf(slug, title, [wanted])]) });
     const body = request(slug, title, [wanted]);
-    const play = async () => bodyOf(await library.dispatch({ method: "POST", path: "/ether/v1/kinds/platform/resolve", body }));
+    const play = async (headers = {}) => bodyOf(await library.dispatch({ method: "POST", path: "/ether/v1/kinds/platform/resolve", body, headers }));
     const job = async () => bodyOf(await library.dispatch({ method: "POST", path: "/ether/job/prepare-item", body }));
     return { host, asked, play, job };
   };
@@ -493,6 +493,16 @@ describe("where a source plugin says the Internet Archive keeps a file", () => {
     }
   });
 
+  it("is downloaded and checked by CRC-32 and size when the catalogue has no SHA-1", async () => {
+    for (const [held, found] of [[data, true], [new Uint8Array(40_000).fill(8), false]] as Array<[Uint8Array, boolean]>) {
+      const { play, job } = await placed({ [`set/${file.rom}`]: held }, [{ how: "f", identifier: "set", name: file.rom, size: data.length }], { file: { ...file, sha1: "" } });
+      assert.equal((await play()).pending, true);
+      await job();
+      const { sources = [], pending } = await play();
+      assert.deepEqual([sources.length > 0, pending === true], [found, false]);
+    }
+  });
+
   it("is passed by for the next place when it is another file", async () => {
     const wrong = zipBuild([{ name: file.rom, data: new Uint8Array(40_000).fill(8) }]);
     const { play, job } = await placed({ "one/a.zip": wrong, "two/a.zip": zip }, ["one", "two"].map((identifier) => ({ how: "a", identifier, name: "a.zip", size: zip.length })));
@@ -509,6 +519,12 @@ describe("where a source plugin says the Internet Archive keeps a file", () => {
     assert.equal((await play()).pending, true);
     assert.match((await job()).progress, /No copy found/);
     assert.notEqual((await play()).pending, true);
+  });
+
+  it("is not got by the source plugin as well when a play has no time left to hear of it", async () => {
+    const { asked, play } = await placed({}, [gone], { file: large, others: [{ title: "x (prepared)", pluginRelease: { plugin: PLUGIN, id: "1.abc" } }] });
+    assert.equal((await play({ "X-Ether-Deadline": new Date(Date.now() + 3_000).toISOString() })).pending, true);
+    assert.equal(asked.some(({ kind }) => kind === "release_files"), false);
   });
 
   it("gives way to the file itself from the source plugin when nothing is there", async () => {

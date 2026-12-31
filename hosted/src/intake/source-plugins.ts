@@ -256,6 +256,9 @@ async function torrentSource(host: Host, candidate: Candidate, sure = false): Pr
 
 const wordsOf = (caught: unknown): string => String((caught as { message?: unknown })?.message ?? caught).slice(0, 200);
 
+/** Ether asks once more as its wait for a job runs out, with no time left to look: that is no answer. */
+export const yetToAnswer = ({ platformSlug }: WantedFile): ResolveResponse & { unanswered: true } => ({ sources: [], reasons: ["A source plugin has yet to answer"], pending: { platformSlug }, unanswered: true });
+
 /**
  * The copies the installed source plugins offer of one file, but for those the owner has indexer search `skip`; null when
  * there is none. *Pending* when none opens yet and a source plugin is getting one.
@@ -265,8 +268,7 @@ export async function fromSourcePlugins(host: Host, wanted: WantedFile, skip: re
   const left = deadlineAt - Date.now();
   if (host.sources === undefined || (!part.sha1 && !part.crc32)) return null;
   if (foundNoneLately(wanted)) return null;
-  // Ether asks once more as its wait for a job runs out, with no time left to look: that is no answer.
-  const unanswered = { sources: [], reasons: ["A source plugin has yet to answer"], pending: { platformSlug: wanted.platformSlug }, unanswered: true as const };
+  const unanswered = yetToAnswer(wanted);
   if (left < LAST_READ_MS) return unanswered;
   const { candidates, waiting } = found ?? (await searchCopies(host, wanted, skip, Math.max(1_000, Math.min(SEARCH_MS, left - 500))));
   const about = {

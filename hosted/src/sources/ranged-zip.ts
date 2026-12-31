@@ -275,6 +275,12 @@ export async function readRange(host: Host, url: string, offset: number, length:
   return (await new RangedFile(host, url).read(`${offset}-${offset + length - 1}`)).bytes;
 }
 
+/**
+ * The largest directory read. The largest pack of games known has 44,528 members in 7.2 MB; one of a platform's
+ * source code has over 100 MB of them, which took a job more than seven minutes and is no pack of games.
+ */
+const DIRECTORY_MAX_BYTES = 24 * 1024 * 1024;
+
 /** The ZIP's central directory, from its tail and, when the directory starts before it, its own range. */
 async function directoryOf(file: RangedFile): Promise<ZipDirectoryEntry[]> {
   return await directoryFrom(file, await file.read(`-${TAIL_BYTES}`));
@@ -284,6 +290,7 @@ async function directoryOf(file: RangedFile): Promise<ZipDirectoryEntry[]> {
 async function directoryFrom(file: RangedFile, tail: RangeRead): Promise<ZipDirectoryEntry[]> {
   if (!Number.isFinite(tail.total)) throw new Error(`a range of ${file.url} did not say the file's size`);
   const where = centralDirectoryOf(tail.bytes);
+  if (where.size > DIRECTORY_MAX_BYTES) throw new Error(`${file.url} has a directory of ${where.size} bytes, too large to read`);
   const tailStart = tail.total - tail.bytes.length;
   let directory: Uint8Array;
   if (where.offset >= tailStart) {

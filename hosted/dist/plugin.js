@@ -8613,12 +8613,14 @@ ${credentials.password}`;
   async function readRange2(host, url, offset, length) {
     return (await new RangedFile(host, url).read(`${offset}-${offset + length - 1}`)).bytes;
   }
+  var DIRECTORY_MAX_BYTES = 24 * 1024 * 1024;
   async function directoryOf(file) {
     return await directoryFrom(file, await file.read(`-${TAIL_BYTES}`));
   }
   async function directoryFrom(file, tail) {
     if (!Number.isFinite(tail.total)) throw new Error(`a range of ${file.url} did not say the file's size`);
     const where = centralDirectoryOf(tail.bytes);
+    if (where.size > DIRECTORY_MAX_BYTES) throw new Error(`${file.url} has a directory of ${where.size} bytes, too large to read`);
     const tailStart = tail.total - tail.bytes.length;
     let directory;
     if (where.offset >= tailStart) {
@@ -9781,7 +9783,7 @@ ${credentials.password}`;
      * an item only signed-in users may download; Ether keeps the account on that redirect (#688).
      * Throws on a refusal or a failed read.
      */
-    async members(identifier, archive) {
+    async members(identifier, archive, { checksums = true } = {}) {
       const url = `${downloadUrl(identifier, archive)}/`;
       let response;
       try {
@@ -9800,7 +9802,7 @@ ${credentials.password}`;
       }
       if (response.status >= 400) throw new ArchiveOrgError(`${url} answered ${response.status}`, response.status === 429 || response.status >= 500);
       const listed = parseArchiveListing(response.bodyBase64 ? utf8Decode(decode(response.bodyBase64)) : response.body);
-      if (!listed.some((member) => looseMember(member.name))) return listed;
+      if (!checksums || !listed.some((member) => looseMember(member.name))) return listed;
       try {
         return await rangedZipFiles(this.host, downloadUrl(identifier, archive));
       } catch {
@@ -15424,7 +15426,7 @@ ${zip}`;
     }
     /** The collection's carts by the catalogue's name, listed when first asked and again when stale. */
     async carts() {
-      return await this.listing.get(async () => cartsByName(await new ArchiveOrgProvider(this.host).members(PICOWESOME_ITEM, PICOWESOME_ZIP)));
+      return await this.listing.get(async () => cartsByName(await new ArchiveOrgProvider(this.host).members(PICOWESOME_ITEM, PICOWESOME_ZIP, { checksums: false })));
     }
     /** The cart of a `.p8` file, by name: none for any other file, so no other platform's play lists the ZIP. */
     async candidates(_title, wanted) {
