@@ -6,6 +6,8 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-12-31
+
 ### Fixed
 
 - **The catalogue build reads the whole of Commodore 64's game list.** It stopped at 65,535 of 169,300 entries, so more than half
