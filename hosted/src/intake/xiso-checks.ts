@@ -17,8 +17,10 @@ import { CollectionIndexer, itemFileUrl } from "../providers/collections.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { noteFailures, type FailureNote } from "../sources/health-log.ts";
 import { readRange } from "../sources/ranged-zip.ts";
-import { beyondAccount } from "../sources/restricted.ts";
-import { XISO_SETS, readXiso, wrongRegion, xisoStem } from "../sources/xiso.ts";
+import { accountConfigured } from "../sources/archive-account.ts";
+import { restrictedItems } from "../sources/restricted.ts";
+import { xisoSets } from "../sources/trusted.ts";
+import { readXiso, wrongRegion, xisoStem } from "../sources/xiso.ts";
 
 /**
  * Verdicts by image SHA-1: 1 an Xbox disc of its name's regions, 0 refused. About 1,100 images, 50 KB;
@@ -80,7 +82,7 @@ export interface XisoCheckRun {
  * Read unread XISO headers until `deadlineAt`, one at least. Null when no platform's complete index
  * files an XISO, or every one is read. A header that cannot be read (archive.org unreachable) is left
  * for a later call, not refused; when none can be read, that call waits {@link XISO_RETRY_MS}. **An item only
- * signed-in users may read is passed by without an account** (`beyondAccount`), and read once one is saved.
+ * signed-in users may read is passed by without an account** (`restrictedItems`), and read once one is saved.
  */
 export async function checkIndexedXisos(host: Host, deadlineAt: number, now: () => number = Date.now): Promise<XisoCheckRun | null> {
   if (now() < Number((await host.kv.get(XISO_DUE_KEY)) ?? "0")) return null;
@@ -88,9 +90,10 @@ export async function checkIndexedXisos(host: Host, deadlineAt: number, now: () 
   const indexer = new CollectionIndexer(host.kv, { blobs });
   const known = await verdicts(host.kv);
   const unread = [];
-  for (const [slug, named] of Object.entries(XISO_SETS)) {
+  for (const slug of ["xbox"]) {
     const sets: string[] = [];
-    for (const set of named) if (!(await beyondAccount(host, set))) sets.push(set);
+    const [restricted, signedIn] = [await restrictedItems(host.kv), await accountConfigured(host).catch(() => false)];
+    for (const set of await xisoSets(host, slug)) if (signedIn || !restricted.has(set)) sets.push(set);
     if (sets.length === 0) continue;
     for (const image of await indexer.allDiscImages(slug, blobs)) {
       if (!sets.includes(image.identifier) || typeof image.sha1 !== "string" || image.sha1 === "") continue;

@@ -222,10 +222,7 @@ export async function sourcesStep(host: Host): Promise<SetupReply> {
   if (parts.length === 0) {
     return {
       ok: false,
-      // @full-only
       detail: "No indexer or debrid service is set up in Ether yet. Add one in Sources, or skip this step: the Internet Archive needs neither.",
-      // @end-full
-      // @marketplace detail: "No indexer or debrid service is set up in Ether yet. Add one in Sources, or skip this step.",
     };
   }
   return { ok: true, detail: parts.join(" ") };

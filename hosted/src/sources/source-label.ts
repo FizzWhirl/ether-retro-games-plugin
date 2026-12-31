@@ -12,8 +12,8 @@ import type { PlayableSource } from "./verify.ts";
 
 /** Hosts a copy is downloaded or streamed from, by the end of their name. */
 const HOSTS: ReadonlyArray<readonly [string, string]> = [
-  // @full-only
   ["archive.org", "Internet Archive"],
+  // @full-only
   ["playstation.net", "PlayStation Network"],
   // @end-full
   ["tic80.com", "TIC-80"],
@@ -34,7 +34,7 @@ export interface Places {
 // @full-only
 const PLACES: Places = { copies: "Internet Archive", torrents: "Minerva" };
 // @end-full
-// @marketplace const PLACES = { copies: "Saved copy", torrents: "Torrent" };
+// @marketplace const PLACES = { copies: "Internet Archive", torrents: "Torrent" };
 
 /**
  * The name for one source. `debrid` is the service that holds its torrent (`debridOf`), when known.
@@ -64,7 +64,6 @@ function whereFrom(source: PlayableSource, debrid: string | null, places: Places
   }
   const url = source.url ?? source.container?.volumes[0]?.url;
   if (url !== undefined) return placeOf(url) ?? "Unknown source";
-  // @marketplace if (source.from === "copy:") return places.copies;
   // A set's own file is only ever kept from where its copies are: the debrid's copy is streamed.
   return source.from ?? (source.origin === "verified" ? "Saved copy" : places.copies);
 }

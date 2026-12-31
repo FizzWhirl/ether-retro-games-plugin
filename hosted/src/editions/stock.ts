@@ -12,30 +12,23 @@
 // - `z:<sheet>`  a disc's own ZIP, by the lower-case name of its sheet: {@link StockDisc}
 // - `n`          every game with a copy, by its id: {@link StockCensus}
 
+import { utf8Encode } from "../sources/bytes.ts";
+
 export const STOCK_LOOKUP = "stock";
 export const STOCK_PREFIX = "stock.";
-/** The lookup's fields: the platforms the library lists, joined by commas, over as many fields as they need. */
+/** The lookup's fields: the platforms the library lists, joined by commas, over as many fields as they need. `account` beside them
+ * says the library signs in to the Internet Archive itself, so files only members may download are of use to it. */
 export const STOCK_FIELDS = ["platforms0", "platforms1", "platforms2", "platforms3", "platforms4", "platforms5"] as const;
 
-/** A set's file as the library addresses it, `copy:<set>/<path>`; the source plugin's release of it is `copy.<set>/<path>`. */
-export const COPY_URL = "copy:";
-export const COPY_RELEASE = "copy.";
-/**
- * The source plugin downloads such a file itself first, on several connections, so its release is *pending* until it is
- * there. One that could not be had lists a file of this name with the reason after it.
- */
-export const NOT_HAD = "not-had:";
 /** The release whose one file is named by the SHA-1 the torrent site gives for a file: `sum.<id>`. */
 export const SUM_RELEASE = "sum.";
-
-export const copyUrl = (identifier: string, path: string): string => `${COPY_URL}${identifier}/${path}`;
 
 export const namedKey = (key: string, title: string): string => `${key}|${title}`;
 
 export interface StockHead {
   v: 1;
   slug: string;
-  /** Whether the source plugin is signed in: without, the games only an account can download are left out. */
+  /** Whether a member's account was there to download with: without, the games only one can download are left out. */
   signedIn: boolean;
   /** The sources' names, in the order of {@link StockCensus}'s bits. */
   sources: string[];
@@ -77,6 +70,36 @@ export const WITHOUT_DEBRID = 512;
 export interface StockExtras {
   sets: Array<{ path: string; infoHash: string; files: number }>;
   files: Array<[set: number, name: string, size: number]>;
+}
+
+/**
+ * Where the Internet Archive keeps a file the library asked for: the library gets it from there itself, with the owner's
+ * own account. A release of its own, `at.<how>.<set>/<path>`: the file as it is (`f`), a member of a ZIP with its
+ * checksum (`m`), or the game's archive (`a`, and `t` in a set whose copy may be served by its name). A set only
+ * members may download from has a `-` after the letter.
+ */
+export interface Place {
+  how: "f" | "m" | "a" | "t";
+  identifier: string;
+  name: string;
+  size: number;
+  closed?: true;
+}
+
+const PLACE = /^at\.([fmat])(-?)\.([\w.-]+)\/(.+)$/s;
+/** Ether takes a release id of 512 bytes. */
+const MAX_ID_BYTES = 500;
+
+export function placeId({ how, identifier, name, closed }: Place): string | null {
+  const id = `at.${how}${closed ? "-" : ""}.${identifier}/${name}`;
+  return utf8Encode(id).length <= MAX_ID_BYTES && placeIn(id, 0) !== null ? id : null;
+}
+
+/** The place a release id names; null for any other id, and for a path that steps out of its set. */
+export function placeIn(id: string, size: number): Place | null {
+  const [, how, closed, identifier = "", name = ""] = PLACE.exec(id) ?? [];
+  if (how === undefined || [identifier, ...name.split("/")].some((step) => ["", ".", ".."].includes(step))) return null;
+  return { how: how as Place["how"], identifier, name, size, ...(closed ? { closed: true } : {}) };
 }
 
 /**

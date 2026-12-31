@@ -124,8 +124,8 @@ export const KEEP_INDEX_TIME_MS = 5_000;
  * rebuild first, so the set index (one per platform, rebuilt by a Build) is opened last of these.
  */
 export const CATALOGUE_POINTER_PREFIXES: readonly string[] = [
-  // @full-only
   "files:v2:", // archive.org file listings
+  // @full-only
   "rroms:v2:index",
   // @end-full
   "clonelists:v2:",
@@ -135,9 +135,9 @@ export const CATALOGUE_POINTER_PREFIXES: readonly string[] = [
   "minerva-dat:v1:",
   "minerva-torrent:v2:",
   "minerva:v5:",
+  // @end-full
   "collections:lookup:v1:",
   "collections:v1:",
-  // @end-full
   // @marketplace "stock:v1", // what the source plugins hold of each platform
 ];
 

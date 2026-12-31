@@ -12,13 +12,15 @@ import { build } from "esbuild";
 // @ts-expect-error -- a build script without types
 import { marketplaceSources } from "../src/editions/marketplace.mjs";
 import type { Game } from "../src/catalogue.ts";
-import { copyUrl, withOrigin, type StockCensus, type StockHead } from "../src/editions/stock.ts";
+import { placeId, placeIn, withOrigin, type Place, type StockCensus, type StockHead } from "../src/editions/stock.ts";
 import { BUILD_STARTED_KEY } from "../src/intake/build-run.ts";
 import { gameHints } from "../src/intake/items.ts";
 import { PINNED_PLATFORMS } from "../src/sources/pinned.ts";
 import { sha1Hex } from "../src/sources/sha1.ts";
+import { crc32 } from "../src/sources/crc32.ts";
 import { utf8Encode } from "../src/sources/bytes.ts";
 import { LIBRARY_KEY } from "../src/library.ts";
+import { itemFileUrl } from "../src/providers/collections.ts";
 import { zipBuild } from "../src/testing/digest.ts";
 import { platformId } from "../src/romm/payload.ts";
 import { InMemoryCatalogue } from "../src/testing/fixture-catalogue.ts";
@@ -30,15 +32,20 @@ export { configure, dispatch } from "./src/plugin.ts";
 export { maintain } from "./src/intake/maintain.ts";
 export { decideCopy } from "./src/intake/listed-copy.ts";
 export { refreshStock, withFileDigest, platformFields } from "./src/editions/stock-refresh.ts";
-export { Stock, forgetStock, indexedChds, debridDisc, heldExactly, heldNamed, indexBuiltAt, setsOn } from "./src/editions/stock-list.ts";
-export { stockRecord, copyRequest } from "./src/editions/stock-record.ts";
-export { countGames, readCensus } from "./src/editions/stock-census.ts";
+export { Stock, forgetStock } from "./src/editions/stock-list.ts";
+export { indexBuiltAt, indexedChds, setsOn } from "./src/intake/indexed-copies.ts";
+export { heldExactly, heldNamed } from "./src/intake/sourced.ts";
+export { stockRecord, told } from "./src/editions/stock-record.ts";
+export { countGames } from "./src/editions/stock-census.ts";
+export { readCensus } from "./src/intake/health-census.ts";
 export { buildExtrasStep, extrasOf } from "./src/sources/extras-index.ts";
 export { extraSource } from "./src/routes/kinds.ts";
 export { sourceLabel, wireSource } from "./src/sources/source-label.ts";
 export { fromSourcePlugins, debridCopy, forgetSourcePlugins } from "./src/intake/source-plugins.ts";
 export { sourceRows, censusTotals } from "./src/intake/health-view.ts";
 export { BlobStore } from "./src/sources/blob.ts";
+export { CollectionIndexer } from "./src/providers/collections.ts";
+export { trustedSets } from "./src/sources/trusted.ts";
 export { publishedSelection } from "./src/intake/publish.ts";
 export { clearReleaseFilesMemo } from "./src/sources/release-files.ts";
 export { resetDiscards } from "./src/sources/discard.ts";
@@ -52,12 +59,17 @@ type Library = typeof import("../src/plugin.ts") &
   typeof import("../src/editions/stock-list.ts") &
   typeof import("../src/editions/stock-record.ts") &
   typeof import("../src/editions/stock-census.ts") &
+  typeof import("../src/intake/indexed-copies.ts") &
+  typeof import("../src/intake/sourced.ts") &
+  typeof import("../src/intake/health-census.ts") &
   typeof import("../src/sources/extras-index.ts") &
   typeof import("../src/routes/kinds.ts") &
   typeof import("../src/sources/source-label.ts") &
   typeof import("../src/intake/source-plugins.ts") &
   typeof import("../src/intake/health-view.ts") &
   typeof import("../src/sources/blob.ts") &
+  typeof import("../src/providers/collections.ts") &
+  typeof import("../src/sources/trusted.ts") &
   typeof import("../src/intake/publish.ts") &
   typeof import("../src/sources/discard.ts") &
   typeof import("../src/sources/release-files.ts");
@@ -87,8 +99,6 @@ type Query = { kind: string; lookup?: { type: string; fields: Record<string, str
 function answering(host: MemoryHost, answer: (query: Query) => unknown): Query[] {
   const asked: Query[] = [];
   const resolve = async (query: Query) => {
-    const id = query.candidate?.pluginRelease?.id;
-    if (query.kind === "release_files" && id?.startsWith("copy.")) return { candidates: [{ files: [{ path: id.slice(id.lastIndexOf("/") + 1) }] }] };
     asked.push(query);
     return answer(query);
   };
@@ -96,13 +106,12 @@ function answering(host: MemoryHost, answer: (query: Query) => unknown): Query[]
   return asked;
 }
 
-/** The files `copy:` releases answer, by `<set>/<path>`; what was fetched is in `host.cached`. */
+/** An archive.org with these files, by `<set>/<path>`; what was fetched is in `host.cached`. */
 function copies(files: Record<string, Uint8Array>): MemoryHost {
   const host = new MemoryHost({
     respond: (request) => {
-      const release = (request as unknown as { release?: { plugin: string; id: string } }).release;
-      if (release === undefined) return undefined;
-      const body = release.plugin === PLUGIN ? files[release.id.slice("copy.".length)] : undefined;
+      if (!request.url?.startsWith("https://archive.org/download/")) return undefined;
+      const body = Object.entries(files).find(([path]) => request.url === itemFileUrl(path.slice(0, path.indexOf("/")), path.slice(path.indexOf("/") + 1)))?.[1];
       return body === undefined ? { status: 404, body: "" } : { status: 200, body };
     },
   });
@@ -182,15 +191,15 @@ describe("a source plugin's list", () => {
     await hold(host, "snes", listText(head("snes"), {}, { [`g:${sha1("a")}`]: [2, quicker], [`g:${sha1("b")}`]: [1, 1], [`g:${sha1("c")}`]: [1, { torrent: [0, "Only.zip", 8, "Set/", "Set/Only.zip", 3] }] }));
     const decide = async (digit: string) => await library.decideCopy(host, { platformSlug: "snes", title: "Game", part: { rom: "Game.sfc", sha1: sha1(digit) } });
     const listed = await decide("a");
-    assert.deepEqual(listed.kind === "quicker" && [listed.archive.url, listed.archive.size], [copyUrl("set", "Game.zip"), 9]);
+    assert.deepEqual(listed.kind === "quicker" && [listed.archive.url, listed.archive.size], [itemFileUrl("set", "Game.zip"), 9]);
     assert.equal((await decide("b")).kind, "proven");
     const torrent = await decide("c");
     assert.deepEqual(torrent.kind === "debrid" && [torrent.copy.infoHash, torrent.copy.id], [HASH, 3]);
     assert.equal((await decide("d")).kind, "unproven");
     const games = new Map(["a", "b", "d"].map((digit) => [digit, { title: "Game", parts: [{ rom: "Game.sfc", sha1: sha1(digit) }] }])) as never;
-    assert.deepEqual(await library.heldExactly(host, "snes", games), { next: null, held: ["b"] });
+    assert.deepEqual(await library.heldExactly(host, "snes", games, 0, () => false), { next: null, held: ["b"] });
     const named = new Map() as never as Map<string, { held: boolean }>;
-    await library.heldNamed(host, "snes", games, named as never);
+    await library.heldNamed(host, "snes", games, named as never, 0, () => false);
     assert.deepEqual([...named.keys()], ["a"]);
   });
 });
@@ -252,7 +261,7 @@ describe("the lists' refresh", () => {
     assert.equal((await library.stockRecord(made))!.platforms.snes!.file, "snes.aaaaaaaaaaaa.txt");
     plugins.length = 0;
     assert.deepEqual((await library.refreshStock(made, ["snes"], Date.now() + 5_000)).changed, ["snes"]);
-    assert.equal(await library.setsOn(made), false);
+    assert.equal(await library.stockRecord(made), null);
   });
 
   it("takes no list with a row it could not read later", async () => {
@@ -318,13 +327,6 @@ describe("the lists' refresh", () => {
     assert.equal(await library.withFileDigest(made, { ...copy, size: 6 }), null);
   });
 
-  it("asks for a copy by its place in the set", async () => {
-    const { host: made } = host();
-    await hold(made, "snes", texts["snes.aaaaaaaaaaaa.txt"]!);
-    const { release, file } = (await library.copyRequest(made, copyUrl("set", "USA/Game (USA).zip"), "key", "Game", 5)) as never as { release: object; file: string };
-    assert.deepEqual([release, file], [{ plugin: PLUGIN, id: "copy.set/USA/Game (USA).zip" }, "Game (USA).zip"]);
-    await assert.rejects(library.copyRequest(made, copyUrl("set", "x".repeat(600)), "key", "Game", 5), /too long/);
-  });
 });
 
 describe("a game the source plugin lists", () => {
@@ -344,25 +346,6 @@ describe("a game the source plugin lists", () => {
     const { sources: [source] } = await ask();
     assert.deepEqual([source.size, source.label], [chd.length, "Some Archive · matched by name"]);
     assert.ok(source.blobRef.startsWith("blob:"));
-  });
-
-  it("is waited for while the source plugin downloads it, and is not passed by for that", async () => {
-    const title = "Example (USA)";
-    const files = ["cue", "bin"].map((kind, at) => ({ rom: `${title}.${kind}`, sha1: String(at + 1).repeat(40), crc32: "11111111", size: 100 + at }));
-    const chd = new Uint8Array([...utf8Encode("MComprHD"), 0, 0, 0, 124, 0, 0, 0, 5, ...utf8Encode("cdlzcdzlcdfl"), ...new Array(5_000).fill(7)]);
-    const host = copies({ [`chds/${title}.chd`]: chd });
-    const { resolve } = (host as unknown as { sources: { resolve: (query: Query) => Promise<unknown> } }).sources;
-    let preparing = true;
-    (host as unknown as { sources: unknown }).sources = { resolve: async (query: Query) => (preparing && query.kind === "release_files" ? { started: true } : await resolve(query)) };
-    await hold(host, "psx", listText(head("psx"), {}, { [`c:${title.toLowerCase()}`]: ["chds", `${title}.chd`, chd.length, "", "c".repeat(40)] }));
-    library.configure({ host, catalogue: new InMemoryCatalogue([gameOf("psx", title, files)]) });
-    const body = request("psx", title, files, "chd");
-    const job = async () => bodyOf(await library.dispatch({ method: "POST", path: "/ether/job/prepare-item", body }));
-    const waiting = await job();
-    assert.ok(waiting.done !== true && waiting.continueInMs > 0 && waiting.continuation.waiting === true, JSON.stringify(waiting));
-    preparing = false;
-    assert.equal((await job()).done, true);
-    assert.equal((await listed("psx")).fs_name, `${title}.chd`);
   });
 
   it("as a set's own archive is fetched and played as it, by Ether's own player too", async () => {
@@ -397,7 +380,7 @@ describe("a game the source plugin lists", () => {
     const { sources: [source] } = await ask();
     assert.deepEqual([source.size, source.label, source.mime], [zip.length, "Some Archive · matched by name", "application/zip"]);
     const blobs = new library.BlobStore(host, LIBRARY_KEY);
-    assert.deepEqual((await blobs.archiveForChecking(copyUrl("discs", `${title}.zip`), "x.zip")).members.map(({ name }) => name), files.map(({ rom }) => rom), "a disc's missing tracks are read from the same file");
+    assert.deepEqual((await blobs.archiveForChecking(itemFileUrl("discs", `${title}.zip`), "x.zip")).members.map(({ name }) => name), files.map(({ rom }) => rom), "a disc's missing tracks are read from the same file");
 
     const other = copies({});
     await hold(other, "psx", listText(head("psx"), {}, { [`z:${title.toLowerCase()}.cue`]: [null, row[1]] }));
@@ -473,6 +456,87 @@ describe("a source plugin's copy", () => {
   });
 });
 
+describe("where a source plugin says the Internet Archive keeps a file", () => {
+  const [title, slug] = ["Example Quest (USA)", "snes"];
+  const data = new Uint8Array(40_000).fill(9);
+  const file = { rom: `${title}.sfc`, sha1: sha1Hex(data), crc32: crc32(data), size: data.length };
+  const zip = zipBuild([{ name: file.rom, data }]);
+  const body = request(slug, title, [file]);
+  /** A library told of its platform, whose source plugin names `places` for every file it is asked for. */
+  const placed = async (files: Record<string, Uint8Array>, places: Place[]) => {
+    library.forgetSourcePlugins();
+    const host = copies(files);
+    const asked = answering(host, ({ kind }) =>
+      kind === "indexers" ? { indexers: [{ indexerId: `plugin:${PLUGIN}` }] } : kind === "indexer_search" ? { candidates: places.map((place) => ({ title: "x", size: place.size, pluginRelease: { plugin: PLUGIN, id: placeId(place)! } })) } : { candidates: [] });
+    await hold(host, slug, listText(head(slug), {}, {}));
+    library.configure({ host, catalogue: new InMemoryCatalogue([gameOf(slug, title, [file])]) });
+    const play = async () => bodyOf(await library.dispatch({ method: "POST", path: "/ether/v1/kinds/platform/resolve", body }));
+    const job = async () => bodyOf(await library.dispatch({ method: "POST", path: "/ether/job/prepare-item", body }));
+    return { host, asked, play, job };
+  };
+
+  it("is where this plugin gets it, checked and with nothing asked of the source plugin's own copies", async () => {
+    for (const [files, place] of [
+      [{ [`set/USA/${file.rom}`]: data }, { how: "f", identifier: "set", name: `USA/${file.rom}`, size: data.length }],
+      [{ [`set/${title}.zip`]: zip }, { how: "a", identifier: "set", name: `${title}.zip`, size: zip.length }],
+    ] as Array<[Record<string, Uint8Array>, Place]>) {
+      const { asked, play, job } = await placed(files, [place]);
+      const first = await play();
+      assert.ok(first.pending === true || first.sources.length > 0, JSON.stringify(first));
+      assert.equal((await job()).done, true);
+      const { sources: [source] } = await play();
+      assert.deepEqual([source?.size, source?.blobRef?.startsWith("blob:")], [data.length, true], place.how);
+      assert.equal(asked.some(({ kind }) => kind === "release_files"), false);
+    }
+  });
+
+  it("is passed by for the next place when it is another file", async () => {
+    const wrong = zipBuild([{ name: file.rom, data: new Uint8Array(40_000).fill(8) }]);
+    const { play, job } = await placed({ "one/a.zip": wrong, "two/a.zip": zip }, ["one", "two"].map((identifier) => ({ how: "a", identifier, name: "a.zip", size: zip.length })));
+    assert.equal((await job()).done, true);
+    assert.equal((await play()).sources[0]?.size, data.length);
+  });
+
+  it("needs this plugin's own account when only members may download there", async () => {
+    const { host, play } = await placed({}, [{ how: "a", identifier: "members", name: "a.zip", size: zip.length, closed: true }]);
+    const { sources } = await play();
+    assert.deepEqual(sources ?? [], []);
+    assert.deepEqual(JSON.parse((await host.kv.get("archive:restricted:v1"))!), ["members"]);
+  });
+
+  it("steps out of no set, and fits a release's id", () => {
+    for (const name of ["../x", "a//b", "a/./b", ""]) assert.equal(placeIn(`at.f.set/${name}`, 1), null, name);
+    assert.equal(placeId({ how: "f", identifier: "set", name: "x".repeat(600), size: 1 }), null);
+    const place: Place = { how: "m", identifier: "set", name: "Pack.zip/A [é]?#.bin", size: 5, closed: true };
+    assert.deepEqual(placeIn(placeId(place)!, 5), place);
+  });
+});
+
+describe("the library by itself", () => {
+  it("lists and gets the copies of its own index, whichever source plugin there is not", async () => {
+    const [title, slug] = ["Example Quest (USA)", "snes"];
+    const data = new Uint8Array(40_000).fill(9);
+    const zip = zipBuild([{ name: `${title}.sfc`, data }]);
+    const file = { rom: `${title}.sfc`, sha1: sha1Hex(data), crc32: crc32(data), size: data.length };
+    const host = copies({ [`some-set/${title}.zip`]: zip });
+    answering(host, () => ({ indexers: [], candidates: [] }));
+    assert.equal(await library.told(host, slug), false);
+    const blobs = new library.BlobStore(host, LIBRARY_KEY);
+    // A set named as dumps are is trusted by what it holds; one that is not is held to the checksums.
+    const names = Array.from({ length: 30 }, (_, at) => ({ name: `Other ${at} (Europe).zip`, size: 9 }));
+    await new library.CollectionIndexer(host.kv, { blobs }).build(slug, [
+      { identifier: "some-set", files: [{ name: `${title}.zip`, size: zip.length }, ...names] },
+      { identifier: "loose-names", files: Array.from({ length: 30 }, (_, at) => ({ name: `other${at}.zip`, size: 9 })) },
+    ] as never);
+    assert.deepEqual([...(await library.trustedSets(host, slug))], ["some-set"]);
+    library.configure({ host, catalogue: new InMemoryCatalogue([gameOf(slug, title, [file])]) });
+    const body = request(slug, title, [file]);
+    assert.equal(bodyOf(await library.dispatch({ method: "POST", path: "/ether/job/prepare-item", body })).done, true);
+    const { sources: [source] } = bodyOf(await library.dispatch({ method: "POST", path: "/ether/v1/kinds/platform/resolve", body }));
+    assert.equal(source?.size, data.length);
+  });
+});
+
 describe("a disc of several from the debrid service", () => {
   it("is held to the catalogue's checksums, matched by name or not", async () => {
     const PART = { rom: "Example Quest (USA) (Disc 1).iso", sha1: "a".repeat(40), alt: [], crc32: "0a1b2c3d", size: 524_288 };
@@ -491,11 +555,11 @@ describe("a disc of several from the debrid service", () => {
 
 describe("what the health page counts", () => {
   it("is each source's games, and those an account or a debrid service would add", () => {
-    const counts = library.countGames(6, [1, 3, 1 << 6, 1 << 7, 1 << 8, 0], ["Some Archive", "Some Tracker"]);
-    assert.deepEqual(counts, { listed: 6, playable: 2, login: 1, debrid: 1, locked: 3, by: { "Some Archive": 2, "Some Tracker": 1 } });
+    const counts = library.countGames(6, [1, 3, 1 << 6, 1 << 7, 1 << 8, 0], ["Internet Archive", "Some Tracker"]);
+    assert.deepEqual(counts, { listed: 6, playable: 2, login: 1, debrid: 1, locked: 3, by: { "Internet Archive": 2, "Some Tracker": 1 } });
     const totals = library.censusTotals({ snes: { ...counts } as never }, ["snes"]);
-    const rows = library.sourceRows({ enabled: ["tic80"], ether: null, account: false, refused: false, device: true }, totals, new Set(["tic80"]));
-    assert.deepEqual(rows.map((row) => [row.source, row.games]), [["Some Archive", "2"], ["Some Tracker", "1"]]);
+    const rows = library.sourceRows({ enabled: ["archive_org", "tic80"], ether: null, account: false, refused: false, device: true }, totals, new Set(["tic80"]));
+    assert.deepEqual(rows.map((row) => [row.source, row.games]), [["Internet Archive", "2"], ["Some Tracker", "1"]]);
   });
 
   it("follows a maintenance run that fetches the lists after the games are listed", async () => {

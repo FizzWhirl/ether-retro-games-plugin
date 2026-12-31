@@ -106,7 +106,10 @@ export const PACK_ARCHIVES_PER_SET = 2;
  * ZIP of 1,123 loose Videopac carts (`NonGoodVPac.zip`, 2 MB), 16 of them carts of MAME's Videopac list
  * no other set holds, each found by its CRC-32 and size (ADR-0100).
  */
+// @full-only
 export const PACK_SETS: ReadonlySet<string> = new Set(["sega-mega-drive-genesis-no-intro_202603", "nongoodvpac-finale"]);
+// @end-full
+// @marketplace export const PACK_SETS: ReadonlySet<string> = new Set();
 
 /**
  * Packs a pack platform's search finds that are never opened: each stays the one archive it is, which
@@ -115,7 +118,10 @@ export const PACK_SETS: ReadonlySet<string> = new Set(["sega-mega-drive-genesis-
  * 101.7 MB, read by every listing page. Measured 2026-12-20 with the plugin's own build: the 2016 pack
  * alone gives a source to 48,204 of 61,480 Amiga games against 48,271 with both, in 55.8 MB.
  */
+// @full-only
 export const UNOPENED_PACKS: ReadonlySet<string> = new Set(["Commodore_Amiga_TOSEC_2012_04_10"]);
+// @end-full
+// @marketplace export const UNOPENED_PACKS: ReadonlySet<string> = new Set();
 
 /** One item of many machines' DAT ZIPs, and the ZIPs of it that are a platform's, by how their names begin. */
 export interface DatPack {
@@ -127,29 +133,40 @@ export interface DatPack {
 }
 
 /** TOSEC's 2024 backup: one ZIP per TOSEC DAT, 2,836 of them, public (ADR-0108). */
+// @full-only
 export const EF_TOSEC = "ef_tosec_backup_2024";
+// @end-full
 
 /** TOSEC 2025-03-13: one ZIP per TOSEC DAT, 3,109 of them, in per-machine folders; signed-in users only (ADR-0108). */
+// @full-only
 export const TOSEC_MAIN = "tosec-main";
+// @end-full
 
 /**
  * TOSEC 2025-03-13's Commodore Amiga update pack: 24 public DAT ZIPs of per-game `.zip` archives,
  * compressed with deflate (ADR-0041, ADR-0108).
  */
+// @full-only
 export const AMIGA_TOSEC_2025 = "tosec-2025-03-13-update-pack-commodore-amiga";
+// @end-full
 
 /**
  * MAME 0.202's software lists, merged: one ZIP per list (`msx1_cart.zip`), each a ZIP of per-game ZIPs
  * named by MAME's short name (`msx1_cart/aleste.zip`), a clone inside its parent's. Public. Its members
  * are found by a game's short name (`softwareListArchive`), which no title matches.
  */
+// @full-only
 export const SOFTWARE_LIST_ITEM = "MAME_0.202_Software_List_ROMs_merged";
+// @end-full
+// @marketplace export const SOFTWARE_LIST_ITEM = "";
 
 /** The DAT ZIPs of these TOSEC systems (`<system> - …`) in the public 2024 backup, and in TOSEC 2025 too when `newer`. */
+// @full-only
 function tosec(systems: readonly string[], newer = false): DatPack[] {
   const zips = systems.map((system) => `${system} - `);
   return newer ? [{ id: EF_TOSEC, zips }, { id: TOSEC_MAIN, zips, account: true }] : [{ id: EF_TOSEC, zips }];
 }
+// @end-full
 
 /**
  * **Items holding many machines' games as one ZIP per DAT, read per platform** (ADR-0108), by slug: a
@@ -164,6 +181,7 @@ function tosec(systems: readonly string[], newer = false): DatPack[] {
  * an account still gets every game the public one has. C64 reads every TOSEC DAT since its packed buckets
  * keep a member's CRC-32 and size apart from its name (ADR-0109); ZX Spectrum reads its Games DATs alone.
  */
+// @full-only
 export const DAT_PACKS: Readonly<Record<string, readonly DatPack[]>> = {
   "3ds": tosec(["Nintendo 3DS"]),
   acpc: tosec(["Amstrad CPC"], true),
@@ -211,6 +229,8 @@ export const DAT_PACKS: Readonly<Record<string, readonly DatPack[]>> = {
   zx81: tosec(["Sinclair ZX81"]),
   zxs: tosec(["Sinclair ZX Spectrum - Games"]),
 };
+// @end-full
+// @marketplace export const DAT_PACKS: Readonly<Record<string, readonly DatPack[]>> = {};
 
 /** The DAT ZIPs of `files` (an item's) that are `pack`'s: a ZIP whose name, without its folders, begins with one of its prefixes. */
 export function datPackZips<T extends { name: string }>(pack: DatPack, files: readonly T[]): T[] {

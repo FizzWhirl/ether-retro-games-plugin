@@ -24,13 +24,20 @@
 import type { Host, KvService } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { CollectionIndexer, packedKey, type Holdings, type HoldingsRead, type SetArchive } from "../providers/collections.ts";
+// @full-only
 import { storedIndex } from "../providers/minerva.ts";
+// @end-full
 import { accountConfigured } from "../sources/archive-account.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { INGEST_FORMAT } from "../sources/ingest.ts";
 import { prebuiltTag } from "../sources/prebuilt.ts";
-import { SOURCE_TOGGLES, minervaOn } from "../settings.ts";
+import { SOURCE_TOGGLES } from "../settings.ts";
+// @full-only
+import { minervaOn } from "../settings.ts";
 import { PSN_PLATFORM } from "../sources/psn.ts";
+// @end-full
+// @marketplace import { givenCensus } from "../editions/stock-census.ts";
+// @marketplace import { told } from "../editions/stock-record.ts";
 import { restrictedItems } from "../sources/restricted.ts";
 import { BLOB_GAMES_PER_SHARD, type IndexStore, type StoredGame } from "../sources/store.ts";
 import { isFirmware } from "./firmware.ts";
@@ -80,7 +87,10 @@ export function resetCensusCache(): void {
 }
 
 /** The sources a census names, in the order the page lists them. */
+// @full-only
 export const CENSUS_SOURCES = ["archive.org", "TOSEC", "TDC", "Minerva", "NoPayStation", "TIC-80"] as const;
+// @end-full
+// @marketplace export const CENSUS_SOURCES = ["archive.org", "TIC-80"] as const;
 export type CensusSource = (typeof CENSUS_SOURCES)[number];
 /**
  * Where a file is: a source, or behind something the install does not have. `login` is an archive.org
@@ -110,8 +120,10 @@ export async function accessOf(host: Host): Promise<Access> {
 
 /** Which family an archive.org set is counted under: a TOSEC set, the Total DOS Collection, or the rest. */
 export function setFamily(identifier: string): CensusSource {
+  // @full-only
   if (/tosec/i.test(identifier)) return "TOSEC";
   if (/total_dos_collection/i.test(identifier)) return "TDC";
+  // @end-full
   return "archive.org";
 }
 
@@ -231,9 +243,11 @@ export async function recount(kv: KvService, slug: string): Promise<void> {
 export function censusDue(slug: string, census: PlatformCensus | undefined, now: number, access: Access, basis: string): boolean {
   if (census === undefined || census.due === true || census.basis !== basis) return true;
   if (access.signedIn ? !census.signedIn && census.locked > 0 : census.signedIn) return true;
+  // @full-only
   // Added too: a game another source holds then counts for Minerva as well.
   if (access.debrid !== census.hasDebrid && census.minerva !== null && minervaOn(census.enabled)) return true;
   if (census.minerva !== null && minervaOn(access.enabled) !== minervaOn(census.enabled)) return true;
+  // @end-full
   const own = ["archive_org", ...SOURCE_TOGGLES.filter((toggle) => toggle.platform === slug).map((toggle) => toggle.key)];
   if (own.some((key) => access.enabled.includes(key) !== census.enabled.includes(key))) return true;
   return census.unsettled === true && now - census.at >= CENSUS_UNSETTLED_MS;
@@ -343,8 +357,10 @@ function partSources(slug: string, game: StoredGame, part: StoredGame["parts"][n
       if (named !== null) held.add(placeOf(named.identifier, sources.closed));
     }
   }
+  // @full-only
   if (sha1 !== "" && sources.minerva.has(sha1)) held.add(sources.debrid === true ? "Minerva" : "debrid");
   if (sources.nps && /\.(pkg|rap)$/i.test(part.rom)) held.add("NoPayStation");
+  // @end-full
   // Two providers no set index knows, which hold every cart their list was made from (`Tic80Provider.holds`,
   // `PicowesomeProvider.holds`); without them 3,891 games that download were counted as having no copy.
   if (sources.tic80 && /\.tic$/i.test(part.rom)) held.add("TIC-80");
@@ -401,6 +417,10 @@ export async function censusStep(
   /** The platforms whose figures stay: those that cannot be counted just now keep their last. */
   keep: readonly string[] = slugs,
 ): Promise<{ outcome: "done" | "more" | "idle"; slug?: string }> {
+  // @marketplace const listed = [];
+  // @marketplace for (const each of slugs) if (await told(host, each)) listed.push(each);
+  // @marketplace if (await givenCensus(host, store, listed, await accessOf(host), now, keep) !== null) return { outcome: "done" };
+  // @marketplace slugs = slugs.filter((each) => !listed.includes(each));
   const census = await readCensus(host.kv);
   const access = await accessOf(host);
   const { signedIn, debrid, enabled } = access;
@@ -448,6 +468,7 @@ export async function censusStep(
   const holdings = kept.holdings ?? null;
   // An index that is there and cannot be read whole: a bucket evicted, or only some of its sets.
   if (!packsLeft && archiveOn && summary !== null && holdings === null) run.unsettled = true;
+  // @full-only
   const minervaIndex = await storedIndex(host, slug).catch(() => null);
   const minerva = new Set<string>();
   if (minervaOn(enabled) && minervaIndex !== null) {
@@ -456,12 +477,17 @@ export async function censusStep(
       for (const rom of file.dat ?? []) if (rom.sha1 !== "") minerva.add(rom.sha1.toLowerCase());
     }
   }
+  // @end-full
   const sources: CensusSources = {
     holdings,
+    // @full-only
     minerva,
     nps: enabled.includes("nopaystation") && slug === PSN_PLATFORM,
+    // @end-full
     tic80: enabled.includes("tic80") && slug === "tic-80",
+    // @full-only
     pico8: archiveOn && slug === "pico-8",
+    // @end-full
     packs: archiveOn && (await indexer.hasPacked(slug)),
     debrid,
     closed,
@@ -537,10 +563,12 @@ export async function censusStep(
       release: prebuilt !== undefined && prebuilt !== "" ? prebuiltTag(meta?.format ?? INGEST_FORMAT) : "",
       catalogueAt: prebuilt !== undefined && prebuilt !== "" ? prebuilt : (meta?.builtAt ?? ""),
       setIndex: summary === null ? null : { at: summary.builtAt, partial: summary.partial, archives: summary.archives },
+      // @full-only
       minerva:
         minervaIndex === null
           ? null
           : { at: minervaIndex.builtAt, sets: minervaIndex.sets.length, files: minervaIndex.files.length, unreadable: minervaIndex.unreadable.length },
+      // @end-full
       enabled,
       basis: run.basis,
       ...(run.unsettled === true ? { unsettled: true as const } : {}),

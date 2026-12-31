@@ -10,8 +10,9 @@
 
 // @marketplace import { listedAnswer, offeredCopies } from "../editions/marketplace.ts";
 // @marketplace import { sourcePluginIds } from "./source-plugins.ts";
-import type { MinervaProvider } from "../providers/minerva.ts";
+// @marketplace import { told } from "../editions/stock-record.ts";
 // @full-only
+import type { MinervaProvider } from "../providers/minerva.ts";
 import { mayBePatched } from "./patched.ts";
 // @end-full
 import type { Host } from "../host.ts";
@@ -270,11 +271,12 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
   // source is on. Measured: with it off, NoPayStation alone kept `searchable` non-empty and a Virtual
   // Boy game was still streamed out of an archive.org 7z. With it off, a verified file still plays,
   // and another enabled provider gets the job (`prepare-item`, which skips the index too).
-  // @full-only
   const archiveOn = searchable.some(isArchiveOrgProvider);
   // Deferred to the job only for a platform one of them covers; otherwise only a release source
   // can answer, and the Minerva step below asks for one (a pending answer would stop it).
   const jobCanSearch = hints.platformSlug !== "" && searchable.some((candidate) => candidate.covers?.(hints.platformSlug) ?? true);
+  const onePart = hints.zipName === undefined && hints.parts.length === 1 ? hints.parts[0]! : null;
+  // @full-only
   // **A small file the debrid already holds plays from it first** (ADR-0034). Measured on Ether
   // v0.3.17 with a debrid, the same small games: 1.3–2.2 s to the whole file through the debrid
   // against 6.5–11.7 s out of archive.org's archives. Ether checks the catalogue's digests either
@@ -286,7 +288,6 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
   const nothingHeld = archiveOn && minerva !== undefined && (await answerFromVerified(host, localRequest)) === null;
   // **A one-file game whose listed archive the debrid holds, or that only Minerva holds** (ADR-0071):
   // with no copy held, the debrid's copy of the listed file, at the listed size, before archive.org's.
-  const onePart = hints.zipName === undefined && hints.parts.length === 1 ? hints.parts[0]! : null;
   if (nothingHeld && onePart !== null) {
     const fromDebrid = (await debridAnswer(host, { platformSlug: hints.platformSlug, title: title || hints.platformSlug, part: onePart }, localRequest.listed!)) as
       | { sources: PlayableSource[]; reasons: string[]; pending?: true; platformSlug?: string; item?: string }
@@ -307,7 +308,19 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
       reasons: [...preferred.reasons, ...(local?.reasons ?? []), ...loaded.errors],
     });
   }
+  // @end-full
+  // **A source plugin's copies, where one gives the platform's** (`told`): the listed file first, then what it offers.
+  // @marketplace const from = hints.platformSlug !== "" && (await told(host, hints.platformSlug));
+  // @marketplace const placed = async (index) => await answerFromLocal(host, blobs, { ...localRequest, index }, { budgetMs: Math.max(0, deadlineAt - Date.now()) });
+  // @marketplace const held = from ? await answerFromVerified(host, localRequest) : null;
+  // @marketplace const own = !from || held !== null || onePart === null ? null : await listedAnswer(host, { platformSlug: hints.platformSlug, title: title || hints.platformSlug, part: onePart }, localRequest.listed);
+  // @marketplace if (own !== null) return own.pending === true
+  // @marketplace   ? await pending("download", { sources: own.sources, platformSlug: hints.platformSlug, item: own.item ?? onePart.rom, reasons: own.reasons })
+  // @marketplace   : settled(own);
   const answer: ResolveResponse =
+    // @marketplace from ? held ??
+    // @marketplace   (await offeredCopies(host, hints, title, (await indexerChoice(host)).skip, deadlineAt, placed)) ??
+    // @marketplace   (hints.platformSlug === "tic-80" && jobCanSearch ? { sources: [], reasons: [], pending: { platformSlug: hints.platformSlug } } : { sources: [], reasons: [] }) :
     !archiveOn
       ? // A file already verified is still served (`answerFromVerified`); a false "could not
         // resolve" reason here would be worse than none.
@@ -327,6 +340,10 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
           { budgetMs: Math.max(0, deadlineAt - Date.now()) },
         );
 
+  // Any other source plugin's, where this plugin looked itself and has none.
+  // @marketplace const other = from || onePart === null || answer.sources.length > 0 || answer.pending !== undefined ? null : await offeredCopies(host, hints, title, (await indexerChoice(host)).skip, deadlineAt, placed);
+  // @marketplace if (other !== null) return other.pending === undefined ? settled(other) : await pending("download", { sources: [], platformSlug: hints.platformSlug, item: title || onePart.rom, reasons: other.reasons });
+  // @full-only
   // **A RetroAchievements or Romhacking.net hack or translation is made by the job** (ADR-0101,
   // ADR-0105): no source holds the patched file, so it is pending until the job patches its base, and
   // refused by `pending` once the job could not.
@@ -339,6 +356,7 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
     });
   }
 
+  // @end-full
   // **A file a source is known to hold only in an archive is fetched by the job** (ADR-0091): an
   // En-ROMs translation sits in a per-game ZIP that no set index lists and a play cannot download.
   // Without this, the play started the job only when something else was still pending (Minerva's
@@ -359,17 +377,6 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
     });
   }
 
-  // @end-full
-  // @marketplace const jobCanSearch = hints.platformSlug !== "" && searchable.some((candidate) => candidate.covers?.(hints.platformSlug) ?? true);
-  // @marketplace const held = await answerFromVerified(host, localRequest);
-  // @marketplace const onePart = hints.zipName === undefined && hints.parts.length === 1 ? hints.parts[0] : null;
-  // @marketplace const own = held !== null || onePart === null ? null : await listedAnswer(host, { platformSlug: hints.platformSlug, title: title || hints.platformSlug, part: onePart }, localRequest.listed);
-  // @marketplace if (own !== null) return own.pending === true
-  // @marketplace   ? await pending("download", { sources: own.sources, platformSlug: hints.platformSlug, item: own.item ?? onePart.rom, reasons: own.reasons })
-  // @marketplace   : settled(own);
-  // @marketplace const answer: ResolveResponse = held ??
-  // @marketplace   await offeredCopies(host, hints, title, (await indexerChoice(host)).skip, deadlineAt) ??
-  // @marketplace   (jobCanSearch ? { sources: [], reasons: [], pending: { platformSlug: hints.platformSlug } } : { sources: [], reasons: [] });
   // Provider build errors belong on every answer, not only on the one where nothing could
   // search. An operator who enabled a provider and got nothing has no way to tell "no
   // matches" from "it never loaded", and that ambiguity is the whole reason the registry
@@ -424,10 +431,7 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
             sources,
             platformSlug: answer.pending.platformSlug,
             item: title || hints.platformSlug,
-            // @full-only
             reasons: [...reasons, "archive.org's copy is prepared if no torrent can be played"],
-            // @end-full
-            // @marketplace reasons,
           });
         }
         return settled({ sources, reasons });
@@ -576,14 +580,11 @@ async function zipRunAnswer(host: Host, hints: PlayHints): Promise<PlayAnswer> {
 
 
 /** Whether a provider is the Internet Archive one, whose sets the collection index holds. */
-// @full-only
 export function isArchiveOrgProvider(provider: { key?: string }): boolean {
   return provider.key === "archive_org";
 }
 
 
-// @end-full
-// @marketplace export function isArchiveOrgProvider() { return false; }
 /**
  * What the indexer search leaves the release source in a playback resolve. Asked with `fetch: false`
  * it answers from an index it already holds, a KV read, so a second is ample.

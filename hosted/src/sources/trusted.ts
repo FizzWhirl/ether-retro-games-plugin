@@ -26,6 +26,10 @@ import { LANGUAGE_TOKENS, bareTitle, discNumber, foldUnicode, languagesIn, loose
 // @full-only
 import { RRomsIndexer, TOSEC_ISO_FOLDERS } from "./rroms.ts";
 // @end-full
+// @full-only
+import { XISO_SETS } from "./xiso.ts";
+// @end-full
+// @marketplace import { CollectionIndexer } from "../providers/collections.ts";
 import { releaseKind } from "./release-kinds.ts";
 import { noteKept } from "./discard.ts";
 import { extensionOf } from "./names.ts";
@@ -310,8 +314,16 @@ export async function trustedSets(host: Host, platformSlug: string): Promise<Rea
   }
 }
 // @end-full
-// A source plugin says which copies it trusts, in its list.
-// @marketplace export async function trustedSets(): Promise<ReadonlySet<string>> { return new Set(); }
+// This edition names no set, so one is trusted by what it holds (`namesAsDumped`), found when the platform's index was built.
+// @marketplace export async function trustedSets(host, platformSlug) { return await new CollectionIndexer(host.kv).trusted(platformSlug); }
+
+/** The sets whose XISOs may be a platform's games: the owner's (`XISO_SETS`). */
+// @full-only
+export async function xisoSets(_host: Host, platformSlug: string): Promise<readonly string[]> {
+  return XISO_SETS[platformSlug] ?? [];
+}
+// @end-full
+// @marketplace export async function xisoSets(host, platformSlug) { return platformSlug === "xbox" ? [...(await trustedSets(host, platformSlug))] : []; }
 
 /** A trusted copy served for one catalogue file, remembered by the catalogue's SHA-1. */
 export interface TrustedCopy {

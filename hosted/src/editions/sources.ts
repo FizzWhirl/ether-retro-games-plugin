@@ -1,47 +1,44 @@
 // The source plugin's entry: Retro Games' finding of copies, without its library (ADR-0128).
 //
 // Ether asks it when another plugin searches category 1000 with a `rom` lookup. A search answers with the torrents
-// the owner's debrid serves and a lazy release for each other copy; opening one gives the copy's address. A file with
-// no such copy is one release more, which a job gets (`prepared.ts`). Another job reads where every platform's games
+// the owner's debrid serves and a release for each place the Internet Archive keeps the file, which the library gets it
+// from itself (`Place`). One release more is a job's, for what the library cannot get (`prepared.ts`). Another job reads where every platform's games
 // are kept, so an answer needs no fetch. The `bios` lookup lists the BIOS files it can get (`bios-shelf.ts`).
 
 import { etherHost, withWriteRetry, spinWait, type Host } from "../host.ts";
 import { pageResponse, type Response } from "../http.ts";
 import { deadlineMsFor } from "../intake/budget.ts";
 import { alsoKeep, keepVerifiedGuard, keptRefs } from "../intake/keep.ts";
-import { offered, type Ask, type Copy } from "../intake/offered.ts";
+import { offered, type Ask } from "../intake/offered.ts";
 import { warmMinervaListing } from "../intake/minerva-warm.ts";
 import { safeJson } from "../intake/request.ts";
 import { proofKey, type Part } from "../intake/resolve.ts";
-import { memberOf } from "../intake/source-plugins.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { CollectionIndexer } from "../providers/collections.ts";
 import type { Context } from "../romm/routes.ts";
 import { headerMap, splitPath, type RawRequest } from "../routes/envelope.ts";
 import { buildPlatformIndex, ingestable } from "../routes/jobs.ts";
 import { setupAccountTest } from "../routes/owner.ts";
-import { accountConfigured, accountRefused, bindCall, signSources, signWithHeldSession, type SignableSource } from "../sources/archive-account.ts";
+import { accountConfigured, accountRefused, bindCall, signSources, type SignableSource } from "../sources/archive-account.ts";
 import { BlobStore, setCacheWriteGuard } from "../sources/blob.ts";
 import { utf8Encode } from "../sources/bytes.ts";
 import { setKeptRefs } from "../sources/discard.ts";
 import { baseOf } from "../sources/names.ts";
 import { checkIndexedXisos } from "../intake/xiso-checks.ts";
-import { itemFileUrl } from "../providers/collections.ts";
 import { readFileDigests } from "../sources/minerva-page.ts";
 import { MINERVA_SITE } from "../sources/extras-sources.ts";
 import { isDiscPlatform } from "../sources/platforms.ts";
 import { repairRRoms } from "../sources/rroms.ts";
-import { identifierOf, restrictedItems } from "../sources/restricted.ts";
-import { placeOf } from "../sources/source-label.ts";
+import { downloadedElsewhere, reachesMembers } from "../sources/restricted.ts";
 import { sha1Hex } from "../sources/sha1.ts";
 import { biosStreams, biosFiles, biosUrlOf, isBiosRelease } from "./bios-shelf.ts";
-import { COPIES, OUTCOMES, PREPARE_JOB, copyFiles, copyStep, dropCopies, heldCopy, heldFile, prepareStep, preparedCopy, preparedFiles } from "./prepared.ts";
-import { COPY_RELEASE, STOCK_FIELDS, STOCK_LOOKUP, STOCK_PREFIX, SUM_RELEASE, withOrigin } from "./stock.ts";
-import { RUN, STOCK, isStocked, noteListed, stockFiles, stockRef, stockStep, stockStreams } from "./stock-build.ts";
+import { OUTCOMES, PREPARE_JOB, heldFile, prepareStep, preparedCopy, preparedFiles } from "./prepared.ts";
+import { placeId, STOCK_FIELDS, STOCK_LOOKUP, STOCK_PREFIX, SUM_RELEASE, withOrigin } from "./stock.ts";
+import { RUN, STOCK, libraryHasAccount, noteListed, stockFiles, stockRef, stockStep, stockStreams } from "./stock-build.ts";
 
 const NAME = "Retro Games Sources";
-/** One file asked for and the copies offered of it, under the day they were, so that old ones are deleted by their key alone. */
-const OFFERS = "offers:v2:";
+/** One file asked for, under the day it was, so that old ones are deleted by their key alone. */
+const OFFERS = "asked:v1:";
 const OFFER_DAYS = 7;
 const DAY_MS = 24 * 60 * 60_000;
 /** A platform's sets are read again after this long. */
@@ -52,8 +49,6 @@ const LARGE_STOCK = 20_000;
 const WANTED = "wanted:v1:platforms";
 const WANTED_MAX = 20;
 const INDEX_JOB = "/ether/job/index";
-/** The last part of the id of the release a job gets the file for, where a copy has its number. */
-const PREPARED = "p";
 /** How long one call of the job works on a platform's stock. */
 const STOCK_SLICE_MS = 45_000;
 const SETTLED_FOR_MS = 15 * 60_000;
@@ -62,7 +57,8 @@ const ANSWER_MS = 8_000;
 
 // As the full plugin's `plugin.ts`: what is still named is opened before a large download, so the cache lets go of
 // other files first, and what nothing names is deleted.
-alsoKeep({ warm: [STOCK], held: [RUN, COPIES] });
+alsoKeep({ warm: [STOCK], held: [RUN] });
+downloadedElsewhere(libraryHasAccount);
 setCacheWriteGuard(keepVerifiedGuard);
 setKeptRefs(keptRefs);
 
@@ -109,14 +105,14 @@ async function want(host: Host, platform: string): Promise<void> {
 async function search(host: Host, get: (key: string) => string, until: number): Promise<Response> {
   if (get("lookup") === "bios") return answer(200, { streams: biosStreams(NAME, get("lookup.file")) });
   if (get("lookup") === STOCK_LOOKUP) {
-    await noteListed(host, STOCK_FIELDS.flatMap((field) => get(`lookup.${field}`).split(",")).filter(Boolean));
+    await noteListed(host, STOCK_FIELDS.flatMap((field) => get(`lookup.${field}`).split(",")).filter(Boolean), get("lookup.account") === "yes");
     return answer(200, { streams: await stockStreams(host, NAME) });
   }
   const ask = get("lookup") === "rom" ? askOf(get) : null;
   if (ask === null) return answer(200, { streams: [] });
   await want(host, ask.platform);
   const held = (await heldFile(host, ask)) !== null;
-  const { torrents, copies, preparable } = held ? { torrents: [], copies: [], preparable: true } : await offered(host, ask, until);
+  const { torrents, places, preparable } = held ? { torrents: [], places: [], preparable: true } : await offered(host, ask, until);
   const { rom, size } = ask.part;
   const about = size === null ? {} : { size };
   const streams: object[] = torrents.map(({ infoHash, path, byName }) => {
@@ -124,118 +120,34 @@ async function search(host: Host, get: (key: string) => string, until: number): 
     const file = path.includes("/") ? path : `./${path}`;
     return { name: NAME, infoHash, behaviorHints: { filename: baseOf(path) }, ether: { releaseName: withOrigin("Minerva", file.replace(/\//g, "›"), byName), ...about } };
   });
-  const prepares = preparable && proofKey(ask.part) !== "";
-  if (copies.length > 0 || prepares) {
-    // One release a copy: Ether goes on to the next when one does not open, and drops a second of one name.
-    const key = `${today()}.${sha1Hex(utf8Encode(JSON.stringify(ask))).slice(0, 24)}`;
-    await host.kv.put(`${OFFERS}${key}`, JSON.stringify({ ask, copies } satisfies Offer));
-    const ids = [...copies.keys(), ...(prepares ? [PREPARED] : [])];
-    for (const [at, id] of ids.entries()) streams.push({ name: NAME, ether: { lazy: true, id: `${key}.${id}`, releaseName: `${rom.replace(/\//g, "›")}${at === 0 ? "" : ` (copy ${at + 1})`}`, ...about } });
+  // Ether drops a second release of one name.
+  const named = (note: string): string => `${rom.replace(/\//g, "›")} (${note})`;
+  for (const [at, place] of places.entries()) {
+    const id = placeId(place);
+    if (id !== null) streams.push({ name: NAME, ether: { lazy: true, id, releaseName: named(`place ${at + 1}`), ...(place.size > 0 ? { size: place.size } : {}) } });
   }
-  console.log(`[search] ${ask.platform} ${rom}: ${torrents.length} torrents, ${copies.length} copies${held ? ", held" : prepares ? ", or a job" : ""}`);
+  const prepares = preparable && proofKey(ask.part) !== "";
+  if (prepares) {
+    const id = `${today()}.${sha1Hex(utf8Encode(JSON.stringify(ask))).slice(0, 24)}`;
+    await host.kv.put(`${OFFERS}${id}`, JSON.stringify(ask));
+    streams.push({ name: NAME, ether: { lazy: true, id, releaseName: named("prepared"), ...about } });
+  }
+  console.log(`[search] ${ask.platform} ${rom}: ${torrents.length} torrents, ${places.length} places${held ? ", held" : prepares ? ", or a job" : ""}`);
   return answer(200, { streams });
 }
 
-/** What was offered of one file. */
-interface Offer {
-  ask: Ask;
-  copies: Copy[];
-  /** When each copy was last opened, by its place. */
-  opened?: Record<string, number>;
-}
-
-/**
- * Ether gives a copy 30 seconds to open and keeps offering it, so one asked for again this long after may have failed.
- * Sooner is the same download going on.
- */
-const FAILED_AFTER_MS = 25_000;
-const FAILED_WITHIN_MS = 4 * 60_000;
-
-async function noteOpened(host: Host, id: string): Promise<void> {
-  const at = id.lastIndexOf(".");
-  const [key, place] = [`${OFFERS}${id.slice(0, at)}`, id.slice(at + 1)];
-  const offer = await stored<Offer>(host, key);
-  if (offer === null || Date.now() - (offer.opened?.[place] ?? 0) < FAILED_AFTER_MS) return;
-  await host.kv.put(key, JSON.stringify({ ...offer, opened: { ...offer.opened, [place]: Date.now() } } satisfies Offer));
-}
-
-interface OfferedCopy {
-  copy: Copy;
-  ask: Ask;
-  openedAt: number;
-}
-
-/** What a lazy release stands for, a copy or the file a job gets, or null once it is no longer kept. */
-async function offerOf(host: Host, id: string): Promise<OfferedCopy | { ask: Ask } | null> {
-  const at = id.lastIndexOf(".");
-  const offer = await stored<Offer>(host, `${OFFERS}${id.slice(0, at)}`);
-  if (offer === null) return null;
-  if (id.slice(at + 1) === PREPARED) return { ask: offer.ask };
-  const copy = offer.copies[Number(id.slice(at + 1))];
-  return copy === undefined ? null : { copy, ask: offer.ask, openedAt: offer.opened?.[id.slice(at + 1)] ?? 0 };
-}
-
-/**
- * What Ether is told of a copy that it cannot open, or could not a moment ago: *pending*, while a job signs in and gets
- * the file, or the file once it is here. Null for a copy to open as it is. A job that found nothing leaves the copy.
- *
- * An opening has three seconds, too few to sign in, and Ether goes on opening a copy it was refused.
- */
-async function jobInstead(host: Host, { copy, ask, openedAt }: OfferedCopy): Promise<object | null> {
-  if (proofKey(ask.part) === "") return null;
-  const since = Date.now() - openedAt;
-  const failed = since >= FAILED_AFTER_MS && since < FAILED_WITHIN_MS;
-  const item = identifierOf(copy.url);
-  const closed = item !== null && (await restrictedItems(host.kv)).has(item) && (await signWithHeldSession(host, [{ url: copy.url }])) === null;
-  if (!failed && !closed) return null;
-  const got = await preparedFiles(host, ask);
-  return "files" in got && (await heldFile(host, ask)) === null ? null : got;
-}
+/** The file a job's release was offered for, or null once it is no longer kept. */
+const askedFor = async (host: Host, id: string): Promise<Ask | null> => await stored<Ask>(host, `${OFFERS}${id}`);
 
 async function files(host: Host, id: string): Promise<Response> {
   if (isBiosRelease(id)) return answer(200, { files: biosFiles(id) });
   if (id.startsWith(STOCK_PREFIX)) return answer(200, { files: await stockFiles(host) });
-  if (id.startsWith(COPY_RELEASE)) {
-    const copy = await stockedCopy(host, id);
-    return copy === null ? answer(200, { files: [] }) : answer(200, await copyFiles(host, id, copy));
-  }
   if (id.startsWith(SUM_RELEASE)) {
     const { sha1, size } = await readFileDigests(host, MINERVA_SITE, Number(id.slice(SUM_RELEASE.length)), 3_000);
     return answer(200, { files: [{ path: sha1, size }] });
   }
-  const offer = await offerOf(host, id);
-  if (offer !== null && !("copy" in offer)) return answer(200, await preparedFiles(host, offer.ask));
-  const instead = offer === null ? null : await jobInstead(host, offer);
-  if (instead !== null) return answer(200, instead);
-  const copy = offer?.copy ?? null;
-  return answer(200, { files: copy === null ? [] : [{ path: withOrigin(placeOf(copy.url) ?? NAME, copy.path, copy.byName), ...(copy.size === undefined ? {} : { size: copy.size }) }] });
-}
-
-/** A file of a set that a stock names, by its place there. */
-async function stockedCopy(host: Host, id: string): Promise<Copy | null> {
-  const place = id.slice(COPY_RELEASE.length);
-  const cut = place.indexOf("/");
-  const [set, path] = [place.slice(0, cut), place.slice(cut + 1)];
-  // No step up out of the set: the address is opened with the owner's account.
-  return cut > 0 && path.split("/").every((step) => !["", ".", ".."].includes(step)) && (await isStocked(host, set)) ? { path: baseOf(path), url: itemFileUrl(set, path) } : null;
-}
-
-/**
- * The file a job has got, which is quicker than any copy of it, or else the copy the release stands for, or *pending*.
- * Ether opens an archive for the member it was told of, so where the file itself is to come instead it has to ask again.
- */
-async function offeredCopy(host: Host, id: string): Promise<{ blob: string } | Copy | { pending: true } | null> {
-  const offer = await offerOf(host, id);
-  if (offer === null) return null;
-  if (!("copy" in offer)) return await preparedCopy(host, offer.ask);
-  const held = await heldFile(host, offer.ask);
-  const packed = memberOf(offer.copy.path).container !== undefined;
-  if (held !== null) return packed ? null : held;
-  const instead = await jobInstead(host, offer);
-  if (instead !== null && packed) return null;
-  if (instead !== null && "pending" in instead) return instead as { pending: true };
-  await noteOpened(host, id);
-  return offer.copy;
+  const ask = await askedFor(host, id);
+  return answer(200, ask === null ? { files: [] } : await preparedFiles(host, ask));
 }
 
 async function open(host: Host, id: string, file: string): Promise<Response> {
@@ -243,14 +155,10 @@ async function open(host: Host, id: string, file: string): Promise<Response> {
     const ref = await stockRef(host, file);
     return ref === null ? answer(404, { error: { code: "not_offered", message: "This list has been replaced" } }) : answer(200, { blobRef: ref });
   }
-  if (id.startsWith(COPY_RELEASE)) {
-    const blob = (await stockedCopy(host, id)) === null ? undefined : (await heldCopy(host, id))?.blob;
-    return blob === undefined ? answer(404, { error: { code: "not_offered", message: "This copy is no longer held" } }) : answer(200, { blobRef: blob });
-  }
-  const copy = isBiosRelease(id) ? biosUrlOf(id) : await offeredCopy(host, id);
+  const ask = isBiosRelease(id) ? null : await askedFor(host, id);
+  const copy = ask === null ? (isBiosRelease(id) ? biosUrlOf(id) : null) : await preparedCopy(host, ask);
   if (copy !== null && "blob" in copy) return answer(200, { blobRef: copy.blob });
   if (copy === null) return answer(404, { error: { code: "not_offered", message: "This copy is no longer offered" } });
-  if ("pending" in copy) return answer(200, copy);
   const [signed] = await signSources<SignableSource>(host, [{ url: copy.url }]);
   return answer(200, { url: signed!.url, ...(signed!.headers === undefined ? {} : { headers: signed!.headers }) });
 }
@@ -258,12 +166,8 @@ async function open(host: Host, id: string, file: string): Promise<Response> {
 /** One step of the job Ether runs for a release whose listing said *pending*: it names the release in the call. */
 async function prepare(ctx: Context, body: string): Promise<Response> {
   const { release = "", continuation } = (safeJson(body) as { release?: string; continuation?: unknown } | null) ?? {};
-  if (release.startsWith(COPY_RELEASE)) {
-    const copy = await stockedCopy(ctx.host, release);
-    if (copy !== null) return answer(200, await copyStep(ctx.host, release, copy));
-  }
-  const offer = await offerOf(ctx.host, release);
-  return answer(200, offer !== null ? await prepareStep(ctx, offer.ask, continuation) : { done: true, progress: "This file is no longer asked for." });
+  const ask = await askedFor(ctx.host, release);
+  return answer(200, ask !== null ? await prepareStep(ctx, ask, continuation) : { done: true, progress: "This file is no longer asked for." });
 }
 
 interface ReadContinuation {
@@ -295,7 +199,7 @@ async function readStep(ctx: Context, body: string): Promise<Response> {
   const stock = await workOut(LARGE_STOCK);
   if (stock !== null) return next(stock);
   for (const [at, slug] of slugs.entries()) {
-    const builtAt = await indexOf(host).agedFrom(slug, async () => await accountConfigured(host));
+    const builtAt = await indexOf(host).agedFrom(slug, async () => await reachesMembers(host));
     if (failed.includes(slug) || (builtAt !== null && Date.now() - builtAt < INDEX_FRESH_MS)) continue;
     const built = await buildPlatformIndex(ctx, slug);
     if (settled.includes(slug)) settled.splice(settled.indexOf(slug), 1);
@@ -311,7 +215,6 @@ async function readStep(ctx: Context, body: string): Promise<Response> {
   if ((headers?.checked ?? 0) > 0) return next(`Checked ${headers!.checked} Xbox images, ${headers!.left} left`);
   for (const key of await host.kv.list(OFFERS)) if (Number(key.slice(OFFERS.length).split(".")[0]) < today() - OFFER_DAYS) await host.kv.delete(key);
   for (const key of await host.kv.list(OUTCOMES)) if (((await stored<{ until: number }>(host, key))?.until ?? 0) < Date.now() - DAY_MS) await host.kv.delete(key);
-  await dropCopies(host);
   return answer(200, { done: true, progress: failed.length === 0 ? "Up to date." : `Could not read ${failed.length} of ${slugs.length} platforms. They are tried again within 15 minutes.` });
 }
 

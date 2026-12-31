@@ -25,9 +25,7 @@ import { debridWholeSource, withFileDigest, type DebridCopy } from "../sources/d
 import { noteKept } from "../sources/discard.ts";
 import { baseOf, extensionOf } from "../sources/names.ts";
 import { setArchive } from "../sources/platforms.ts";
-// @full-only
 import { readRange } from "../sources/ranged-zip.ts";
-// @end-full
 import { releaseHolds } from "../sources/release-files.ts";
 import { forgetUnfetched, noteAbsent, noteUnfetched } from "../sources/remote-streams.ts";
 import { noteRefusal } from "../sources/restricted.ts";
@@ -600,7 +598,6 @@ export async function prepareListedCopy(host: Host, game: { platformSlug: string
     console.log(`[quickest] ${game.title}: ${note}`);
     return { ready: false, note };
   };
-  // @full-only
   // **An XISO is read by range before it is downloaded** (`checkXiso`): a few KiB of its header say
   // whether it is an Xbox image of this release, so a wrong one costs no 2 GB download.
   if (chosen.kind === "xiso") {
@@ -617,17 +614,12 @@ export async function prepareListedCopy(host: Host, game: { platformSlug: string
     }
     console.log(`[quickest] ${game.title}: ${origin}'s header is an XISO of "${header.facts.titleName}" (${header.facts.titleId}), fetching ${chosen.size} bytes`);
   }
-  // @end-full
   let fetched: Awaited<ReturnType<BlobStore["fetch"]>>;
   let why: string | null;
   try {
     fetched = await blobs.fetch(chosen.url, baseOf(chosen.name));
     why = chosen.kind === "xiso" ? await notThisImage(host, fetched, chosen) : await notThisGame(host, fetched, chosen, game);
     // A source plugin's file is fetched whole and never read by range, so its header is read once it is here.
-    // @marketplace if (why === null && chosen.kind === "xiso") {
-    // @marketplace   const header = await checkXiso(async (offset, length) => toBytes(await host.cache.read(fetched.blob, { offset, length })), { title: game.title, rom: game.part.rom, size: game.part.size ?? null }, chosen.size);
-    // @marketplace   if (!header.ok) why = header.why;
-    // @marketplace }
   } catch (caught) {
     // A source plugin is still getting it: not a failure, and the job asks again.
     // @marketplace if (caught instanceof StillPreparing) throw caught;

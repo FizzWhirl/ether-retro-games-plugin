@@ -48,8 +48,8 @@ function entriesOf(value: unknown): string[] {
 
 /** The source toggles, the source key each one turns on, and the one platform a source is for, if it is. */
 export const SOURCE_TOGGLES: ReadonlyArray<{ flat: string; key: string; platform?: string }> = [
-  // @full-only
   { flat: "sourceArchiveOrg", key: "archive_org" },
+  // @full-only
   { flat: "sourceRRoms", key: "rroms" },
   { flat: "sourceNoPayStation", key: "nopaystation", platform: PSN_PLATFORM },
   // @end-full
@@ -112,10 +112,8 @@ export const MAIN_ESSENTIAL_PLATFORMS: readonly string[] = [...BEST_SELLING_PLAT
  */
 export const SETTINGS_KEYS: readonly string[] = [
   ...SOURCE_TOGGLES.map((toggle) => toggle.flat),
-  // @full-only
   "archiveOrgUsername",
   "archiveOrgPassword",
-  // @end-full
   "igdbClientId",
   "igdbClientSecret",
   "raApiKey",
@@ -193,12 +191,10 @@ export function minervaOn(enabled: readonly string[]): boolean {
 
 // @end-full
 /** The Internet Archive account's email address, or "" for none. */
-// @full-only
 export function archiveUsername(document: SettingsDocument): string {
   return text(document, "archiveOrgUsername");
 }
 
-// @end-full
 /**
  * The 1G1R block in the shape `selectionFrom` reads. Built as a nested object because that is what
  * the selector takes; the flat settings are a presentation concern and must not leak into ranking.
@@ -386,10 +382,7 @@ export function settingsErrors(document: SettingsDocument): Record<string, strin
   if (document[AI_CALLS_PER_DAY_KEY] !== undefined && document[AI_CALLS_PER_DAY_KEY] !== null && !isDailyCalls(document[AI_CALLS_PER_DAY_KEY])) {
     errors[AI_CALLS_PER_DAY_KEY] = `Enter a whole number from 0 to ${MAX_AI_CALLS_PER_DAY}.`;
   }
-  // @full-only
   const texts = ["archiveOrgUsername", "archiveOrgPassword", "igdbClientId", "igdbClientSecret", "raApiKey", RA_USERNAME];
-  // @end-full
-  // @marketplace const texts = ["igdbClientId", "igdbClientSecret", "raApiKey", RA_USERNAME];
   for (const key of texts) {
     if (document[key] !== undefined && typeof document[key] !== "string") errors[key] = "Enter text.";
   }
@@ -419,14 +412,12 @@ export function settingsErrors(document: SettingsDocument): Record<string, strin
   if (raProblem !== null && errors[RA_USERNAME] === undefined) errors[RA_USERNAME] = raProblem;
   const peopleProblem = raPlayersProblem(document[RA_PLAYERS]);
   if (peopleProblem !== null) errors[RA_PLAYERS] = peopleProblem;
-  // @full-only
   const username = text(document, "archiveOrgUsername");
   if (username !== "" && !username.includes("@")) errors.archiveOrgUsername = "Enter an email address.";
   // A half-filled pair cannot sign in; an email with an explicitly empty password is that half.
   if (username !== "" && document.archiveOrgPassword === "") {
     errors.archiveOrgPassword = "Enter the password for that email address.";
   }
-  // @end-full
   return errors;
 }
 

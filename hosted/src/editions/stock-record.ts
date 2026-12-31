@@ -1,10 +1,12 @@
-// The Marketplace edition's record of a source plugin's lists (`stock.ts`, ADR-0128), and how a file of one is fetched.
+// The Marketplace edition's record of a source plugin's lists (`stock.ts`, ADR-0128).
 
-import type { FetchCacheRequest, Host } from "../host.ts";
+import type { Host } from "../host.ts";
+import { indexerChoice } from "../intake/play.ts";
+import { sourcePluginIds } from "../intake/source-plugins.ts";
+import { PLUGIN_ID } from "../library.ts";
+import { CollectionIndexer } from "../providers/collections.ts";
 import { RememberedParse } from "../remembered.ts";
-import { utf8Encode } from "../sources/bytes.ts";
-import { releaseFiles, StillPreparing } from "../intake/source-plugins.ts";
-import { COPY_RELEASE, COPY_URL, NOT_HAD, type StockHead } from "./stock.ts";
+import type { StockHead } from "./stock.ts";
 
 /** One key: the lists held, by platform. Rebuilt from the source plugin whenever it is missing. */
 export const STOCK_KEY = "stock:v1";
@@ -25,7 +27,7 @@ export interface PlatformStock extends HeldFile {
 }
 
 export interface StockRecord {
-  /** The source plugin the lists are from, which its copies are asked of. */
+  /** The source plugin the lists are from, which its torrents' checksums are asked of. */
   plugin: string;
   /** Where its copies and torrents come from, as the newest list says ({@link StockHead}). */
   from?: StockHead["from"];
@@ -47,33 +49,22 @@ export async function stockRecord(host: Pick<Host, "kv">): Promise<StockRecord |
   return raw === null ? null : records.of(STOCK_KEY, raw);
 }
 
+/** Whether the owner has a source plugin that gives lists, or its first are on their way. */
+export async function given(host: Host): Promise<boolean> {
+  if ((await stockRecord(host)) !== null) return true;
+  return (await sourcePluginIds(host, (await indexerChoice(host)).skip).catch((): string[] => [])).includes(`plugin:${PLUGIN_ID}-sources`);
+}
+
+/**
+ * Whether a platform's copies are the ones a source plugin gives. Until its list has come, a whole index of this
+ * plugin's own still answers, so that installing a source plugin takes nothing off a list.
+ */
+export async function told(host: Host, slug: string): Promise<boolean> {
+  if ((await stockRecord(host))?.platforms[slug] !== undefined) return true;
+  return (await new CollectionIndexer(host.kv).readiness(slug)) !== "complete" && (await given(host));
+}
+
 /** Every blob the record names, for what the cache keeps (`keep.ts`). */
 export function stockRefs({ platforms }: StockRecord): string[] {
   return Object.values(platforms).flatMap(({ ref, extras }) => (extras === undefined ? [ref] : [ref, extras.ref]));
-}
-
-/** Whether the source plugin can get the games only a signed-in account may, as its newest list says. */
-export async function signedIn(host: Pick<Host, "kv">): Promise<boolean> {
-  const all = Object.values((await stockRecord(host))?.platforms ?? {});
-  return all.length > 0 && all.reduce((newest, each) => (each.at > newest.at ? each : newest)).signedIn;
-}
-
-const MAX_RELEASE_BYTES = 512;
-
-/**
- * The request that has Ether copy `copy:<set>/<path>` from the source plugin, which holds the file by then. It takes these
- * fields and no others. Throws {@link StillPreparing} while the source plugin downloads it, and its reason when it could not.
- */
-export async function copyRequest(host: Host, url: string, libraryKey: string, name: string, timeoutMs: number): Promise<FetchCacheRequest> {
-  const plugin = (await stockRecord(host))?.plugin;
-  if (plugin === undefined) throw new Error("No source plugin has this copy now");
-  const place = url.slice(COPY_URL.length);
-  const id = `${COPY_RELEASE}${place}`;
-  // Ether refuses a longer release id.
-  if (utf8Encode(id).length > MAX_RELEASE_BYTES) throw new Error(`${name}: its place in the set is too long to ask for`);
-  const files = await releaseFiles(host, { pluginRelease: { plugin, id } });
-  if (files === "preparing") throw new StillPreparing(name, true);
-  const [{ path } = {}] = files;
-  if (path === undefined || path.startsWith(NOT_HAD)) throw new Error(path?.slice(NOT_HAD.length) ?? `${name}: the source plugin does not have it`);
-  return { release: { plugin, id }, file: place.slice(place.lastIndexOf("/") + 1), libraryKey, name, timeoutMs } as unknown as FetchCacheRequest;
 }

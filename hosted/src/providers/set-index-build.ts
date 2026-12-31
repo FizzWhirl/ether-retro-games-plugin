@@ -45,7 +45,10 @@ import {
   type SkipCensus,
 } from "./collections.ts";
 import type { SetFinder } from "./roles.ts";
-import { SOFTWARE_LIBRARY, type LibraryFile, type LibrarySource } from "../sources/software-library.ts";
+// @full-only
+import { SOFTWARE_LIBRARY } from "../sources/software-library.ts";
+// @end-full
+import type { LibraryFile, LibrarySource } from "../sources/software-library.ts";
 import { XISO_SETS } from "../sources/xiso.ts";
 import { inFolder } from "./roles.ts";
 import { accountConfigured } from "../sources/archive-account.ts";
@@ -291,7 +294,9 @@ async function discover(
   }
   // Read like a set, last: its copies are proven by SHA-1 alone, and a set's own copy of a game is
   // preferred (`publish` keeps the first file of each SHA-1, dated sets first).
+  // @full-only
   if (library !== undefined && SOFTWARE_LIBRARY[slug] !== undefined) sets.push({ id: libraryId(slug), date: "", files: 0 });
+  // @end-full
 
   // The curated sets arrive without a search row, so their sizes are asked for in one search.
   const uncounted = sets.filter((entry) => entry.files === undefined).map((entry) => entry.id);
@@ -500,7 +505,10 @@ async function readDatZip(
 
 /** The set list's entry for a platform's Software Library: not an archive.org identifier. */
 function libraryId(slug: string): string {
+  // @full-only
   return `softwarelibrary:${slug}`;
+  // @end-full
+  // @marketplace return `library:${slug}`;
 }
 
 /** Read a platform's Software Library files into a part of their own. Mutates `entry`. */

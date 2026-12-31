@@ -10,6 +10,7 @@ import { join, resolve } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 
 import { askOf, handle } from "../src/editions/sources.ts";
+import { placeIn } from "../src/editions/stock.ts";
 import { askAhead, fetchFromSourcePlugins, forgetSourcePlugins, fromSourcePlugins, lookupFields, memberOf, noteOffer, StillPreparing, wantedNow } from "../src/intake/source-plugins.ts";
 import { rememberVerified, type Part } from "../src/intake/resolve.ts";
 import { LIBRARY_KEY } from "../src/library.ts";
@@ -184,72 +185,58 @@ describe("the source plugin", () => {
     ] as never);
   });
 
-  it("offers each copy as a release of its own, and no other region's", async () => {
-    const { body } = await call("/ether/search", lookup());
-    assert.equal(new Set(body.streams.map(({ ether }) => ether.releaseName)).size, 2, "Ether drops a second release of one name");
-    const paths = [];
-    for (const { ether } of body.streams) paths.push((await call(`/ether/files/${ether.id}`)).body.files[0]!.path);
-    assert.deepEqual(paths.sort(), ["Internet Archive¦Example Quest (USA).7z/*", "Internet Archive¦Example Quest (USA).zip/*"]);
+  /** The places a search names, as `<how> <set>/<path>`, and whether a job is offered beside them. */
+  const placesFor = async (wanted: typeof WANTED) => {
+    const { streams } = (await call("/ether/search", lookup(wanted))).body;
+    assert.equal(new Set(streams.map(({ ether }) => ether.releaseName)).size, streams.length, "Ether drops a second release of one name");
+    const places = streams.flatMap(({ ether }) => placeIn(ether.id ?? "", 1) ?? []);
+    return { places: places.map(({ how, identifier, name, closed }) => `${how}${closed ? "-" : ""} ${identifier}/${name}`), job: streams.length > places.length };
+  };
+
+  it("names each place the Internet Archive keeps the game, no other region's, and a job after them", async () => {
+    assert.deepEqual(await placesFor(WANTED), { places: ["a set-two/Example Quest (USA).7z", "a set-one/Example Quest (USA).zip"], job: true });
+    assert.equal((await call("/ether/open/1.gone")).status, 404);
   });
 
-  it("opens a copy at its own address", async () => {
-    const { body } = await call("/ether/search", lookup());
-    const opened = await Promise.all(body.streams.map(async ({ ether }) => (await call(`/ether/open/${ether.id}`)).body.url));
-    assert.ok(opened.includes("https://archive.org/download/set-one/Example%20Quest%20(USA).zip"), opened.join(", "));
-    assert.equal((await call("/ether/open/1.gone.0")).status, 404);
+  it("names places for a file too large to unpack while a device waits, and for one of a set", async () => {
+    assert.equal((await placesFor({ ...WANTED, part: { ...PART, size: 700 * 1024 * 1024 } })).places.length, 2);
+    assert.equal((await placesFor({ ...WANTED, set: [PART.rom, "Other.sfc"] } as typeof WANTED)).places.length, 2);
+  });
+
+  it("names a members' place only to a library with an account", async () => {
+    await host.kv.put(RESTRICTED_KEY, JSON.stringify(["set-one"]));
+    assert.deepEqual((await placesFor(WANTED)).places, ["a set-two/Example Quest (USA).7z"]);
+    const stock = { query: "x", category: "1000", lookup: "stock", "lookup.platforms0": "snes" };
+    await call("/ether/search", { ...stock, "lookup.account": "yes" });
+    assert.ok((await placesFor(WANTED)).places.includes("a- set-one/Example Quest (USA).zip"));
+    await call("/ether/search", stock);
+    assert.equal((await placesFor(WANTED)).places.length, 1);
+  });
+
+  it("names a file kept as it is and a pack's member by their checksums, before any archive", async () => {
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    await new CollectionIndexer(host.kv, { blobs }).build("snes", [
+      { identifier: "set-one", files: [{ name: "Example Quest (USA).zip", size: 300_000 }, { name: `USA/${PART.rom}`, size: PART.size, sha1: PART.sha1 }] },
+    ] as never);
+    assert.deepEqual((await placesFor(WANTED)).places, [`f set-one/USA/${PART.rom}`, "a set-one/Example Quest (USA).zip"]);
   });
 
   /** The one release that stands for a file no copy of opens as it is, and what its listing answers. */
   const prepared = async (wanted: typeof WANTED) => {
     const { streams } = (await call("/ether/search", lookup(wanted))).body;
-    assert.deepEqual(streams.map(({ ether }) => ether.id!.slice(-2)), [".p"]);
+    assert.equal(streams.length, 1);
     return (await call(`/ether/files/${streams[0]!.ether.id}`)).body as unknown as { pending?: boolean; job?: string; files?: unknown[] };
   };
-
-  it("has a job get a file whose archive is too large to unpack while a device waits", async () => {
-    const { pending, job } = await prepared({ ...WANTED, part: { ...PART, size: 700 * 1024 * 1024 } });
-    assert.deepEqual([pending, job], [true, "/ether/job/prepare-release"]);
-  });
-
-  it("has a job get a file of a set, which is copied and not opened", async () => {
-    assert.equal((await prepared({ ...WANTED, set: [PART.rom, "Other.sfc"] } as typeof WANTED)).pending, true);
-  });
 
   it("hands over the file its job got", async () => {
     const large = { ...WANTED, part: { ...PART, size: 700 * 1024 * 1024 } };
     const blob = host.putBlob(new Uint8Array([1, 2, 3]));
     await rememberVerified(host.kv, PART.sha1, { blob, size: 3, at: new Date().toISOString() });
     const { streams } = (await call("/ether/search", lookup(large))).body;
+    assert.equal(streams.length, 1);
     const [id] = streams.map(({ ether }) => ether.id);
     assert.deepEqual((await call(`/ether/files/${id}`)).body.files, [{ path: `Internet Archive¦${PART.rom}`, size: 3 }]);
     assert.deepEqual((await call(`/ether/open/${id}`)).body, { blobRef: blob });
-  });
-
-  it("has a job sign in for a copy only signed-in users can download", async () => {
-    const { body } = await call("/ether/search", lookup());
-    const one = body.streams.find(({ ether }) => ether.lazy === true)!.ether.id;
-    assert.equal(((await call(`/ether/open/${one}`)).body as { pending?: boolean }).pending, undefined);
-    await host.kv.put(RESTRICTED_KEY, JSON.stringify(["set-one", "set-two"]));
-    const listed = (await call(`/ether/files/${one}`)).body as { pending?: boolean; job?: string };
-    assert.deepEqual([listed.pending, listed.job], [true, "/ether/job/prepare-release"]);
-    assert.equal((await call(`/ether/open/${one}`)).status, 404, "an archive cannot become the file it holds");
-  });
-
-  it("has a job get the file when a copy is asked for again too soon to have been opened well", async (t) => {
-    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
-    const { body } = await call("/ether/search", lookup());
-    const id = body.streams[0]!.ether.id;
-    const open = async () => (await call(`/ether/open/${id}`)).status;
-    const listed = async () => (await call(`/ether/files/${id}`)).body as unknown as { pending?: boolean; files?: unknown[] };
-    assert.equal(await open(), 200);
-    t.mock.timers.tick(2_000);
-    assert.equal(await open(), 200, "the same download going on");
-    assert.equal((await listed()).files?.length, 1);
-    t.mock.timers.tick(31_000);
-    assert.equal((await listed()).pending, true, "the client waits rather than being told there is no copy");
-    assert.equal(await open(), 404);
-    t.mock.timers.tick(5 * 60_000);
-    assert.equal((await listed()).files?.length, 1, "long enough after to be another download");
   });
 
   it("lists the BIOS files with their checksums, and opens one at its address", async () => {
@@ -264,7 +251,7 @@ describe("the source plugin", () => {
   it("offers no base game for a translation of it", async () => {
     const { body } = await call("/ether/search", lookup({ ...WANTED, part: { ...PART, rom: "Example Quest (Japan) [T-En by Someone v1.0].sfc", kind: "translation" }, title: "Example Quest (Japan) [T-En by Someone v1.0]" }));
     // Its job applies the patch.
-    assert.deepEqual(body.streams.map(({ ether }) => ether.id!.slice(-2)), [".p"]);
+    assert.deepEqual(body.streams.map(({ ether }) => placeIn(ether.id!, 1)), [null]);
   });
 
   it("answers any other search with nothing, and never searches the owner's indexers itself", async () => {
@@ -291,9 +278,9 @@ describe("the source plugin", () => {
     assert.equal((await prepared({ ...WANTED, platformSlug: "ps3", part: { ...PART, rom: "Example Quest.pkg" } })).pending, true);
   });
 
-  it("deletes the copies it offered once they are a week old", async () => {
+  it("forgets the files it was asked for once a week has passed", async () => {
     await call("/ether/search", lookup());
-    await host.kv.put("offers:v2:1.old", "{}");
+    await host.kv.put("asked:v1:1.old", "{}");
     // Every platform read lately, so the job has only the tidying left.
     const { ingestable } = await import("../src/routes/jobs.ts");
     const blobs = new BlobStore(host, LIBRARY_KEY);
@@ -301,8 +288,8 @@ describe("the source plugin", () => {
     let body: { done?: boolean };
     let steps = 0;
     do body = (await call("/ether/job/index")).body as never; while (body.done !== true && ++steps < 200);
-    const kept = await host.kv.list("offers:v2:");
-    assert.ok(kept.length === 1 && !kept.includes("offers:v2:1.old"), kept.join(", "));
+    const kept = await host.kv.list("asked:v1:");
+    assert.ok(kept.length === 1 && !kept.includes("asked:v1:1.old"), kept.join(", "));
   });
 });
 
@@ -322,9 +309,9 @@ describe("the editions' packages", () => {
     assert.equal(version.slice(2), full.version.slice(2));
   });
 
-  it("says on the Marketplace what downloads by itself", () => {
+  it("says on the Marketplace where games are looked for", () => {
     const { description } = manifestOf("marketplace");
-    for (const said of [/TIC-80 games download by themselves/, /source plugin, installed from its own page and not part of the Marketplace/]) assert.match(description, said);
+    for (const said of [/looked up by title on the Internet Archive/, /checked against the catalogue/, /your own archive\.org account/]) assert.match(description, said);
   });
 
   it("gives the source plugin an id of its own", () => {

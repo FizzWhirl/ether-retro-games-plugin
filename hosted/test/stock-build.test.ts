@@ -187,24 +187,4 @@ describe("what the sources hold", () => {
       assert.deepEqual(await ask(), []);
     });
   });
-
-  it("downloads a set's file for the library, and only one of a set that a stock names", async () => {
-    await host.kv.put("stock-sets:v1", JSON.stringify(["example-set"]));
-    host.respond = ({ url }) => (url.endsWith("/example-set/Discs/One%20(USA).chd") ? { status: 200, body: utf8Encode("MComprHD") } : { status: 404, body: "" });
-    const id = "copy.example-set/Discs/One (USA).chd";
-    const files = async (release: string) => (await call(`/ether/files/${encodeURIComponent(release)}`)).body as unknown as { pending?: boolean; job?: string; files?: Array<{ path: string; size?: number }> };
-    const run = async (release: string) => {
-      (globalThis as unknown as { ether: unknown }).ether = host;
-      return await handle({ method: "POST", path: "/ether/job/prepare-release", body: JSON.stringify({ release }) } as never);
-    };
-    assert.deepEqual([(await files(id)).pending, (await files(id)).job], [true, "/ether/job/prepare-release"]);
-    await run(id);
-    assert.deepEqual((await files(id)).files, [{ path: "One (USA).chd", size: 8 }]);
-    assert.match((await call(`/ether/open/${encodeURIComponent(id)}`)).body.blobRef, /^blob:/);
-    assert.deepEqual((await files("copy.another-set/One.chd")).files, []);
-    assert.equal((await call(`/ether/open/${encodeURIComponent("copy.another-set/One.chd")}`)).status, 404);
-    assert.deepEqual((await files("copy.example-set/../another-set/One.chd")).files, []);
-    await run("copy.example-set/Gone.chd");
-    assert.match((await files("copy.example-set/Gone.chd")).files![0]!.path, /^not-had:.+/);
-  });
 });

@@ -47,15 +47,13 @@ import { prebuiltLibrary } from "../sources/software-library.ts";
 // @end-full
 import { PINNED_PLATFORMS } from "../sources/pinned.ts";
 import { compare, Refresher, recalled, remember, type Fingerprint } from "../sources/refresh.ts";
-// @full-only
 import { advanceSetIndex } from "../providers/set-index-build.ts";
 import { ArchiveOrgProvider } from "../providers/archiveorg.ts";
+// @full-only
 import { KEY as RROMS_KEY, RRomsIndexer, readyRRoms, repairRRoms } from "../sources/rroms.ts";
 // @end-full
 import { XISO_SETS } from "../sources/xiso.ts";
-// @full-only
 import { CHD_PLATFORMS } from "./disc-chd.ts";
-// @end-full
 import { IndexStore } from "../sources/store.ts";
 import { Publisher, publishedRecord, publishKey, publishRevKey, type UpsertCounts } from "./publish.ts";
 import { ITEM_SHAPE } from "./items.ts";
@@ -82,6 +80,7 @@ import { buildExtrasStep, extrasStale, postponeExtras } from "../sources/extras-
 import { EXTRAS_SETS } from "../sources/extras.ts";
 // @marketplace import { stockExtrasFile } from "../editions/stock-list.ts";
 // @marketplace import { refreshStock } from "../editions/stock-refresh.ts";
+// @marketplace import { given, told } from "../editions/stock-record.ts";
 import { runPhases, type Phase, type PhaseBudget } from "./maintain-schedule.ts";
 
 /**
@@ -756,7 +755,20 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
     // Done once a build was due and tried; an early run that found nothing due leaves the phase for
     // the end of the tick, when a platform published in between may be due.
     if (indexTried) return false;
-    // @full-only
+    // A source plugin's lists of what it holds stand where the set indexes do, and are fetched when they are due.
+    // @marketplace if (options.buildIndex === false || !budget.canStart(INDEX_ESTIMATE_MS)) return false;
+    // @marketplace const lists = await refreshStock(host, sources.map(({ slug }) => slug), now() + Math.min(budget.remaining(), shareMs)).catch((caught) => {
+    // @marketplace   recordFailure(`a source plugin's lists could not be read (${messageOf(caught)})`);
+    // @marketplace   return { changed: [], left: 0 };
+    // @marketplace });
+    // @marketplace indexAdvanced += lists.changed.length;
+    // @marketplace if (await given(host)) {
+    // @marketplace   indexTried = true;
+    // @marketplace   staleIndexes = lists.left;
+    // Counted here too, which takes moments: the lists come over hours, and until the last the health page would show none.
+    // @marketplace   censusNote = (await countCopies(budget)).join(", ");
+    // @marketplace   return reindexed + indexAdvanced > advancedBefore;
+    // @marketplace }
     if (options.buildIndex === false || !enabledSources(await readSettings(host)).includes("archive_org")) return false;
     // Re-read with this tick's imports and publishes included: a platform imported and published
     // above is browsable now, so its index is due in this same tick. The index age is a blob read,
@@ -806,7 +818,9 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
       // (`indexClaim`), so the Build and maintenance never read the same platform's sets at once.
       const outcome = await withPlatformClaim(host.kv, indexClaim(slug), MAINTAIN_HOLDER, async (claim) => {
         const pinned = PINNED_PLATFORMS.find((entry) => entry.slug === slug);
+        // @full-only
         const rroms = await readyRRoms(host, enabledSources(await readSettings(host)).includes(RROMS_KEY));
+        // @end-full
         return await advanceSetIndex(host, slug, {
           provider: new ArchiveOrgProvider(host),
           blobs: new BlobStore(host, LIBRARY_KEY),
@@ -814,8 +828,10 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
           // The same deadline the ingest path uses: a job is a background path, but the
           // guest still has one, and stopping early is better than being killed.
           deadlineAt: now() + Math.min(budget.remaining(), shareLeft),
+          // @full-only
           ...(rroms === undefined ? {} : { curated: rroms }),
           ...(prebuilt === null ? {} : { library: prebuiltLibrary(host, prebuilt, INGEST_FORMAT) }),
+          // @end-full
           onSet: async () => await claim.renew().catch(() => undefined),
         });
       }).catch((caught: unknown) => ({ state: "failed" as const, summary: messageOf(caught) }));
@@ -843,19 +859,6 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
       break;
     }
     return reindexed + indexAdvanced > advancedBefore;
-    // @end-full
-    // The source plugin's lists of what it holds stand where the set indexes do, and are fetched when they are due.
-    // @marketplace if (options.buildIndex === false || !budget.canStart(INDEX_ESTIMATE_MS)) return false;
-    // @marketplace indexTried = true;
-    // @marketplace const lists = await refreshStock(host, sources.map(({ slug }) => slug), now() + Math.min(budget.remaining(), shareMs)).catch((caught) => {
-    // @marketplace   recordFailure(`a source plugin's lists could not be read (${messageOf(caught)})`);
-    // @marketplace   return { changed: [], left: 0 };
-    // @marketplace });
-    // @marketplace staleIndexes = lists.left;
-    // @marketplace indexAdvanced += lists.changed.length;
-    // Counted here too, which takes moments: the lists come over hours, and until the last the health page would show none.
-    // @marketplace censusNote = (await countCopies(budget)).join(", ");
-    // @marketplace return reindexed + indexAdvanced > advancedBefore;
   }
   // @full-only
   let minervaNote = "";
@@ -884,18 +887,15 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
 
   /** Count platforms for the health page until the time is up; answers what was counted. */
   const countCopies = async (budget: Pick<PhaseBudget, "canStart" | "remaining" | "reserveMs">): Promise<string[]> => {
-    // @full-only
     const indexer = enabledSources(await readSettings(host)).includes("archive_org") ? new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }) : null;
-    // @end-full
     const counted: string[] = [];
     for (const { slug } of sources) {
       const state = stateFor(slug);
       if (state.ingest.state !== "ingested" || state.publish === null || state.meta?.lost === true) continue;
       // Put back after a removal cut off part-way, and not listed again yet: it would count as empty.
       if ((await publishedRecord(host, slug)) === null) continue;
-      // @full-only
+      // @marketplace if (!(await told(host, slug)))
       if (indexer !== null && (await indexer.builtAt(slug)) === null) continue;
-      // @end-full
       counted.push(slug);
     }
     const notes: string[] = [];
@@ -1377,6 +1377,7 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         return false;
       },
     },
+    // @end-full
     {
       name: "xiso checks",
       run: async (budget) => {
@@ -1391,7 +1392,6 @@ export async function maintain(host: Host, options: MaintainOptions = {}): Promi
         return run.checked > 0;
       },
     },
-    // @end-full
     {
       name: "extras",
       run: async (budget) => {
@@ -1672,16 +1672,14 @@ export function indexOrder(
  * (ADR-0070). Until the index is rebuilt their listings name the slower file. One read of the r-Roms index.
  */
 async function listedByIndex(host: Host): Promise<Set<string>> {
-  // @full-only
   const out = new Set<string>([...Object.keys(XISO_SETS), ...CHD_PLATFORMS]);
+  // @full-only
   const index = await new RRomsIndexer(host).load().catch(() => null);
   for (const set of index?.sets ?? []) if (set.host === "archive_org") out.add(set.slug);
+  // @end-full
   return out;
 }
 
-  // @end-full
-  // @marketplace return new Set<string>();
-  // @marketplace }
 /** One extras set: a torrent of up to 6 MB and the head of its listing, then a parse (ADR-0042). */
 const EXTRAS_ESTIMATE_MS = 12_000;
 

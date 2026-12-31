@@ -20,16 +20,18 @@
 import type { Host } from "../host.ts";
 import type { Candidate } from "./archiveorg.ts";
 import { ArchiveOrgProvider } from "./archiveorg.ts";
+import { Tic80Provider } from "./tic80.ts";
+// @full-only
 import { EnRomsProvider } from "./enroms.ts";
 import { MinervaProvider } from "./minerva.ts";
 import { NoPayStationProvider } from "./nopaystation.ts";
 import { PicowesomeProvider } from "./picowesome.ts";
-import { Tic80Provider } from "./tic80.ts";
 import { KEY as RROMS_KEY, RRomsIndexer } from "../sources/rroms.ts";
 import { prebuiltMinervaDigests } from "../sources/minerva-digests.ts";
 import { prebuiltBase } from "../sources/prebuilt.ts";
 import { isDiscPlatform } from "../sources/platforms.ts";
 import { INGEST_FORMAT } from "../sources/ingest.ts";
+// @end-full
 
 /**
  * What a provider must offer to be searched for a file.
@@ -91,8 +93,11 @@ export const BUILTIN: Record<string, ProviderFactory> = {
  * sets the r-Roms index names (passed in by `loadProviders`, empty when r-Roms is off).
  */
 export const OPTIONAL: Record<string, ProviderFactory> = {
+  // @full-only
   nopaystation: (host) => new NoPayStationProvider(host),
+  // @end-full
   tic80: (host) => new Tic80Provider(host),
+  // @full-only
   minerva: (host, settings) =>
     new MinervaProvider(host, settings.rroms === false ? async () => [] : minervaSetsFromRRoms(host), {
       // The catalogue build's harvested page SHA-1s (`minerva-digests.ts`), read when an index is built.
@@ -102,8 +107,10 @@ export const OPTIONAL: Record<string, ProviderFactory> = {
           ? []
           : ((await new RRomsIndexer(host).load())?.sets ?? []).filter((set) => set.host === "minerva" && isDiscPlatform(set.slug)).map((set) => set.id),
     }),
+  // @end-full
 };
 
+// @full-only
 /** Minerva's set paths for a platform, from the stored r-Roms index. No network: a job builds the index. */
 function minervaSetsFromRRoms(host: Host): (platformSlug: string) => Promise<string[]> {
   const indexer = new RRomsIndexer(host);
@@ -115,6 +122,7 @@ function minervaSetsFromRRoms(host: Host): (platformSlug: string) => Promise<str
   };
 }
 
+// @end-full
 /** What a load produced, and what it could not. */
 export interface LoadedProviders {
   providers: PlaybackProvider[];
@@ -145,8 +153,10 @@ export function loadProviders(
   const errors: string[] = [];
 
   for (const key of wanted) {
+    // @full-only
     // An indexer, not a provider: its toggle is read below, it delivers nothing.
     if (key === RROMS_KEY) continue;
+    // @end-full
     const factory = BUILTIN[key] ?? OPTIONAL[key];
     if (factory === undefined) {
       // Named but unknown. Reported rather than skipped: a typo in settings otherwise
@@ -157,13 +167,17 @@ export function loadProviders(
     const configured = all[key];
     const settings: Record<string, unknown> = {
       ...(typeof configured === "object" && configured !== null ? (configured as Record<string, unknown>) : {}),
+      // @full-only
       rroms: enabled === null || enabled.includes(RROMS_KEY),
+      // @end-full
     };
     try {
       providers.push(factory(host, settings));
       // En-ROMs is an archive.org item behind the same account, so it comes with Internet Archive
       // and has no toggle of its own (ADR-0091); so is PICOwesome's PICO-8 collection (ADR-0094).
+      // @full-only
       if (key === "archive_org") providers.push(new EnRomsProvider(), new PicowesomeProvider(host));
+      // @end-full
     } catch (caught) {
       errors.push(`${key}: ${caught instanceof Error ? caught.message : String(caught)}`);
     }
@@ -178,12 +192,16 @@ export function loadProviders(
  */
 export function orderProviders(providers: readonly PlaybackProvider[]): PlaybackProvider[] {
   const rank = (key: string): number => {
+    // @full-only
     // Names its file exactly from the DAT and answers nothing else, so it is asked before a search
     // whose archives could fill the resolver's candidate limit.
     if (key === "enroms" || key === "picowesome") return -1;
+    // @end-full
     if (key === "archive_org") return 0;
+    // @full-only
     if (key === "nopaystation") return 1;
     if (key === "minerva") return 8;
+    // @end-full
     return 5;
   };
   return [...providers].sort((a, b) => rank(a.key) - rank(b.key));

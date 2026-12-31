@@ -10,9 +10,15 @@
 import type { Host } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { CollectionIndexer, packedKey, type Holdings, type NamedAsk, type SetArchive } from "../providers/collections.ts";
+// @full-only
 import { storedIndex } from "../providers/minerva.ts";
+// @end-full
+// @marketplace import { stockBuiltAt, stockHeldExactly, stockHeldNamed } from "../editions/stock-list.ts";
+// @marketplace import { told } from "../editions/stock-record.ts";
 import { memberBase, readsSoftwareList, softwareListNames } from "../providers/packs.ts";
+// @full-only
 import { minervaOn } from "../settings.ts";
+// @end-full
 import { BlobStore } from "../sources/blob.ts";
 import { confidentArchive } from "../sources/trusted.ts";
 import { providerOptions } from "./provider-options.ts";
@@ -25,6 +31,7 @@ export { sourcedGame, type SourcedGame } from "./sourced-game.ts";
  * part of what a platform was published from, so a new index republishes it (`publishedSelection`).
  */
 export async function sourcesBuiltAt(host: Host, slug: string): Promise<number | null> {
+  // @marketplace if (await told(host, slug)) return await stockBuiltAt(host, slug);
   const { enabled } = await providerOptions(host);
   if (enabled !== undefined && !enabled.includes("archive_org")) return null;
   return await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(slug);
@@ -44,6 +51,7 @@ export async function heldExactly<K>(
   at: number,
   late: () => boolean,
 ): Promise<{ next: number | null; held: K[] } | null> {
+  // @marketplace if (await told(host, slug)) return await stockHeldExactly(host, slug, games);
   const bySha1 = new Map<string, K[]>();
   const byPacked = new Map<string, K[]>();
   const file = (map: Map<string, K[]>, key: string, game: K) => void (map.get(key)?.push(game) ?? map.set(key, [game]));
@@ -58,11 +66,13 @@ export async function heldExactly<K>(
   const matches = await new CollectionIndexer(host.kv, { blobs }).exactMatches(slug, blobs, wanted, at, late);
   if (matches === null) return null;
   const held = [...matches.sha1.flatMap((sha1) => bySha1.get(sha1)!), ...matches.packed.flatMap((key) => byPacked.get(key)!)];
+  // @full-only
   if (at === 0) {
     const { enabled } = await providerOptions(host);
     const minerva = enabled !== undefined && !minervaOn(enabled) ? null : await storedIndex(host, slug).catch(() => null);
     for (const { sha1 } of minerva?.files ?? []) for (const key of bySha1.get(sha1 ?? "") ?? []) held.push(key);
   }
+  // @end-full
   return { next: matches.next, held };
 }
 
@@ -75,6 +85,7 @@ export type NamedSoFar<K> = Map<K, { place: number; held: boolean }>;
  * Null when there is no complete index to ask.
  */
 export async function heldNamed<K>(host: Host, slug: string, games: ReadonlyMap<K, SourcedGame>, found: NamedSoFar<K>, at: number, late: () => boolean): Promise<{ next: number | null } | null> {
+  // @marketplace if (await told(host, slug)) return await stockHeldNamed(host, slug, games, found);
   const listed = readsSoftwareList(slug);
   const asked = new Map<K, NamedAsk>();
   for (const [key, game] of games) asked.set(key, { title: game.title, wanted: game.parts[0].rom, kind: game.kind ?? null, short: listed ? softwareListNames(game) : [] });

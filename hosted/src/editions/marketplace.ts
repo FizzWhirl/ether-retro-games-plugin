@@ -2,7 +2,7 @@
 import type { PrebuiltIndex } from "../sources/prebuilt.ts";
 import type { PlatformMeta } from "../sources/store.ts";
 import type { BlobStore } from "../sources/blob.ts";
-import type { Part, ResolveOptions, ResolveRequest, ResolveResponse, VerifiedBlob } from "../intake/resolve.ts";
+import type { FileIndex, Part, ResolveOptions, ResolveRequest, ResolveResponse, VerifiedBlob } from "../intake/resolve.ts";
 import type { PlaybackProvider } from "../providers/registry.ts";
 import { acquire, type Expected, type PlayableSource } from "../sources/verify.ts";
 import { safeJson } from "../intake/request.ts";
@@ -10,16 +10,10 @@ import type { Host } from "../host.ts";
 import { json, type Response } from "../http.ts";
 import { base64Decode, utf8Decode } from "../sources/bytes.ts";
 import { forgetNoSource, noSourceKey } from "../intake/no-source.ts";
-import { askAhead, debridCopy, fetchFromSourcePlugins, fromSourcePlugins, noteOffer, StillPreparing, wantedNow } from "../intake/source-plugins.ts";
+import { askAhead, debridCopy, fetchFromSourcePlugins, foundNoneLately, fromSourcePlugins, JOB_SEARCH_MS, noteOffer, searchCopies, StillPreparing, wantedNow } from "../intake/source-plugins.ts";
+import { eachArchive, placesIndex } from "./places.ts";
 import { debridAnswer, decideCopy, heldQuicker, listedCopySource, prepareListedCopy, type ListedDecision } from "../intake/listed-copy.ts";
 import { indexerChoice, type PlayHints } from "../intake/play.ts";
-import { Tic80Provider } from "../providers/tic80.ts";
-
-export function loadProviders(host: Host, options: { enabled?: string[] | null } = {}): { providers: PlaybackProvider[]; errors: string[] } {
-  return { providers: options.enabled?.includes("tic80") === false ? [] : [new Tic80Provider(host)], errors: [] };
-}
-
-export function orderProviders<T>(providers: T[]): T[] { return providers; }
 
 export function catalogueBody(response: { status: number; body: string; bodyBase64?: string }, url: string): string {
   if (response.status >= 400) throw new Error(`${url} answered ${response.status}`);
@@ -28,56 +22,12 @@ export function catalogueBody(response: { status: number; body: string; bodyBase
   return body;
 }
 
-export { signedIn } from "./stock-record.ts";
 export { firmware, firmwareIdentifiers, firmwareByPlatform, firmwareContent } from "./marketplace-firmware.ts";
 
-export function empty() { return []; }
-export async function noItems(): Promise<ReadonlySet<string>> { return new Set(); }
-export function emptyObject() { return {}; }
-export function missing() { return null; }
-export function disabled() { return false; }
+/** What the shared index reader and builder ask of sources only a source plugin has. */
+export const TOSEC_ISO_FOLDERS = {};
 
-export function noCopy() { return { sources: [], reasons: ["No copy is available for this download"] }; }
-export function noPreparation() { return { note: "No copy is available for this download", ready: false, passed: false }; }
-
-export const emptyPlatforms: ReadonlySet<string> = new Set();
-
-export function isZip(name: string): boolean { return /\.zip$/i.test(name); }
-
-export class NoSetIndex {
-  readiness() { return "complete"; }
-  builtAt() { return null; }
-  agedFrom() { return null; }
-  lookupDigest() { return null; }
-  lookupPackedAll() { return []; }
-  allDiscImages() { return []; }
-}
-
-export async function plainFetch<T>(_host: Host, url: string, attempt: (headers: Record<string, string>) => Promise<T>): Promise<T> {
-  const host = /^https:\/\/([^/:?#]+)\//.exec(url)?.[1];
-  if (host === undefined || !["github.com", "release-assets.githubusercontent.com", "raw.githubusercontent.com", "hasheous.org", "tic80.com"].includes(host)) {
-    throw new Error("This URL is outside the catalogue and cart sources");
-  }
-  return await attempt({});
-}
-
-export async function unsigned<T>(_host: Host, sources: T[]): Promise<T[]> { return sources; }
-
-/** The status of a refused download, read from its error as the full edition's account module reads it. */
-export function refusalInError(caught: unknown): number | null {
-  const found = /HTTP (401|403)\b/.exec(caught instanceof Error ? caught.message : String(caught));
-  return found === null ? null : Number(found[1]);
-}
-
-export function digestMatches(expected: { sha1: string; crc32: string; size: number | null; alt?: readonly string[] },
-  candidate: { sha1?: string; crc32?: string; size: number | null }): boolean {
-  if (expected.size !== null && candidate.size !== expected.size) return false;
-  return expected.sha1 !== "" && candidate.sha1?.toLowerCase() === expected.sha1.toLowerCase()
-    || expected.alt?.includes(candidate.sha1 ?? "") === true
-    || expected.crc32 !== "" && candidate.crc32?.toLowerCase() === expected.crc32.toLowerCase();
-}
-
-
+function noCopy() { return { sources: [], reasons: ["No copy is available for this download"] }; }
 export async function resolveMarketplace(
   host: Host,
   blobs: BlobStore,
@@ -90,6 +40,8 @@ export async function resolveMarketplace(
   proof: string,
   held: () => Promise<ResolveResponse | null>,
   remember: (proof: string, record: VerifiedBlob) => Promise<void>,
+  /** This plugin's own ways to get the file, from where `index` says it is and by a search of its own. */
+  own: (index: FileIndex, search: boolean) => Promise<ResolveResponse>,
 ): Promise<ResolveResponse> {
   const ready = await held();
   if (ready !== null) return ready;
@@ -106,16 +58,27 @@ export async function resolveMarketplace(
       if (ready) return (await listedCopySource(host, wanted)) as ResolveResponse;
       console.log(`[listed] ${request.title}: ${note}`);
     }
-    // A game that is one file is served from the source plugin itself, so the job only waits until it can be.
-    if (options.streams === true) {
-      const answer = await fromSourcePlugins(host, await wantedNow(host, wanted), skip, Date.now() + JOB_LOOK_MS);
-      if (answer?.pending !== undefined) throw new StillPreparing(part.rom, answer.unanswered !== true);
-      return answer ?? { sources: [], reasons: ["No source plugin has it"] };
+    const one = options.streams === true;
+    const asked = one ? await wantedNow(host, wanted) : { ...wanted, set: request.siblings ?? [part.rom] };
+    const found = await searchCopies(host, asked, skip, JOB_SEARCH_MS);
+    const placed: string[] = [];
+    for (const places of eachArchive(found.places)) {
+      const answer = await own(placesIndex(places, part), false);
+      if (answer.sources.length > 0) return answer;
+      for (const reason of answer.reasons) placed.push(reason);
     }
-    const got = await fetchFromSourcePlugins(host, { ...wanted, set: request.siblings ?? [part.rom] }, skip, limit);
-    if ("reason" in got) return { sources: [], reasons: [got.reason] };
-    if (proof !== "") await remember(proof, { ...got, at: new Date().toISOString() });
-    return (await held()) ?? noCopy();
+    // A game that is one file is served from the source plugin itself, so the job only waits until it can be.
+    const answer = one ? await fromSourcePlugins(host, asked, skip, Date.now() + JOB_LOOK_MS, found) : null;
+    if (answer?.pending !== undefined) throw new StillPreparing(part.rom, answer.unanswered !== true);
+    if (answer !== null && answer.sources.length > 0) return answer;
+    const got = one ? { reason: answer?.reasons[0] ?? "No source plugin has it" } : await fetchFromSourcePlugins(host, asked, skip, limit, found);
+    if (!("reason" in got)) {
+      if (proof !== "") await remember(proof, { ...got, at: new Date().toISOString() });
+      return (await held()) ?? noCopy();
+    }
+    // Then this plugin's own search, as the full plugin's job makes when its index has nothing.
+    const last = await own(placesIndex([], part), true);
+    return last.sources.length > 0 ? last : { sources: [], reasons: [...placed, got.reason, ...last.reasons] };
   }
   try {
     const candidate = await provider.verified(request.title, expected, { wanted: part.rom });
@@ -186,13 +149,28 @@ export async function debridFor(host: Host, deadlineAt: number): Promise<(hints:
   };
 }
 
-/** The source plugins' copies of a game that is one file. A set's files are the job's, and TIC-80's carts are not asked for. */
-export async function offeredCopies(host: Host, hints: PlayHints, title: string, skip: readonly string[], deadlineAt: number): Promise<ResolveResponse | null> {
+/**
+ * What the source plugins have of a game that is one file: torrents, then what `own` gets from the places they name, then
+ * what they open themselves. A set's files are the job's, and TIC-80's carts are not asked for.
+ */
+export async function offeredCopies(host: Host, hints: PlayHints, title: string, skip: readonly string[], deadlineAt: number, own: (index: FileIndex) => Promise<ResolveResponse>): Promise<ResolveResponse | null> {
   const [part] = hints.parts;
   if (part === undefined || hints.parts.length > 1 || hints.platformSlug === "" || hints.platformSlug === "tic-80") return null;
   try {
     const wanted = await wantedNow(host, { platformSlug: hints.platformSlug, title: title || part.rom, part });
-    const answer = await fromSourcePlugins(host, wanted, skip, deadlineAt);
+    if (foundNoneLately(wanted) || deadlineAt - Date.now() < LEAST_SEARCH_MS) return await fromSourcePlugins(host, wanted, skip, deadlineAt);
+    const found = await searchCopies(host, wanted, skip, deadlineAt - Date.now() - PLACES_MS);
+    if (found.places.length > 0) {
+      const torrents = await fromSourcePlugins(host, wanted, skip, deadlineAt - PLACES_MS, { ...found, candidates: found.candidates.filter(({ infoHash }) => infoHash !== undefined) });
+      const placed = await own(placesIndex(found.places, part));
+      const sources = [...(torrents?.sources ?? []), ...placed.sources];
+      if (sources.length > 0) return { sources, reasons: placed.reasons };
+      if (placed.pending !== undefined) {
+        await forgetNoSource(host, noSourceKey(hints.platformSlug, part));
+        return placed;
+      }
+    }
+    const answer = await fromSourcePlugins(host, wanted, skip, deadlineAt, found);
     if (answer !== null && answer.sources.length > 0) await noteOffer(host, wanted);
     // What a job did not find earlier no longer stands once a source plugin is getting it.
     if (answer?.pending !== undefined && answer.unanswered !== true) await forgetNoSource(host, noSourceKey(hints.platformSlug, part));
@@ -202,6 +180,11 @@ export async function offeredCopies(host: Host, hints: PlayHints, title: string,
     return null;
   }
 }
+
+/** A play asks nobody with less time than this left. */
+const LEAST_SEARCH_MS = 2_500;
+/** What a play keeps of its time for a place it is told of: a few reads. */
+const PLACES_MS = 1_000;
 
 /** Use the release's catalogue records and checksums without adopting its source attachments. */
 export function catalogueIndex(index: PrebuiltIndex): PrebuiltIndex {

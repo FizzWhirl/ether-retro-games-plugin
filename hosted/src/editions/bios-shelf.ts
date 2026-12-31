@@ -1,7 +1,7 @@
 // The source plugin's BIOS files (ADR-0128): one release lists every file it can get, with the platform and
 // checksums each is known by, and each file is a release of its own, opened at its address (`sources/bios-file.ts`).
 
-import type { Copy } from "../intake/offered.ts";
+import type { Copy } from "./prepared.ts";
 import { firmwareManifest } from "../romm/firmware.ts";
 import { biosAvailable, biosUrl } from "../sources/bios-file.ts";
 import { splitKey, type BiosEntry } from "../sources/firmware.ts";

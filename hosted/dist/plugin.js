@@ -8419,8 +8419,12 @@ ${credentials.password}`;
   }
   async function beyondAccount(host, identifier) {
     if (!(await restrictedItems(host.kv)).has(identifier)) return false;
-    return !await accountConfigured(host).catch(() => false);
+    return !await reachesMembers(host);
   }
+  async function reachesMembers(host) {
+    return await accountConfigured(host).catch(() => false) || await elsewhere(host);
+  }
+  var elsewhere = async () => false;
   async function noteRefusal(kv, url, caught) {
     const identifier = identifierOf(url);
     if (identifier !== null && refusalInError(caught) !== null) await noteRestriction(kv, identifier, true);
@@ -9421,13 +9425,15 @@ ${credentials.password}`;
   function setUrl(label, rows = 10) {
     return searchUrl(setQuery(label), rows);
   }
-  function searchUrl(query2, rows) {
+  var SEARCH_MOST = 200;
+  function searchUrl(query2, rows, sort = "") {
     const params = new Query();
     params.set("q", query2);
     for (const field of ["identifier", "title", "format", "size", "publicdate", "addeddate", "files_count"]) {
       params.append("fl[]", field);
     }
-    params.set("rows", String(Math.max(1, Math.min(rows, 200))));
+    params.set("rows", String(Math.max(1, Math.min(rows, SEARCH_MOST))));
+    if (sort !== "") params.append("sort[]", sort);
     params.set("page", "1");
     params.set("output", "json");
     return `${SEARCH_URL}?${params.toString()}`;
@@ -12244,7 +12250,12 @@ ${zip}`;
           const ref2 = await this.blobs.putText(`collections-${platformSlug}.json`, JSON.stringify(index));
           await this.kv.put(collectionKey(platformSlug), ref2);
         }
-        await this.writeBuckets(platformSlug, buckets, digests, images, packed, { builtAt: index.builtAt, partial, archives: archives.length, without: options.without ?? [] });
+        await this.writeBuckets(platformSlug, buckets, digests, images, packed, {
+          builtAt: index.builtAt,
+          partial,
+          archives: archives.length,
+          without: options.without ?? []
+        });
         return index;
       }
       if (!partial) await this.kv.put(collectionKey(platformSlug), JSON.stringify(index));
@@ -13006,6 +13017,9 @@ ${zip}`;
     } catch {
       return /* @__PURE__ */ new Set();
     }
+  }
+  async function xisoSets(_host, platformSlug) {
+    return XISO_SETS[platformSlug] ?? [];
   }
   function trustedKey(sha1) {
     return `trusted:v1:${sha1.toLowerCase()}`;
@@ -15114,16 +15128,16 @@ ${zip}`;
         }
       }
       const other = found.filter((file) => datMatch(file, request.expected) === null);
-      const elsewhere = found.filter((file) => datMatch(file, request.expected) !== null && foreignRegions(catalogue, file.name).length > 0);
-      const unknown = found.filter((file) => datMatch(file, request.expected) !== null && !elsewhere.includes(file));
+      const elsewhere2 = found.filter((file) => datMatch(file, request.expected) !== null && foreignRegions(catalogue, file.name).length > 0);
+      const unknown = found.filter((file) => datMatch(file, request.expected) !== null && !elsewhere2.includes(file));
       if (other.length > 0) {
         reasons.push(
           `${KEY2}: ${other.map((file) => file.name).join(", ")} ${other.length === 1 ? "is" : "are"} a different dump by the set's DAT, so not offered`
         );
       }
-      if (elsewhere.length > 0) {
+      if (elsewhere2.length > 0) {
         reasons.push(
-          `${KEY2}: ${elsewhere.map((file) => file.name).join(", ")} ${elsewhere.length === 1 ? "names" : "name"} another region than the catalogue's, so not offered`
+          `${KEY2}: ${elsewhere2.map((file) => file.name).join(", ")} ${elsewhere2.length === 1 ? "names" : "name"} another region than the catalogue's, so not offered`
         );
       }
       if (unknown.length === 0) {
@@ -15166,13 +15180,89 @@ ${zip}`;
     };
   }
 
+  // src/providers/listing-cache.ts
+  var LISTING_TTL_MS2 = 12 * 60 * 60 * 1e3;
+  var ListingCache = class {
+    constructor(options = {}) {
+      this.cached = null;
+      this.ttl = options.ttlMs ?? LISTING_TTL_MS2;
+      this.now = options.now ?? (() => Date.now());
+    }
+    /** The listing kept, while it is fresh; else `read`'s, kept from now. A failed read keeps nothing. */
+    async get(read2) {
+      if (this.cached !== null && (this.ttl <= 0 || this.now() - this.cached.at < this.ttl)) return this.cached.value;
+      const value = await read2();
+      this.cached = { at: this.now(), value };
+      return value;
+    }
+  };
+
+  // src/providers/tic80.ts
+  var KEY3 = "tic80";
+  var SLUG = "tic-80";
+  function tic80DatUrl() {
+    const pinned = PINNED_PLATFORMS.find((platform2) => platform2.slug === SLUG);
+    if (pinned === void 0 || pinned.url === null) throw new Error("no TIC-80 DAT is pinned");
+    return pinned.url;
+  }
+  var GAME = /\bgame \(([\s\S]*?)\n\)/g;
+  var DOWNLOAD = /\bdownload "([^"]+)"/;
+  var ROM = /\brom \( name "([^"]+)" size "(\d+)"(?: md5 "([0-9a-fA-F]{32})")?(?: crc "([0-9a-fA-F]{8})")?/;
+  function parseCarts(dat) {
+    const carts = [];
+    for (const [, block] of dat.matchAll(GAME)) {
+      const url = DOWNLOAD.exec(block ?? "")?.[1];
+      const rom2 = ROM.exec(block ?? "");
+      if (url === void 0 || rom2 === null || !/^https:\/\/tic80\.com\//.test(url)) continue;
+      carts.push({ name: rom2[1], size: Number(rom2[2]), md5: (rom2[3] ?? "").toLowerCase(), crc32: (rom2[4] ?? "").toLowerCase(), url });
+    }
+    return carts;
+  }
+  var Tic80Provider = class {
+    constructor(host, options = {}) {
+      this.key = KEY3;
+      this.label = "TIC-80 website";
+      this.host = host;
+      this.listing = new ListingCache(options);
+    }
+    covers(platformSlug) {
+      return platformSlug === SLUG;
+    }
+    /**
+     * **Every TIC-80 cart, which only a job reaches**: the DAT is read and the cart downloaded there, so a
+     * play answers pending rather than 409 `no_source` (as PICOwesome's did, measured live). A cart the
+     * website lacks is found missing by the job, which then gives the refusal.
+     */
+    holds(platformSlug, part) {
+      return platformSlug === SLUG && /\.tic$/i.test(part.rom);
+    }
+    /** The DAT's carts, read when first asked and again when stale. */
+    async carts() {
+      return await this.listing.get(async () => {
+        const url = tic80DatUrl();
+        return parseCarts(catalogueBody(await this.host.http.fetch({ method: "GET", url }), url));
+      });
+    }
+    /**
+     * The cart of a `.tic` file, by the catalogue's CRC-32 and size: its download, with the DAT's digests.
+     * Any other file asks nothing, so no other platform's play reads the DAT.
+     */
+    async verified(_title, expected, options = {}) {
+      const crc323 = expected.crc32.trim().toLowerCase();
+      if (!/\.tic$/i.test(options.wanted ?? "") || crc323 === "") return null;
+      const cart = (await this.carts()).find((each) => each.crc32 === crc323 && (expected.size === null || each.size === expected.size));
+      if (cart === void 0) return null;
+      return { identifier: `${KEY3}:${cart.md5}`, name: cart.name, url: cart.url, size: cart.size, sha1: "", md5: cart.md5, crc32: cart.crc32 };
+    }
+  };
+
   // src/providers/enroms.ts
-  var KEY3 = "enroms";
+  var KEY4 = "enroms";
   var TAG2 = /[[(]T-En\b/;
   var ASCII = /^[\x20-\x7e]*$/;
   var EnRomsProvider = class {
     constructor(options = {}) {
-      this.key = KEY3;
+      this.key = KEY4;
       this.label = "En-ROMs (archive.org)";
       this.discFiles = options.discFiles ?? ENROMS_DISC_FILES;
     }
@@ -15251,10 +15341,10 @@ ${zip}`;
   };
 
   // src/providers/nopaystation.ts
-  var KEY4 = "nopaystation";
+  var KEY5 = "nopaystation";
   var NoPayStationProvider = class {
     constructor(host, options = {}) {
-      this.key = KEY4;
+      this.key = KEY5;
       this.label = "NoPayStation catalogue";
       this.cached = /* @__PURE__ */ new Map();
       this.host = host;
@@ -15299,25 +15389,8 @@ ${zip}`;
     }
   };
 
-  // src/providers/listing-cache.ts
-  var LISTING_TTL_MS2 = 12 * 60 * 60 * 1e3;
-  var ListingCache = class {
-    constructor(options = {}) {
-      this.cached = null;
-      this.ttl = options.ttlMs ?? LISTING_TTL_MS2;
-      this.now = options.now ?? (() => Date.now());
-    }
-    /** The listing kept, while it is fresh; else `read`'s, kept from now. A failed read keeps nothing. */
-    async get(read2) {
-      if (this.cached !== null && (this.ttl <= 0 || this.now() - this.cached.at < this.ttl)) return this.cached.value;
-      const value = await read2();
-      this.cached = { at: this.now(), value };
-      return value;
-    }
-  };
-
   // src/providers/picowesome.ts
-  var KEY5 = "picowesome";
+  var KEY6 = "picowesome";
   var PICOWESOME_ITEM = "picowesome-v-1.5-apr-12-2024";
   var PICOWESOME_ZIP = "PICOwesome v1.5 (apr-12-2024).zip";
   function cartsByName(members) {
@@ -15332,7 +15405,7 @@ ${zip}`;
   }
   var PicowesomeProvider = class {
     constructor(host, options = {}) {
-      this.key = KEY5;
+      this.key = KEY6;
       this.label = "PICOwesome (archive.org)";
       this.host = host;
       this.listing = new ListingCache(options);
@@ -15360,65 +15433,6 @@ ${zip}`;
       if (member === void 0) return [];
       const url = downloadUrl(PICOWESOME_ITEM, `${PICOWESOME_ZIP}/${member.name}`);
       return [{ identifier: PICOWESOME_ITEM, name: member.name, url, size: member.size, sha1: "", md5: "", crc32: "" }];
-    }
-  };
-
-  // src/providers/tic80.ts
-  var KEY6 = "tic80";
-  var SLUG = "tic-80";
-  function tic80DatUrl() {
-    const pinned = PINNED_PLATFORMS.find((platform2) => platform2.slug === SLUG);
-    if (pinned === void 0 || pinned.url === null) throw new Error("no TIC-80 DAT is pinned");
-    return pinned.url;
-  }
-  var GAME = /\bgame \(([\s\S]*?)\n\)/g;
-  var DOWNLOAD = /\bdownload "([^"]+)"/;
-  var ROM = /\brom \( name "([^"]+)" size "(\d+)"(?: md5 "([0-9a-fA-F]{32})")?(?: crc "([0-9a-fA-F]{8})")?/;
-  function parseCarts(dat) {
-    const carts = [];
-    for (const [, block] of dat.matchAll(GAME)) {
-      const url = DOWNLOAD.exec(block ?? "")?.[1];
-      const rom2 = ROM.exec(block ?? "");
-      if (url === void 0 || rom2 === null || !/^https:\/\/tic80\.com\//.test(url)) continue;
-      carts.push({ name: rom2[1], size: Number(rom2[2]), md5: (rom2[3] ?? "").toLowerCase(), crc32: (rom2[4] ?? "").toLowerCase(), url });
-    }
-    return carts;
-  }
-  var Tic80Provider = class {
-    constructor(host, options = {}) {
-      this.key = KEY6;
-      this.label = "TIC-80 website";
-      this.host = host;
-      this.listing = new ListingCache(options);
-    }
-    covers(platformSlug) {
-      return platformSlug === SLUG;
-    }
-    /**
-     * **Every TIC-80 cart, which only a job reaches**: the DAT is read and the cart downloaded there, so a
-     * play answers pending rather than 409 `no_source` (as PICOwesome's did, measured live). A cart the
-     * website lacks is found missing by the job, which then gives the refusal.
-     */
-    holds(platformSlug, part) {
-      return platformSlug === SLUG && /\.tic$/i.test(part.rom);
-    }
-    /** The DAT's carts, read when first asked and again when stale. */
-    async carts() {
-      return await this.listing.get(async () => {
-        const url = tic80DatUrl();
-        return parseCarts(catalogueBody(await this.host.http.fetch({ method: "GET", url }), url));
-      });
-    }
-    /**
-     * The cart of a `.tic` file, by the catalogue's CRC-32 and size: its download, with the DAT's digests.
-     * Any other file asks nothing, so no other platform's play reads the DAT.
-     */
-    async verified(_title, expected, options = {}) {
-      const crc323 = expected.crc32.trim().toLowerCase();
-      if (!/\.tic$/i.test(options.wanted ?? "") || crc323 === "") return null;
-      const cart = (await this.carts()).find((each) => each.crc32 === crc323 && (expected.size === null || each.size === expected.size));
-      if (cart === void 0) return null;
-      return { identifier: `${KEY6}:${cart.md5}`, name: cart.name, url: cart.url, size: cart.size, sha1: "", md5: cart.md5, crc32: cart.crc32 };
     }
   };
 
@@ -15545,11 +15559,11 @@ ${zip}`;
       held2.add(dumpKey(record));
       if (record.crc32) held2.add(`${record.crc32.toLowerCase()}:${record.size ?? ""}`);
     }
-    const elsewhere = /* @__PURE__ */ new Set();
+    const elsewhere2 = /* @__PURE__ */ new Set();
     for (const record of records) {
-      if (held2.has(dumpKey(record)) || record.crc32 !== "" && held2.has(`${record.crc32.toLowerCase()}:${record.size ?? ""}`)) elsewhere.add(record.gameName);
+      if (held2.has(dumpKey(record)) || record.crc32 !== "" && held2.has(`${record.crc32.toLowerCase()}:${record.size ?? ""}`)) elsewhere2.add(record.gameName);
     }
-    return elsewhere.size === 0 ? [...records] : records.filter((record) => !elsewhere.has(record.gameName));
+    return elsewhere2.size === 0 ? [...records] : records.filter((record) => !elsewhere2.has(record.gameName));
   }
   var AUTHORITY_NAMES = { nointro: "No-Intro", redump: "Redump", mame: "MAME", tosec: "TOSEC", libretro: "libretro", enroms: "En-ROMs", rapatches: "RetroAchievements", romhacking: "Romhacking.net" };
   function mergedHeader(header, report) {
@@ -24513,9 +24527,10 @@ ${zip}`;
     const indexer = new CollectionIndexer(host.kv, { blobs });
     const known = await verdicts(host.kv);
     const unread = [];
-    for (const [slug, named2] of Object.entries(XISO_SETS)) {
+    for (const slug of ["xbox"]) {
       const sets = [];
-      for (const set of named2) if (!await beyondAccount(host, set)) sets.push(set);
+      const [restricted, signedIn] = [await restrictedItems(host.kv), await accountConfigured(host).catch(() => false)];
+      for (const set of await xisoSets(host, slug)) if (signedIn || !restricted.has(set)) sets.push(set);
       if (sets.length === 0) continue;
       for (const image of await indexer.allDiscImages(slug, blobs)) {
         if (!sets.includes(image.identifier) || typeof image.sha1 !== "string" || image.sha1 === "") continue;
@@ -26965,7 +26980,7 @@ ${zip}`;
     }
     if (zipGames(platformSlug)) return otherwise;
     if (NEVER_WHOLE_ARCHIVE.has(platformSlug)) {
-      if (!XISO_SETS[platformSlug]?.length) return otherwise;
+      if ((await xisoSets(host, platformSlug)).length === 0) return otherwise;
       if (!mayRead()) return "out-of-time";
       const xiso = await xisoCopy(host, game, proven);
       if (xiso !== null && "why" in xiso) return { ...otherwise, passed: xiso.why };
@@ -26976,7 +26991,7 @@ ${zip}`;
     } else if (!await jobFetches(host, proven.size)) {
       return otherwise;
     }
-    const orMinerva = async (archived) => {
+    const orTorrent = async (archived) => {
       if (proven !== null) return otherwise;
       if (!mayRead()) return "out-of-time";
       const copy = await minervaWhole(host, platformSlug, (index, sets) => wholeArchiveFor(index, { title, rom: part.rom, platformSlug }, sets));
@@ -26990,17 +27005,17 @@ ${zip}`;
     if (proven !== null && trusted.size === 0) return otherwise;
     const named2 = await indexedArchive(host, platformSlug, title, part.rom, mayRead, false, part.kind ?? null).catch(() => null);
     if (named2 === "out-of-time") return "out-of-time";
-    if (named2 === null) return await orMinerva(false);
+    if (named2 === null) return await orTorrent(false);
     const candidate = trusted.has(named2.identifier) ? named2 : await trustedArchiveOf(host, game, trusted) ?? named2;
-    if (!isZip(candidate.name)) return await orMinerva(true);
+    if (!isZip(candidate.name)) return await orTorrent(true);
     if (proven !== null) {
       if (candidate.identifier === proven.identifier && candidate.name === proven.name) return otherwise;
       if (!(candidate.size > 0 && candidate.size <= proven.size * QUICKER_TRUSTED_RATIO)) return otherwise;
     } else if (!(candidate.size > 0 && await jobFetches(host, candidate.size))) {
       return otherwise;
     }
-    if (trustedArchive({ title, rom: part.rom, platformSlug }, candidate.name) !== null) return await orMinerva(false);
-    if (!trusted.has(candidate.identifier)) return await orMinerva(true);
+    if (trustedArchive({ title, rom: part.rom, platformSlug }, candidate.name) !== null) return await orTorrent(false);
+    if (!trusted.has(candidate.identifier)) return await orTorrent(true);
     const passed = await passedBy(host.kv, part.sha1, candidate.url);
     if (passed !== null) return { ...otherwise, passed: `${archiveOrigin(candidate)}: ${passed}` };
     if (await beyondAccount(host, candidate.identifier)) return otherwise;
@@ -27023,7 +27038,7 @@ ${zip}`;
   }
   async function xisoCopy(host, game, proven) {
     const { platformSlug, title, part } = game;
-    const sets = new Set(XISO_SETS[platformSlug] ?? []);
+    const sets = new Set(await xisoSets(host, platformSlug));
     const stem2 = part.rom.replace(/\.[^.]+$/, "").toLowerCase();
     const fits2 = [];
     for (const image of await underGameKeys(host, game, (indexer, key, blobs) => indexer.discImages(platformSlug, key, blobs))) {
@@ -27652,6 +27667,16 @@ ${zip}`;
     const got = (sha1 ?? "").trim().toLowerCase();
     return got !== "" && got !== part.sha1.trim().toLowerCase() && (part.alt ?? []).includes(got);
   }
+  function ownIndex(host) {
+    const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
+    return {
+      readiness: async (platformSlug) => await indexer.readiness(platformSlug),
+      lookupDigest: async (platformSlug, sha1, blobs) => await indexer.lookupDigest(platformSlug, sha1, blobs),
+      lookupPackedAll: async (platformSlug, crc323, size, blobs, stillHeld) => await indexer.lookupPackedAll(platformSlug, crc323, size, blobs, stillHeld),
+      archive: indexedArchive,
+      trusted: trustedSets
+    };
+  }
   function withListed(host, request, part, mayRead) {
     if (request.listed !== void 0) return request;
     return { ...request, listed: decisionFor(host, { platformSlug: request.platformSlug ?? "", title: request.title, part }, mayRead) };
@@ -28147,7 +28172,7 @@ ${zip}`;
     const served = sameFormat ? romMime(part.rom) : archiveMime(indexed.name);
     const origin = `${archiveOrigin(indexed)}${sameFormat ? "" : ` (${baseOf(member.name)} inside)`}`;
     await rememberTrusted(host, part.sha1, { blob, size, name, mime: served, origin, at: (/* @__PURE__ */ new Date()).toISOString() });
-    console.log(`[trusted] ${catalogue.title}: ${origin}, matched by name in a set r-Roms names (${label})`);
+    console.log(`[trusted] ${catalogue.title}: ${origin}, matched by name in a trusted set (${label})`);
     return {
       id: `trusted:${part.sha1}`,
       origin: "trusted",
@@ -28169,7 +28194,7 @@ ${zip}`;
       reason: `this playback request has too little time left to read the ${platformSlug} index, so the item is being prepared`
     });
     if (!indexReadFits()) return noTimeToRead();
-    const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
+    const indexer = request.index ?? ownIndex(host);
     const readiness = await indexer.readiness(platformSlug);
     if (options.mayDefer === true && readiness === "none") {
       return {
@@ -28179,17 +28204,17 @@ ${zip}`;
       };
     }
     if (options.stream !== void 0 && part.sha1 && readiness !== "none" && indexReadFits()) {
-      const streamed = await streamFromDigest(host, platformSlug, part, expected, options.stream, viewer, request.title, request.listed);
+      const streamed = await streamFromDigest(host, platformSlug, part, expected, options.stream, viewer, request.title, request.listed, indexer);
       if (streamed !== null) return streamed;
     }
     if (part.crc32.trim() !== "" && part.size !== null && readiness !== "none" && indexReadFits()) {
-      const packed = await fromPackedMember(host, blobs, { title: request.title, platformSlug, siblings: request.siblings }, part, expected, { ...options, viewer });
+      const packed = await fromPackedMember(host, blobs, { title: request.title, platformSlug, siblings: request.siblings }, part, expected, { ...options, viewer, indexer });
       if (packed !== null) return packed;
     }
     const onePart = (request.siblings?.length ?? 0) <= 1;
     const listed = onePart ? await request.listed() : null;
     if (listed === "out-of-time") return noTimeToRead();
-    const indexed = listed?.kind === "quicker" && listed.archive.kind !== "xiso" ? { identifier: listed.archive.identifier, name: listed.archive.name, url: listed.archive.url, size: listed.archive.size } : await indexedArchive(host, platformSlug, request.title, part.rom, indexReadFits, !onePart, part.kind ?? null, part.sets ?? []);
+    const indexed = listed?.kind === "quicker" && listed.archive.kind !== "xiso" ? { identifier: listed.archive.identifier, name: listed.archive.name, url: listed.archive.url, size: listed.archive.size } : await indexer.archive(host, platformSlug, request.title, part.rom, indexReadFits, !onePart, part.kind ?? null, part.sets ?? []);
     if (indexed === "out-of-time") return noTimeToRead();
     if (indexed === null) {
       if (options.mayDefer === true && readiness === "partial") {
@@ -28215,7 +28240,7 @@ ${zip}`;
     }
     const catalogueNames = { title: request.title, rom: part.rom, platformSlug };
     let trustedAnswer;
-    const isTrusted = async () => trustedAnswer ??= trustedArchive(catalogueNames, indexed.name) === null && (await trustedSets(host, platformSlug)).has(indexed.identifier);
+    const isTrusted = async () => trustedAnswer ??= trustedArchive(catalogueNames, indexed.name) === null && (await indexer.trusted(host, platformSlug)).has(indexed.identifier);
     const passed = part.sha1 ? await passedBy(host.kv, part.sha1, indexed.url, Date.parse(options.now())) : null;
     if (passed !== null) return { kind: "none", reason: `${label}: ${passed}` };
     const overLimits = async () => {
@@ -28304,7 +28329,7 @@ ${zip}`;
     const { platformSlug } = game;
     const library = new BlobStore(host, LIBRARY_KEY);
     const held2 = async (ref2) => toBytes(await host.cache.read(ref2, { offset: 0, length: 1 })).length > 0;
-    const entries = await new CollectionIndexer(host.kv, { blobs: library }).lookupPackedAll(platformSlug, part.crc32, part.size, library, held2);
+    const entries = await options.indexer.lookupPackedAll(platformSlug, part.crc32, part.size, library, held2);
     const bad = await badPackMembers(host.kv, proofKey(part));
     const restricted = await restrictedItems(host.kv);
     const usable2 = [];
@@ -28392,8 +28417,7 @@ ${zip}`;
     }
   }
   var STREAM_MEMBER_BYTES = 8 * 1024 * 1024;
-  async function streamFromDigest(host, platformSlug, part, expected, stream, viewer, title, decided) {
-    const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
+  async function streamFromDigest(host, platformSlug, part, expected, stream, viewer, title, decided, indexer) {
     let entry2 = null;
     let matchedSha1 = part.sha1;
     for (const sha1 of acceptedSha1s(expected)) {
@@ -28461,7 +28485,7 @@ ${zip}`;
     if (stream === void 0 || !stream.members || !part.sha1) return null;
     if (part.size === null || part.size > STREAM_MEMBER_BYTES) return null;
     const format = containerFormat(indexed.name);
-    if (format === null) return null;
+    if (format === null || !(indexed.size > 0)) return null;
     if (format === "7z" && indexed.size > STREAM_MEMBER_BYTES) return null;
     const sha1 = part.sha1.toLowerCase();
     const base2 = remoteArchiveSource(
@@ -29711,8 +29735,8 @@ ${zip}`;
     const localRequest = { title: title || hints.platformSlug, parts: hints.parts, optical, platformSlug: hints.platformSlug, ...listed === void 0 ? {} : { listed } };
     const archiveOn = searchable.some(isArchiveOrgProvider);
     const jobCanSearch = hints.platformSlug !== "" && searchable.some((candidate) => candidate.covers?.(hints.platformSlug) ?? true);
-    const nothingHeld = archiveOn && minerva !== void 0 && await answerFromVerified(host, localRequest) === null;
     const onePart = hints.zipName === void 0 && hints.parts.length === 1 ? hints.parts[0] : null;
+    const nothingHeld = archiveOn && minerva !== void 0 && await answerFromVerified(host, localRequest) === null;
     if (nothingHeld && onePart !== null) {
       const fromDebrid = await debridAnswer(host, { platformSlug: hints.platformSlug, title: title || hints.platformSlug, part: onePart }, localRequest.listed);
       if (fromDebrid !== null) {

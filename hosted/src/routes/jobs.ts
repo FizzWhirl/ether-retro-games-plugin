@@ -28,15 +28,12 @@ import {
   maintain,
 } from "../intake/maintain.ts";
 import type { IndexAdvance } from "../providers/set-index-build.ts";
-// @full-only
 import { advanceSetIndex, buildInProgress } from "../providers/set-index-build.ts";
-// @end-full
 import { noteFailure } from "../sources/health-log.ts";
 import { CollectionIndexer } from "../providers/collections.ts";
 import { budgetFor } from "../intake/budget.ts";
-// @full-only
 import { ArchiveOrgProvider } from "../providers/archiveorg.ts";
-// @end-full
+// @marketplace import { given } from "../editions/stock-record.ts";
 import type { Context } from "../romm/routes.ts";
 import {
   BUILD_HOLDER,
@@ -312,7 +309,7 @@ export async function buildPlatformIndex(
   platformSlug: string,
   options: { sliceMs?: number; want?: { keys: readonly string[]; names: readonly string[] }; onSet?: () => Promise<void> } = {},
 ): Promise<{ summary: string; state: IndexAdvance["state"] | "unpinned" }> {
-  // @full-only
+  // @marketplace if (await given(ctx.host)) return { summary: "the source plugin's lists are used", state: "unpinned" };
   const pinned = PINNED_PLATFORMS.find((entry) => entry.slug === platformSlug);
   if (!pinned) return { summary: "not a pinned platform, so there is no set list to read", state: "unpinned" };
 
@@ -323,7 +320,9 @@ export async function buildPlatformIndex(
     if (!enabled.includes("archive_org")) return { summary: "the Internet Archive source is off, so its sets are not read", state: "unpinned" };
     // The search, then the r-Roms index when the operator has it on; the index is built or
     // refreshed here first, because this is a job and it is the one place that may fetch it.
+    // @full-only
     const rroms = await readyRRoms(ctx.host, enabled.includes(RROMS_KEY));
+    // @end-full
     const budget = await budgetFor(ctx);
     const advanced = await advanceSetIndex(ctx.host, platformSlug, {
       provider: new ArchiveOrgProvider(ctx.host),
@@ -331,8 +330,10 @@ export async function buildPlatformIndex(
       label: pinned.label,
       // Whatever is less: the slice, or what the host granted this call.
       deadlineAt: Math.min(budget.deadlineAt, Date.now() + (options.sliceMs ?? INDEX_SLICE_MS)),
+      // @full-only
       ...(rroms === undefined ? {} : { curated: rroms }),
       library: prebuiltLibrary(ctx.host, prebuiltBase(INGEST_FORMAT), INGEST_FORMAT),
+      // @end-full
       ...(options.want === undefined ? {} : { want: options.want }),
       ...(options.onSet === undefined ? {} : { onSet: options.onSet }),
     });
@@ -345,9 +346,6 @@ export async function buildPlatformIndex(
   }
 }
 
-  // @end-full
-  // @marketplace return { summary: "No set index is used", state: "unpinned" };
-  // @marketplace }
 /** A set index taking longer than this to build is noted on the health page, each slice it goes on. */
 export const INDEX_SLOW_MS = 15 * 60 * 1000;
 
@@ -360,7 +358,6 @@ async function noteIndexTrouble(ctx: Context, platformSlug: string, state: Index
     await noteFailure(ctx.host.kv, { platform: platformSlug, source: "set index", reason: "build failed", sample: summary });
     return;
   }
-  // @full-only
   if (state !== "partial") return;
   const running = await buildInProgress(ctx.host.kv, platformSlug).catch(() => null);
   if (running === null || Date.now() - running.startedAt < INDEX_SLOW_MS) return;
@@ -371,7 +368,6 @@ async function noteIndexTrouble(ctx: Context, platformSlug: string, state: Index
     reason: "building over 15 minutes",
     sample: `${minutes} min so far, ${running.read} of ${running.total} sets read`,
   });
-  // @end-full
 }
 
 /**

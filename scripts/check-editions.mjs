@@ -1,8 +1,9 @@
 // Check the files Ether will really install, not the source tree.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { deepEqual, equal, ok } from "node:assert/strict";
-import { network, removedHosts, removedSettings } from "../hosted/src/editions/marketplace.mjs";
+import { resolvePlatform } from "../hosted/src/sources/platforms.ts";
+import { network, removedHosts, removedSettings, sourceSettings } from "../hosted/src/editions/marketplace.mjs";
 
 const [edition, pkg] = process.argv.slice(2);
 if (pkg === undefined) throw new Error("Usage: check-editions.mjs <marketplace|sources> <file.etherpkg>");
@@ -15,13 +16,27 @@ const settings = JSON.parse(settingsText);
 const full = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
 const keys = settings.groups.flatMap((group) => group.fields.map(({ key }) => key));
 
-/** Nothing of the sources the Marketplace refuses is in the package, by name, host, setting or BIOS file. */
+/** The Internet Archive's items that only the full plugin's code names: its text between the edition markers, and its source tables. */
+function namedSets() {
+  const tables = ["software-library.ts", "rroms.ts", "romhacking.ts", "enroms.ts", "picowesome.ts"];
+  const texts = ["providers", "sources"].flatMap((folder) => readdirSync(new URL(`../hosted/src/${folder}/`, import.meta.url)).filter((file) => file.endsWith(".ts")).flatMap((file) => {
+    const text = readFileSync(new URL(`../hosted/src/${folder}/${file}`, import.meta.url), "utf8");
+    return tables.includes(file) ? [text] : [...text.matchAll(/\/\/ @full-only\n([\s\S]*?)\/\/ @end-full/g)].map(([, block]) => block);
+  }));
+  const names = texts.flatMap((text) => [...text.replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, "").matchAll(/"([A-Za-z0-9][\w.-]{9,})"/g)].map(([, name]) => name));
+  const sets = [...new Set(names)].filter((name) => /[-_.]/.test(name) && !["archive_org", "archive.org"].includes(name) && resolvePlatform(name) === null);
+  ok(sets.length >= 20, "The full plugin's named sets were not found in its source");
+  return sets;
+}
+
+/** Nothing of the sources the Marketplace refuses is in the package, by name, host, setting, set or BIOS file. */
 function marketplace() {
   const excluded = [
-    /archive\.org|internet archive|archive_org|archiveAccount|no-archive-account|software.library|minerva|nopaystation|playstation\.net|r[-_]?roms|megathread|retrobios|en-?roms|romhacking/i,
+    /softwarelibrary|minerva|nopaystation|playstation\.net|r[-_]?roms|megathread|retrobios|en-?roms|romhacking/i,
     /picowesome|total[_ ]dos[_ ]collection|fbnarcade-fullnonmerged|arcade_arquivista\.exe|rapatches/i,
     ...removedHosts.map((host) => host.replace(/^\*\./, "")),
     ...removedSettings,
+    ...namedSets(),
   ];
   const biosNames = ["known_bios_files.json", "plugin_bios_files.json"].flatMap((file) => {
     const bios = JSON.parse(readFileSync(new URL(`../hosted/data/${file}`, import.meta.url), "utf8"));
@@ -43,11 +58,12 @@ function marketplace() {
   if (problems.length > 0) throw new Error(`Excluded source material in ${pkg}:\n${problems.join("\n")}`);
 
   deepEqual(manifest.ether.permissions.network, network);
-  deepEqual(manifest.ether.permissions.secrets, ["igdbClientSecret", "raApiKey"]);
+  deepEqual(manifest.ether.permissions.secrets, ["archiveOrgPassword", "igdbClientSecret", "raApiKey"]);
   deepEqual(keys, [
     "platformsLeftOut", "listedKinds", "oneGameOneRomEnabled", "oneGameOneRomRegionOrder",
     "oneGameOneRomLanguages", "oneGameOneRomReadableOnly", "oneGameOneRomPreferOfficial",
-    "oneGameOneRomPreferComplete", "sourceTic80", "indexerSkip", "downloadWaitMinutes",
+    "oneGameOneRomPreferComplete", "sourceArchiveOrg", "sourceTic80", "indexerSkip", "downloadWaitMinutes",
+    "archiveOrgUsername", "archiveOrgPassword",
     "igdbClientId", "igdbClientSecret", "raApiKey", "raUsername", "raPlayers",
     "aiCallsPerDay", "aiCollections", "aiCollectionsEssentials", "aiCollectionsEssentialPlatforms",
   ]);
@@ -60,7 +76,7 @@ function marketplace() {
 function sources() {
   equal(manifest.id, `${full.id}-sources`);
   equal(manifest.version, full.version);
-  deepEqual(keys, removedSettings);
+  deepEqual(keys, sourceSettings);
   deepEqual(manifest.ether.permissions.network.filter((host) => /tic80|igdb/.test(host)), []);
   deepEqual(manifest.ether.permissions.secrets, ["archiveOrgPassword"]);
   deepEqual(manifest.ether.capabilities, ["kind_resolver", "stream_source"]);

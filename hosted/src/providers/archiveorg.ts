@@ -253,6 +253,7 @@ function longerLabels(label: string): string[] {
  * A set's indexed title is the set name, so this is the only way to reach one. `sources`
  * narrows to the two authorities whose per-game structure we can index.
  */
+// @full-only
 export function setQuery(label: string): string {
   const exclusions = siblingNames(label)
     .map((sibling) => ` AND -title:("${sibling}")`)
@@ -265,6 +266,13 @@ export function setQuery(label: string): string {
   const packs = packLabels().has(label.toLowerCase()) ? ` OR ${PACK_AUTHORITY}` : "";
   return `(mediatype:software AND (${SET_AUTHORITIES}${packs}) AND title:(${titles})${exclusions})${named}`;
 }
+// @end-full
+// @marketplace export function setQuery(label) {
+// @marketplace   // Only the machine is named: what its largest items hold is what the index reads.
+// @marketplace   const names = [...label.replace(/\s*\([^)]*\)/g, "").split(" / "), ...(SET_TITLES[label.toLowerCase()] ?? []), ...(MACHINE_TITLES[label.toLowerCase()] ?? [])];
+// @marketplace   const exclusions = siblingNames(label).map((sibling) => ` AND -title:("${sibling}")`).join("");
+// @marketplace   return `mediatype:software AND title:(${[...new Set(names)].map((name) => `"${name}"`).join(" OR ")})${exclusions}`;
+// @marketplace }
 
 /**
  * Who uploads sets the index can read: one file per game, named as a DAT names it.
@@ -275,9 +283,11 @@ export function setQuery(label: string): string {
  * Color, Odyssey², Supervision, Mega Duck and PC-88 found none of the per-file sets IA holds. A set
  * whose names are not the catalogue's costs a read and matches nothing; the lookup is by name.
  */
+// @full-only
 const SET_AUTHORITIES =
   "title:(No-Intro) OR title:(nointro) OR identifier:(nointro*) OR identifier:(No-Intro*) OR identifier:(*Arquivista*) " +
   "OR collection:(softwarecapsules_consoles) OR collection:(redump)";
+// @end-full
 
 /**
  * TOSEC's uploads, asked for only on a platform whose games archive.org holds as one TOSEC zip per
@@ -285,15 +295,21 @@ const SET_AUTHORITIES =
  * or `TOSEC (2016-11-11) - <machine>`. Kept off every other platform: a TOSEC pack is read member by
  * member only there, and elsewhere it would be one more set to read that matches nothing.
  */
+// @full-only
 const PACK_AUTHORITY = "title:(TOSEC)";
+// @end-full
 
+// @full-only
 let packLabelSet: ReadonlySet<string> | null = null;
+// @end-full
 
 /** The lower-cased labels of the pack platforms. */
+// @full-only
 function packLabels(): ReadonlySet<string> {
   packLabelSet ??= new Set(PINNED_PLATFORMS.filter((platform) => PACK_PLATFORMS.has(platform.slug)).map((platform) => platform.label.toLowerCase()));
   return packLabelSet;
 }
+// @end-full
 
 /**
  * Other titles a platform's sets are filed under, keyed by the lower-cased label. The label is
@@ -322,6 +338,7 @@ const SET_TITLES: Readonly<Record<string, readonly string[]>> = {
  * names, in items titled `Nintendo 64DD romset` and `64DD (Betas, Protos and Demos)` (2026-11-23),
  * while No-Intro's own 64DD item is one 358 MB zip the index cannot read inside.
  */
+// @full-only
 const SET_IDENTIFIERS: Readonly<Record<string, readonly string[]>> = {
   "nintendo 64dd": ["nintendo-64-dd-romset", "64dd-betas-protos-and-demos"],
   // The .mgw files of libretro's Handheld Electronic Game DAT, one zip each, the zip named with the
@@ -347,6 +364,9 @@ const SET_IDENTIFIERS: Readonly<Record<string, readonly string[]>> = {
   "nintendo entertainment system": ["NESFDSTosec"],
   "mega drive / genesis": ["sega-mega-drive-genesis-no-intro_202603"],
 };
+// @end-full
+// @marketplace /** Shorter names people title a machine's items with. */
+// @marketplace const MACHINE_TITLES: Readonly<Record<string, readonly string[]>> = { "nintendo ds": ["NDS", "DSi", "DS"], "nintendo 3ds": ["3DS", "N3DS"] };
 
 /**
  * The search that finds whole-system fullsets.
@@ -357,8 +377,18 @@ const SET_IDENTIFIERS: Readonly<Record<string, readonly string[]>> = {
  * that platform, which is why a title that search cannot find by name is still reachable.
  */
 export function setUrl(label: string, rows = 10): string {
+  // @full-only
   return searchUrl(setQuery(label), rows);
+  // @end-full
+  // @marketplace // The largest first: a whole machine's games are, and one game is not.
+  // @marketplace return searchUrl(setQuery(label), rows, "item_size desc");
 }
+
+/** The most rows one search asks for. */
+// @full-only
+const SEARCH_MOST = 200;
+// @end-full
+// @marketplace const SEARCH_MOST = 500;
 
 /**
  * A search URL for one query.
@@ -368,13 +398,14 @@ export function setUrl(label: string, rows = 10): string {
  * brackets are significant to archive.org, so the key is appended verbatim rather than through
  * anything that might re-encode it.
  */
-export function searchUrl(query: string, rows: number): string {
+export function searchUrl(query: string, rows: number, sort = ""): string {
   const params = new Query();
   params.set("q", query);
   for (const field of ["identifier", "title", "format", "size", "publicdate", "addeddate", "files_count"]) {
     params.append("fl[]", field);
   }
-  params.set("rows", String(Math.max(1, Math.min(rows, 200))));
+  params.set("rows", String(Math.max(1, Math.min(rows, SEARCH_MOST))));
+  if (sort !== "") params.append("sort[]", sort);
   params.set("page", "1");
   params.set("output", "json");
   return `${SEARCH_URL}?${params.toString()}`;

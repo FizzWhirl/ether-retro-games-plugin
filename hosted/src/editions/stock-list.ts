@@ -1,8 +1,9 @@
-// What a source plugin holds of each game, read from the lists it gives (`stock.ts`, ADR-0128). The Marketplace edition
-// has these answers in place of the full edition's own indexes: `intake/listed-decision.ts`, `intake/indexed-copies.ts`,
-// `intake/sourced.ts` and `sources/disc-archive.ts`. The lists are fetched by `stock-refresh.ts`.
+// What a source plugin holds of each game, read from the lists it gives (`stock.ts`, ADR-0128). While one
+// gives lists (`told`), the Marketplace edition asks these before its own index: `intake/listed-decision.ts`,
+// `intake/indexed-copies.ts`, `intake/sourced.ts` and `sources/disc-archive.ts`. The lists are fetched by `stock-refresh.ts`.
 
 import type { Host } from "../host.ts";
+import { itemFileUrl } from "../providers/collections.ts";
 import type { ChdsByStem, IndexedChd } from "../intake/indexed-copies.ts";
 import type { ListedCopy, OneFileGame, QuickerArchive } from "../intake/listed-copy.ts";
 import type { NamedSoFar } from "../intake/sourced.ts";
@@ -14,11 +15,8 @@ import { debridWholeSource, type DebridCopy } from "../sources/debrid-whole.ts";
 import type { WholeCandidate } from "../sources/disc-archive.ts";
 import { passedBy } from "../sources/remote-streams.ts";
 import type { PlayableSource } from "../sources/verify.ts";
-import { copyUrl, namedKey, type StockCensus, type StockChd, type StockDisc, type StockExtras, type StockGame, type StockHead, type StockQuicker, type StockTorrentFile } from "./stock.ts";
+import { namedKey, type StockCensus, type StockChd, type StockDisc, type StockExtras, type StockGame, type StockHead, type StockQuicker, type StockTorrentFile } from "./stock.ts";
 import { stockRecord, type PlatformStock } from "./stock-record.ts";
-
-export { sourcedGame } from "../intake/sourced-game.ts";
-export { copyUrl as itemFileUrl } from "./stock.ts";
 
 const isText = (value: unknown): boolean => typeof value === "string";
 const isSize = (value: unknown): boolean => typeof value === "number" && value >= 0;
@@ -212,7 +210,7 @@ export async function stockExtrasFile(host: Host, slug: string): Promise<string 
 // `intake/listed-decision.ts`
 
 /** What a one-file game is listed as: the source plugin's answer, but for a copy this install passes by or may not download. */
-export async function decide(host: Host, game: OneFileGame, mayRead: () => boolean): Promise<ListedCopy | "out-of-time"> {
+export async function stockDecide(host: Host, game: OneFileGame, mayRead: () => boolean): Promise<ListedCopy | "out-of-time"> {
   const sha1 = game.part.sha1.trim().toLowerCase();
   if (game.platformSlug === "" || !/^[0-9a-f]{40}$/.test(sha1)) return { kind: "unproven" };
   if (!mayRead()) return "out-of-time";
@@ -226,7 +224,7 @@ export async function decide(host: Host, game: OneFileGame, mayRead: () => boole
   }
   const otherwise: { kind: "unproven" | "proven" } = { kind: copy.proven === null ? "unproven" : "proven" };
   const { kind, identifier, name, size, proven, imageSha1 } = copy;
-  const url = copyUrl(identifier, name);
+  const url = itemFileUrl(identifier, name);
   const passed = await passedBy(host.kv, sha1, url);
   if (passed !== null) return { ...otherwise, passed: `${identifier}/${name}: ${passed}` };
   // The owner's limit is this plugin's own. A checked file too large for a job is streamed, and nothing is quicker.
@@ -239,27 +237,23 @@ export async function decide(host: Host, game: OneFileGame, mayRead: () => boole
 // ---------------------------------------------------------------------------------------------------
 // `intake/indexed-copies.ts` and `sources/disc-archive.ts`
 
-export async function setsOn(host: Host): Promise<boolean> {
-  return (await stockRecord(host)) !== null;
-}
-
 /** Which list is held, as a number: a platform is published and planned again when it is another. */
-export async function indexBuiltAt(host: Host, slug: string): Promise<number | null> {
+export async function stockBuiltAt(host: Host, slug: string): Promise<number | null> {
   const { file = "", again = 0 } = (await held(host, slug)) ?? {};
   const revision = /\.([0-9a-f]{12})\.txt$/.exec(file)?.[1];
   return revision === undefined ? null : Number.parseInt(revision, 16) + (again % 16) * 2 ** 48;
 }
 
-export async function indexedChd(host: Host, disc: { platformSlug: string; stem: string }): Promise<IndexedChd | null> {
+export async function stockChd(host: Host, disc: { platformSlug: string; stem: string }): Promise<IndexedChd | null> {
   return (await stockOf(host, disc.platformSlug))?.chd(disc.stem) ?? null;
 }
 
 /** Every CHD a source plugin lists is from a set it trusts. */
-export async function indexedChds(host: Host, slug: string): Promise<{ byStem: ChdsByStem; trusted: { has(identifier: string): boolean } }> {
+export async function stockChds(host: Host, slug: string): Promise<{ byStem: ChdsByStem; trusted: { has(identifier: string): boolean } }> {
   return { byStem: (await stockOf(host, slug))?.chds() ?? new Map(), trusted: { has: () => true } };
 }
 
-export async function debridDisc(host: Host, disc: { sheet: string; platformSlug: string }): Promise<PlayableSource | null> {
+export async function stockDebridDisc(host: Host, disc: { sheet: string; platformSlug: string }): Promise<PlayableSource | null> {
   const stock = await stockOf(host, disc.platformSlug);
   const copy = stock?.copy(stock.disc(disc.sheet)?.[1] ?? null) ?? null;
   if (copy === null) return null;
@@ -267,25 +261,23 @@ export async function debridDisc(host: Host, disc: { sheet: string; platformSlug
   return copy.size > 0 ? { ...source, size } : source;
 }
 
-export async function discArchive(host: Host, disc: { platformSlug: string; sheet: string }): Promise<WholeCandidate | null> {
+export async function stockDiscArchive(host: Host, disc: { platformSlug: string; sheet: string }): Promise<WholeCandidate | null> {
   const archive = (await stockOf(host, disc.platformSlug))?.disc(disc.sheet)?.[0] ?? null;
   if (archive === null) return null;
   const [identifier, name, size] = archive;
-  return { identifier, name, size, url: copyUrl(identifier, name) };
+  return { identifier, name, size, url: itemFileUrl(identifier, name) };
 }
 
 // ---------------------------------------------------------------------------------------------------
 // `intake/sourced.ts`
 
-export { indexBuiltAt as sourcesBuiltAt };
-
-export async function heldExactly<K>(host: Host, slug: string, games: ReadonlyMap<K, SourcedGame>): Promise<{ next: null; held: K[] } | null> {
+export async function stockHeldExactly<K>(host: Host, slug: string, games: ReadonlyMap<K, SourcedGame>): Promise<{ next: null; held: K[] } | null> {
   const stock = await stockOf(host, slug);
   if (stock === null) return null;
   return { next: null, held: [...games].filter(([, { title, parts: [part] }]) => stock.game(part.sha1, title)?.[0] === 1).map(([key]) => key) };
 }
 
-export async function heldNamed<K>(host: Host, slug: string, games: ReadonlyMap<K, SourcedGame>, found: NamedSoFar<K>): Promise<{ next: null } | null> {
+export async function stockHeldNamed<K>(host: Host, slug: string, games: ReadonlyMap<K, SourcedGame>, found: NamedSoFar<K>): Promise<{ next: null } | null> {
   const stock = await stockOf(host, slug);
   if (stock === null) return null;
   for (const [key, { title, parts: [part] }] of games) if (stock.game(part.sha1, title)?.[0] === 2) found.set(key, { place: 0, held: true });

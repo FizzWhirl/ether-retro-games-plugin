@@ -15,6 +15,8 @@
 
 import type { Host } from "../host.ts";
 // @marketplace import { resolveMarketplace } from "../editions/marketplace.ts";
+// @marketplace import { told } from "../editions/stock-record.ts";
+// @marketplace import { sourcePluginIds } from "./source-plugins.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { BlobStore, noteEvicted } from "../sources/blob.ts";
 import { noteKept } from "../sources/discard.ts";
@@ -117,7 +119,6 @@ export function proofKey(part: { sha1: string; crc32: string; size: number | nul
 
 /** The `from` of a kept copy downloaded from `url`. */
 export function fromUrl(url: string): Pick<VerifiedBlob, "from"> {
-  // @marketplace if (url.startsWith("copy:")) return { from: "copy:" };
   const from = placeOf(url);
   return from === undefined ? {} : { from };
 }
@@ -229,6 +230,27 @@ export interface ResolveRequest {
    * deadline. Absent, each entry point here makes its own, once ({@link withListed}).
    */
   listed?: ListedDecision;
+  /** What looks this file's copies up, when it is not the platform's own index ({@link ownIndex}). */
+  index?: FileIndex;
+}
+
+/** Where one file's copies are looked up: loose files by SHA-1, packs' members by CRC-32 and size, archives by name. */
+export interface FileIndex extends Pick<CollectionIndexer, "readiness" | "lookupDigest" | "lookupPackedAll"> {
+  archive: typeof indexedArchive;
+  /** The sets whose copy may be served by a confident match of its name. */
+  trusted(host: Host, platformSlug: string): Promise<ReadonlySet<string>>;
+}
+
+/** The platform's own index. */
+function ownIndex(host: Host): FileIndex {
+  const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
+  return {
+    readiness: async (platformSlug) => await indexer.readiness(platformSlug),
+    lookupDigest: async (platformSlug, sha1, blobs) => await indexer.lookupDigest(platformSlug, sha1, blobs),
+    lookupPackedAll: async (platformSlug, crc32, size, blobs, stillHeld) => await indexer.lookupPackedAll(platformSlug, crc32, size, blobs, stillHeld),
+    archive: indexedArchive,
+    trusted: trustedSets,
+  };
 }
 
 /**
@@ -570,20 +592,26 @@ export async function resolveItem(
   request: ResolveRequest,
   options: ResolveOptions = {},
 ): Promise<ResolveResponse> {
-  // @full-only
+  // @marketplace if (request.platformSlug && (await told(host, request.platformSlug))) return await fromSources(host, blobs, provider, request, options);
   const answer = await resolveTiers(host, blobs, provider, request, options);
+  // @marketplace if (answer.sources.length === 0 && request.platformSlug && request.platformSlug !== "tic-80" && (await sourcePluginIds(host)).length > 0) return await fromSources(host, blobs, provider, request, options);
   // **Every source Ether fetches itself from archive.org carries the account** (ADR-0031): a
   // `range` URL, a container volume's URL. A `blobRef` and any other host are left alone, and so is
   // every source when no account is saved. Done here, once, so no tier can forget it.
   if (answer.sources.length === 0) return answer;
   return { ...answer, sources: await signSources(host, answer.sources) };
-  // @end-full
-  // @marketplace const checked = preflight(request);
-  // @marketplace if ("refused" in checked) return checked.refused;
-  // @marketplace return await resolveMarketplace(host, blobs, Array.isArray(provider) ? provider : [provider],
-  // @marketplace   request, checked.part, checked.expected, options, romMime(checked.part.rom), proofKey(checked.part),
-  // @marketplace   () => answerFromVerified(host, request), (proof, record) => rememberVerified(host.kv, proof, record));
 }
+
+// @marketplace /** {@link resolveItem} by what the source plugins have. */
+// @marketplace async function fromSources(host, blobs, provider, request, options) {
+// @marketplace   const checked = preflight(request);
+// @marketplace   if ("refused" in checked) return checked.refused;
+// @marketplace   const answer = await resolveMarketplace(host, blobs, Array.isArray(provider) ? provider : [provider],
+// @marketplace     request, checked.part, checked.expected, options, romMime(checked.part.rom), proofKey(checked.part),
+// @marketplace     () => answerFromVerified(host, request), (proof, record) => rememberVerified(host.kv, proof, record),
+// @marketplace     (index, search) => resolveTiers(host, blobs, search ? provider : [], { ...request, index }, options));
+// @marketplace   return { ...answer, sources: await signSources(host, answer.sources) };
+// @marketplace }
 
 /** What {@link resolveItem} takes besides the item. */
 export interface ResolveOptions {
@@ -1078,7 +1106,7 @@ async function chooseTrusted(
   const served = sameFormat ? romMime(part.rom) : archiveMime(indexed.name);
   const origin = `${archiveOrigin(indexed)}${sameFormat ? "" : ` (${baseOf(member.name)} inside)`}`;
   await rememberTrusted(host, part.sha1, { blob, size, name, mime: served, origin, at: new Date().toISOString() });
-  console.log(`[trusted] ${catalogue.title}: ${origin}, matched by name in a set r-Roms names (${label})`);
+  console.log(`[trusted] ${catalogue.title}: ${origin}, matched by name in a trusted set (${label})`);
   return {
     id: `trusted:${part.sha1}`,
     origin: "trusted",
@@ -1086,7 +1114,10 @@ async function chooseTrusted(
     mime: served,
     size,
     blobRef: blob,
+    // @full-only
     label: `from a trusted r-Roms set, ${origin}; matched by name, not by the catalogue's checksum`,
+    // @end-full
+    // @marketplace label: `from a trusted set, ${origin}; matched by name, not by the catalogue's checksum`,
   };
 }
 
@@ -1138,7 +1169,7 @@ interface StreamOptions {
 async function lookupIndex(
   host: Host,
   blobs: BlobStore,
-  request: { title: string; platformSlug?: string; siblings?: readonly string[]; listed: ListedDecision },
+  request: { title: string; platformSlug?: string; siblings?: readonly string[]; listed: ListedDecision; index?: FileIndex },
   part: Part,
   expected: Expected,
   options: { limit: number; now: () => string; deadlineAt: number; mayDefer?: boolean; stream?: StreamOptions },
@@ -1159,7 +1190,7 @@ async function lookupIndex(
   });
   if (!indexReadFits()) return noTimeToRead();
 
-  const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
+  const indexer = request.index ?? ownIndex(host);
 
   // **Decide about buckets before looking anything up.** A platform with no buckets has only the
   // whole-index fallback, and on a viewer path that scan consumes the entire budget: measured, a
@@ -1180,14 +1211,14 @@ async function lookupIndex(
   // read only on a platform whose sets have such files at all; a miss costs nothing more and the
   // name lookup below runs as before. Not started without a read's worth of time left.
   if (options.stream !== undefined && part.sha1 && readiness !== "none" && indexReadFits()) {
-    const streamed = await streamFromDigest(host, platformSlug, part, expected, options.stream, viewer, request.title, request.listed);
+    const streamed = await streamFromDigest(host, platformSlug, part, expected, options.stream, viewer, request.title, request.listed, indexer);
     if (streamed !== null) return streamed;
   }
 
   // **Then a pack's loose member by CRC-32 and size** (ADR-0100): one `kv.get` already read, and one blob
   // read only on a platform whose packs hold loose members at all.
   if (part.crc32.trim() !== "" && part.size !== null && readiness !== "none" && indexReadFits()) {
-    const packed = await fromPackedMember(host, blobs, { title: request.title, platformSlug, siblings: request.siblings }, part, expected, { ...options, viewer });
+    const packed = await fromPackedMember(host, blobs, { title: request.title, platformSlug, siblings: request.siblings }, part, expected, { ...options, viewer, indexer });
     if (packed !== null) return packed;
   }
 
@@ -1203,7 +1234,7 @@ async function lookupIndex(
   const indexed =
     listed?.kind === "quicker" && listed.archive.kind !== "xiso"
       ? { identifier: listed.archive.identifier, name: listed.archive.name, url: listed.archive.url, size: listed.archive.size }
-      : await indexedArchive(host, platformSlug, request.title, part.rom, indexReadFits, !onePart, part.kind ?? null, part.sets ?? []);
+      : await indexer.archive(host, platformSlug, request.title, part.rom, indexReadFits, !onePart, part.kind ?? null, part.sets ?? []);
   if (indexed === "out-of-time") return noTimeToRead();
   if (indexed === null) {
     // **A miss in a partial index is not an answer** (ADR-0023). It holds the sets a play read
@@ -1249,7 +1280,7 @@ async function lookupIndex(
   // Read only once a copy has failed the checksum: the r-Roms index is a blob read, not on every play.
   let trustedAnswer: boolean | undefined;
   const isTrusted = async (): Promise<boolean> =>
-    (trustedAnswer ??= trustedArchive(catalogueNames, indexed.name) === null && (await trustedSets(host, platformSlug)).has(indexed.identifier));
+    (trustedAnswer ??= trustedArchive(catalogueNames, indexed.name) === null && (await indexer.trusted(host, platformSlug)).has(indexed.identifier));
   // Noted only once the archive is known to hold no copy of this game: no member with the checksum,
   // and for a trusted set's archive, no member confidently this game by name either (below).
   // One that could not be read is passed by the same way, for a wait that grows (`noteUnread`).
@@ -1403,13 +1434,13 @@ async function fromPackedMember(
   game: { title: string; platformSlug: string; siblings?: readonly string[] | undefined },
   part: Part,
   expected: Expected,
-  options: { now: () => string; deadlineAt: number; viewer: boolean; stream?: StreamOptions },
+  options: { now: () => string; deadlineAt: number; viewer: boolean; stream?: StreamOptions; indexer: FileIndex },
 ): Promise<IndexAnswer | null> {
   const { platformSlug } = game;
   const library = new BlobStore(host, LIBRARY_KEY);
   // The bucket read one byte before it is believed: an evicted index's members are not offered.
   const held = async (ref: string): Promise<boolean> => toBytes(await host.cache.read(ref, { offset: 0, length: 1 })).length > 0;
-  const entries = await new CollectionIndexer(host.kv, { blobs: library }).lookupPackedAll(platformSlug, part.crc32, part.size!, library, held);
+  const entries = await options.indexer.lookupPackedAll(platformSlug, part.crc32, part.size!, library, held);
   const bad = await badPackMembers(host.kv, proofKey(part));
   const restricted = await restrictedItems(host.kv);
   const usable: PackedEntry[] = [];
@@ -1579,8 +1610,8 @@ async function streamFromDigest(
   viewer: boolean,
   title: string,
   decided: ListedDecision,
+  indexer: FileIndex,
 ): Promise<IndexAnswer | null> {
-  const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
   // The catalogue's SHA-1 first, then another trusted source's for the same file (`Part.alt`).
   let entry: Awaited<ReturnType<typeof indexer.lookupDigest>> = null;
   let matchedSha1 = part.sha1;
@@ -1690,7 +1721,8 @@ async function streamMember(
   if (stream === undefined || !stream.members || !part.sha1) return null;
   if (part.size === null || part.size > STREAM_MEMBER_BYTES) return null;
   const format = containerFormat(indexed.name);
-  if (format === null) return null;
+  // Ether reads an archive by range only when told its size.
+  if (format === null || !(indexed.size > 0)) return null;
   if (format === "7z" && indexed.size > STREAM_MEMBER_BYTES) return null;
   const sha1 = part.sha1.toLowerCase();
   const base = remoteArchiveSource(

@@ -6,16 +6,22 @@ import type { Host } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { jobFetches } from "../limits.ts";
 import { CollectionIndexer, archiveUrl, indexedArchive, isZip, itemFileUrl, wantedKeys, zipGames, type DiscImage, type SetArchive } from "../providers/collections.ts";
+// @full-only
 import { KEY as MINERVA_KEY, LOOSE_FIRST, cleanSetPath, looseWhole, sameArchiveIn, storedIndex, wholeArchiveFor, type MinervaIndex } from "../providers/minerva.ts";
+// @end-full
 import { BlobStore } from "../sources/blob.ts";
 import type { DebridCopy } from "../sources/debrid-whole.ts";
 import { baseOf } from "../sources/names.ts";
 import { isDiscPlatform } from "../sources/platforms.ts";
 import { knownAbsent, passedBy } from "../sources/remote-streams.ts";
 import { beyondAccount } from "../sources/restricted.ts";
+// @full-only
 import { KEY as RROMS_KEY, RRomsIndexer } from "../sources/rroms.ts";
-import { archiveOrigin, trustedArchive, trustedMatch, trustedSets } from "../sources/trusted.ts";
-import { XISO_SETS, xisoStem } from "../sources/xiso.ts";
+// @end-full
+import { archiveOrigin, trustedArchive, trustedMatch, trustedSets, xisoSets } from "../sources/trusted.ts";
+import { xisoStem } from "../sources/xiso.ts";
+// @marketplace import { stockDecide } from "../editions/stock-list.ts";
+// @marketplace import { told } from "../editions/stock-record.ts";
 import type { ListedCopy, OneFileGame, QuickerXiso } from "./listed-copy.ts";
 import { providerOptions } from "./provider-options.ts";
 import { refusedXisos } from "./xiso-checks.ts";
@@ -62,6 +68,7 @@ const NEVER_WHOLE_ARCHIVE: ReadonlySet<string> = new Set(["xbox"]);
  */
 export async function decide(host: Host, game: OneFileGame, mayRead: () => boolean): Promise<ListedCopy | "out-of-time"> {
   const { platformSlug, title, part } = game;
+  // @marketplace if (await told(host, platformSlug)) return await stockDecide(host, game, mayRead);
   if (platformSlug === "" || !/^[0-9a-f]{40}$/i.test(part.sha1.trim())) return { kind: "unproven" };
   // The set index is archive.org's: with that source off it is not consulted at all.
   const { enabled } = await providerOptions(host);
@@ -70,6 +77,7 @@ export async function decide(host: Host, game: OneFileGame, mayRead: () => boole
   const blobs = new BlobStore(host, LIBRARY_KEY);
   const proven = await new CollectionIndexer(host.kv, { blobs }).lookupDigest(platformSlug, part.sha1, blobs).catch(() => null);
   const otherwise: ListedCopy = proven === null ? { kind: "unproven" } : { kind: "proven" };
+  // @full-only
   // **A format the platform's emulator opens loose, first** (`LOOSE_FIRST`, owner's decision
   // 2026-12-18): Argosy launches a Wii U game from a WUA and not from the catalogue's disc image, nor
   // from a trusted set's ZIP of encrypted NUS content, so a WUA confidently the game is what it is
@@ -79,6 +87,7 @@ export async function decide(host: Host, game: OneFileGame, mayRead: () => boole
     const loose = await minervaWhole(host, platformSlug, (index, sets) => wholeArchiveFor(index, { title, rom: part.rom, platformSlug }, sets, { looseOnly: true }));
     if (loose !== null) return { kind: "debrid", copy: loose };
   }
+  // @end-full
   // **A game that is a ZIP is listed as itself** (`zipGames`, DOS: ADR-0096): its catalogue file is the
   // item's ZIP, which DOSBox Pure mounts as it is. Another archive listed in its place would reach Grout
   // as a folder set it unpacks, and Grout launches the folder's first file.
@@ -86,7 +95,7 @@ export async function decide(host: Host, game: OneFileGame, mayRead: () => boole
   // Neither a trusted set's archive nor Minerva's: either would be served packed (`NEVER_WHOLE_ARCHIVE`).
   // An XISO of the owner's sets is a loose image, and is (`xisoCopy`).
   if (NEVER_WHOLE_ARCHIVE.has(platformSlug)) {
-    if (!(XISO_SETS[platformSlug]?.length)) return otherwise;
+    if ((await xisoSets(host, platformSlug)).length === 0) return otherwise;
     if (!mayRead()) return "out-of-time";
     const xiso = await xisoCopy(host, game, proven);
     if (xiso !== null && "why" in xiso) return { ...otherwise, passed: xiso.why };
@@ -99,6 +108,7 @@ export async function decide(host: Host, game: OneFileGame, mayRead: () => boole
     // Streamed rather than fetched by a job: the proven file is served, and nothing is quicker.
     return otherwise;
   }
+  // @full-only
   // **No trusted archive on archive.org for a game with no proven file** (ADR-0071): a Minerva set's
   // archive confidently the game, at its torrent's exact size, served by the debrid. Not where
   // archive.org's archive is the game's but passed by (noted absent, over the owner's limit): Minerva's
@@ -107,7 +117,7 @@ export async function decide(host: Host, game: OneFileGame, mayRead: () => boole
   // **A Wii WBFS only where archive.org holds no archive of the game at all** (`archived`): its
   // uploader's torrent is 5.3 TB, which no debrid plan holds whole, so listing it over an archive.org
   // archive a play can still check by its member's checksum would trade a slow copy for none.
-  const orMinerva = async (archived: boolean): Promise<ListedCopy | "out-of-time"> => {
+  const orTorrent = async (archived: boolean): Promise<ListedCopy | "out-of-time"> => {
     if (proven !== null) return otherwise;
     if (!mayRead()) return "out-of-time";
     const copy = await minervaWhole(host, platformSlug, (index, sets) => wholeArchiveFor(index, { title, rom: part.rom, platformSlug }, sets));
@@ -117,15 +127,17 @@ export async function decide(host: Host, game: OneFileGame, mayRead: () => boole
     if (!looseWhole(platformSlug, copy.name) || (archived && !LOOSE_FIRST.has(platformSlug))) return otherwise;
     return { kind: "debrid", copy };
   };
+  // @end-full
+  // @marketplace const orTorrent = async (_archived) => otherwise;
   // **Check trusted sets before reading name buckets**: a checksum-proven file can only be beaten by a
-  // quicker archive from a set r-Roms names (`orMinerva` returns `otherwise` when `proven !== null`), so
+  // quicker archive from a set r-Roms names (`orTorrent` returns `otherwise` when `proven !== null`), so
   // reading name buckets on a platform with no trusted sets discards every byte read.
   const trusted = await trustedSets(host, platformSlug);
   if (!mayRead()) return "out-of-time";
   if (proven !== null && trusted.size === 0) return otherwise;
   const named = await indexedArchive(host, platformSlug, title, part.rom, mayRead, false, part.kind ?? null).catch(() => null);
   if (named === "out-of-time") return "out-of-time";
-  if (named === null) return await orMinerva(false);
+  if (named === null) return await orTorrent(false);
   // **A trusted set's archive of the game before the name lookup's own choice**, which weighs names and
   // sizes but not trust: on PlayStation 2, 8,657 of the 8,727 one-file games a trusted Redump set holds
   // under their exact name were looked up to an untrusted set's archive, often of the same size, and
@@ -134,7 +146,7 @@ export async function decide(host: Host, game: OneFileGame, mayRead: () => boole
   // Only a ZIP is served whole; a loose file in the index is matched by its checksum or not at all.
   // **Not a 7z or RAR** (2026-12-18): Grout unpacks only a ZIP (`asFolderFor`), so a 7z would reach it
   // packed. Its file is taken out by checksum instead, as it was before; 57 games in `catalogue-30`.
-  if (!isZip(candidate.name)) return await orMinerva(true);
+  if (!isZip(candidate.name)) return await orTorrent(true);
   if (proven !== null) {
     if (candidate.identifier === proven.identifier && candidate.name === proven.name) return otherwise;
     if (!(candidate.size > 0 && candidate.size <= proven.size * QUICKER_TRUSTED_RATIO)) return otherwise;
@@ -142,8 +154,8 @@ export async function decide(host: Host, game: OneFileGame, mayRead: () => boole
     // Over the owner's download limit the index tier refuses it (`overOwnerLimits`): not served.
     return otherwise;
   }
-  if (trustedArchive({ title, rom: part.rom, platformSlug }, candidate.name) !== null) return await orMinerva(false);
-  if (!trusted.has(candidate.identifier)) return await orMinerva(true);
+  if (trustedArchive({ title, rom: part.rom, platformSlug }, candidate.name) !== null) return await orTorrent(false);
+  if (!trusted.has(candidate.identifier)) return await orTorrent(true);
   // **Read and found not to hold the game** (`noteAbsent`): it stops being chosen, and the game is
   // listed and served as the proven file again, or as the catalogue's file with none. Holding no
   // member with the catalogue's checksum is not that: a trusted copy in another format never does
@@ -157,7 +169,10 @@ export async function decide(host: Host, game: OneFileGame, mayRead: () => boole
   const provenFile = proven === null ? null : { identifier: proven.identifier, name: proven.name, size: proven.size };
   const name = baseOf(candidate.name);
   if (!mayRead()) return "out-of-time";
+  // @full-only
   const debrid = await minervaWhole(host, platformSlug, (index, sets) => sameArchiveIn(index, name, candidate.size, sets));
+  // @end-full
+  // @marketplace const debrid = null;
   return { kind: "quicker", archive: { kind: "zip", ...candidate, proven: provenFile, debrid } };
 }
 
@@ -191,7 +206,7 @@ async function xisoCopy(
   proven: { identifier: string; name: string; size: number } | null,
 ): Promise<QuickerXiso | { why: string } | null> {
   const { platformSlug, title, part } = game;
-  const sets = new Set(XISO_SETS[platformSlug] ?? []);
+  const sets = new Set(await xisoSets(host, platformSlug));
   const stem = part.rom.replace(/\.[^.]+$/, "").toLowerCase();
   const fits: Array<DiscImage & { sha1: string }> = [];
   for (const image of await underGameKeys(host, game, (indexer, key, blobs) => indexer.discImages(platformSlug, key, blobs))) {
@@ -238,6 +253,7 @@ async function underGameKeys<T extends { identifier: string; name: string }>(
   return out;
 }
 
+// @full-only
 /** The set paths of a list of r-Roms sets, for as long as the list is held (`RRomsIndexer.setsFor`). */
 const minervaPaths = new WeakMap<readonly { id: string }[], ReadonlySet<string>>();
 
@@ -263,3 +279,4 @@ async function minervaWhole(
   }
   return sets.size === 0 ? null : pick(index, sets);
 }
+// @end-full

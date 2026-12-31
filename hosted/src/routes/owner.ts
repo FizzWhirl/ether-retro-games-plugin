@@ -9,9 +9,7 @@ import { grouped } from "../numbers.ts";
 import { PINNED_PLATFORMS } from "../sources/pinned.ts";
 import { labelOf } from "../sources/platform-label.ts";
 import { IndexStore } from "../sources/store.ts";
-// @full-only
 import { accountNote, accountRefused, accountState, verifyAccount } from "../sources/archive-account.ts";
-// @end-full
 import { testIgdb } from "../sources/igdb.ts";
 import { testRetroAchievements } from "../sources/retroachievements.ts";
 import { aiCollectionSettings, enabledSources, idleSources, leftOutPlatforms, readSettings, settingsErrors, type SettingsDocument } from "../settings.ts";
@@ -67,16 +65,11 @@ export async function testRoute(ctx: Context): Promise<Response> {
   const settings = await readSettings(ctx.host);
   const enabled = enabledSources(settings);
   const details = [enabled.length > 0 ? `Sources on: ${enabled.join(", ")}.` : "Every source is turned off."];
-  // @full-only
   const note = accountNote();
-  // @end-full
-  // @marketplace const note = null;
   if (note !== null) details.push(note);
   const answer = (ok: boolean, message: string): Response => etherJson({ ok, message, details });
 
-  // @full-only
   if (enabled.length === 0) return answer(false, "Every source is turned off, so no game can be downloaded. Turn one on under Sources.");
-  // @end-full
   let standing: Standing;
   try {
     standing = await catalogueStanding(ctx, settings);
@@ -86,9 +79,7 @@ export async function testRoute(ctx: Context): Promise<Response> {
   }
   const { phase, failed, imported, kept, games } = standing;
   if (phase === "new") return answer(true, "Working. The catalogue is not built yet: press Build the catalogue on the Game catalogue page.");
-  // @full-only
   if (await accountRefused(ctx.host)) return answer(true, "Working, but the Internet Archive refused your sign-in. Check the email and password.");
-  // @end-full
   if (failed[0] !== undefined) return answer(true, `Working, but ${labelOf(failed[0])} could not be imported. The Game catalogue page says why.`);
   return answer(true, `Working. ${plural(games, "game")} on ${phase === "building" ? `${imported.length} of ${plural(kept.length, "platform")} so far` : plural(imported.length, "platform")}.`);
 }
@@ -220,7 +211,6 @@ export async function setupGameTest(ctx: Context): Promise<Response> {
  * the `headers` of a source Ether streams from archive.org itself (ADR-0031, `archive-account.ts`,
  * "Sources Ether fetches itself"), which is also where the trade-off is.
  */
-// @full-only
 export const SIGNED_IN_REACH =
   "Games limited to signed-in users now work. To stream from the Internet Archive, Ether gets your " +
   "account's sign-in cookies (never your password) and keeps a copy in its database.";
@@ -241,7 +231,6 @@ export async function setupAccountTest(ctx: Context): Promise<Response> {
   });
 }
 
-// @end-full
 /**
  * `/ether/v1/setup/igdb-test` — the IGDB card's Test connection (ADR-0081). Ether calls it by POST
  * with no body and passes on only `ok` (`content_integrations.go`), so the answer is the verdict alone:
@@ -333,18 +322,12 @@ async function catalogueData(ctx: Context, now: number = Date.now()): Promise<Pa
   }
 
   const totals = censusTotals(census, kept);
-  // @full-only
   const account = await accountState(ctx.host);
-  // @end-full
-  // @marketplace const account = { username: false, password: false };
   const install = {
     enabled: enabledSources(settings),
     ether: await etherSources(ctx.host),
     account: account.username && account.password,
-    // @full-only
     refused: await accountRefused(ctx.host),
-    // @end-full
-    // @marketplace refused: false,
     device: (await readProgress(ctx.host.kv)).deviceAt !== undefined,
   };
   const copies = `${grouped(totals.copies)} game${totals.copies === 1 ? "" : "s"}`;

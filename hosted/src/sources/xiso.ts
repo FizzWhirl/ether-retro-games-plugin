@@ -30,6 +30,7 @@ import { utf8Decode } from "./bytes.ts";
  * | `microsoft-xbox-xemu-ready-software-collection-part-3` | … Part #3 | 4 |
  * | `007-from-russia-with-love-usa` | Microsoft Xbox - XISO redump (part 1) | 92 |
  */
+// @full-only
 export const XISO_SETS: Readonly<Record<string, readonly string[]>> = {
   xbox: [
     "metal-gear-solid-2-substance-usa",
@@ -38,10 +39,16 @@ export const XISO_SETS: Readonly<Record<string, readonly string[]>> = {
     "007-from-russia-with-love-usa",
   ],
 };
+// @end-full
+// @marketplace export const XISO_SETS: Readonly<Record<string, readonly string[]>> = {};
 
 /** Whether a set's file is an XISO the index files by name: a loose `.iso` of a trusted XISO set. */
 export function isXiso(identifier: string, name: string): boolean {
+  // @full-only
   return /\.iso$/i.test(name) && Object.values(XISO_SETS).some((sets) => sets.includes(identifier));
+  // @end-full
+  // @marketplace // Any: a header says whether it is one before it is listed (`checkXiso`).
+  // @marketplace return /\.iso$/i.test(name);
 }
 
 /** An XISO's name without its extension: `Mercenaries (USA, Europe).xiso.iso` is `Mercenaries (USA, Europe)`. */

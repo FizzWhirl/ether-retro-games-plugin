@@ -77,10 +77,7 @@ export function publishedSelection(selection: string, hidesAccountOnly: boolean,
   // On a platform whose multi-disc games may be published as their CHDs (`chdSetsToken`): a new index,
   // or a CHD found wrong, plans them again.
   const chds = chdSets === null ? "" : `:chd-sets=${chdSets}`;
-  // @full-only
   return `${hidesAccountOnly ? `${selection}:no-archive-account` : selection}${sources}${chds}`;
-  // @end-full
-  // @marketplace return `${hidesAccountOnly ? `${selection}:signed-out` : selection}${sources}${chds}`;
 }
 
 /** Where a platform's publish progress lives. */

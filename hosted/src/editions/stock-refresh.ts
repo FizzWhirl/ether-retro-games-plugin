@@ -5,6 +5,7 @@ import type { FetchCacheRequest, Host } from "../host.ts";
 import { indexerChoice } from "../intake/play.ts";
 import { releaseFiles, searchSources, sourcePluginIds } from "../intake/source-plugins.ts";
 import { LIBRARY_KEY, PLUGIN_ID } from "../library.ts";
+import { accountConfigured } from "../sources/archive-account.ts";
 import { BlobStore, guardedCacheWrite } from "../sources/blob.ts";
 import { toBytes, utf8Decode, utf8Encode } from "../sources/bytes.ts";
 import type { DebridCopy } from "../sources/debrid-whole.ts";
@@ -28,15 +29,15 @@ export interface Refreshed {
   left: number;
 }
 
-/** The platforms as the lookup names them. */
-export function platformFields(slugs: readonly string[]): Record<string, string> {
+/** The platforms as the lookup names them, and whether this plugin signs in to the Internet Archive. */
+export function platformFields(slugs: readonly string[], account = false): Record<string, string> {
   const fields: string[] = [];
   for (const slug of slugs) {
     const last = fields[fields.length - 1];
     if (last !== undefined && utf8Encode(`${last},${slug}`).length <= FIELD_BYTES) fields[fields.length - 1] = `${last},${slug}`;
     else fields.push(slug);
   }
-  return Object.fromEntries(fields.slice(0, STOCK_FIELDS.length).map((field, at) => [STOCK_FIELDS[at]!, field]));
+  return { ...Object.fromEntries(fields.slice(0, STOCK_FIELDS.length).map((field, at) => [STOCK_FIELDS[at]!, field])), ...(account ? { account: "yes" } : {}) };
 }
 
 interface Release {
@@ -49,7 +50,7 @@ interface Release {
  * as long as it is on: another that answers sooner does not take its place.
  */
 async function listing(host: Host, slugs: readonly string[], skip: readonly string[], known: string | undefined): Promise<{ release: Release; files: Map<string, { text?: string; extras?: string }> } | null> {
-  const { candidates = [] } = await searchSources(host, "Games the sources hold", { type: STOCK_LOOKUP, fields: platformFields(slugs) }, skip, SEARCH_MS);
+  const { candidates = [] } = await searchSources(host, "Games the sources hold", { type: STOCK_LOOKUP, fields: platformFields(slugs, await accountConfigured(host).catch(() => false)) }, skip, SEARCH_MS);
   const releases = candidates.flatMap(({ pluginRelease }) => (pluginRelease?.id.startsWith(STOCK_PREFIX) ? [pluginRelease] : []));
   const release = known !== undefined ? releases.find(({ plugin }) => plugin === known) : (releases.find(({ plugin }) => plugin === `${PLUGIN_ID}-sources`) ?? releases[0]);
   if (release === undefined) return null;

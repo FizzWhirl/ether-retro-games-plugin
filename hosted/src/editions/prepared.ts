@@ -1,101 +1,39 @@
-// The source plugin's copies that open nowhere as they are (ADR-0128): a file inside a large archive, a patched
-// game, a licence. A lazy release stands for the file. While nothing is held for it, its listing is Ether's
-// *pending* reply, naming the job that gets the file as the full plugin's own job does (`prepareItemStep`).
+// The files the library cannot get by itself (ADR-0128): a patched game, a licence, one that no place turned out to
+// hold. A lazy release stands for the file. While nothing is held for it, its listing is Ether's *pending* reply,
+// naming the job that gets the file as the full plugin's own job does (`prepareItemStep`).
 
 import type { Host } from "../host.ts";
 import { NO_SOURCE_MS } from "../intake/no-source.ts";
-import { looseCopies, withoutIndexers, type Ask, type Copy } from "../intake/offered.ts";
+import { withoutIndexers, type Ask } from "../intake/offered.ts";
 import { providerOptions } from "../intake/provider-options.ts";
 import { safeJson } from "../intake/request.ts";
-import { checkVerified, proofKey, rememberVerified, romMime } from "../intake/resolve.ts";
-import { LIBRARY_KEY } from "../library.ts";
+import { checkVerified, proofKey } from "../intake/resolve.ts";
 import { NoPayStationProvider } from "../providers/nopaystation.ts";
 import { loadProviders } from "../providers/registry.ts";
 import type { Context } from "../romm/routes.ts";
 import { withJobLimits } from "../routes/jobs.ts";
 import { prepareItemStep } from "../routes/kinds.ts";
 import { accountConfigured } from "../sources/archive-account.ts";
-import { BlobStore } from "../sources/blob.ts";
-import { utf8Encode } from "../sources/bytes.ts";
 import { baseOf, extensionOf } from "../sources/names.ts";
 import { mayPass, nextWait, type RetryWait } from "../sources/retry-wait.ts";
 import { placeOf } from "../sources/source-label.ts";
-import { noteRefusal } from "../sources/restricted.ts";
-import { sha1Hex } from "../sources/sha1.ts";
 import { checkTrusted, type TrustedCopy } from "../sources/trusted.ts";
-import { acquire } from "../sources/verify.ts";
-import { NOT_HAD, withOrigin } from "./stock.ts";
-
-/** A set's file the library asked for, as this plugin downloaded it: `stock-copy:v1:<SHA-1 of its release id>`. */
-export const COPIES = "stock-copy:v1:";
-/** The library has copied it by then. */
-const COPY_HELD_MS = 24 * 60 * 60_000;
-
-/** Held (`blob`), or not to be had `until` then because of `why`. */
-interface HeldCopy extends RetryWait {
-  blob?: string;
-  size?: number;
-  why?: string;
-}
-
-const copyKey = (id: string): string => `${COPIES}${sha1Hex(utf8Encode(id))}`;
-
-export async function heldCopy(host: Host, id: string): Promise<HeldCopy | null> {
-  const kept = safeJson((await host.kv.get(copyKey(id))) ?? "null") as HeldCopy | null;
-  if (kept === null || Date.now() >= kept.until) return null;
-  if (kept.blob === undefined) return kept;
-  try {
-    await host.cache.read(kept.blob, { offset: 0, length: 1 });
-    return kept;
-  } catch {
-    // The cache has dropped the file since.
-    return null;
-  }
-}
-
-/** What `/ether/files` answers for a set's file: it once it is here, why it can't be had, or *pending* with the job. */
-export async function copyFiles(host: Host, id: string, copy: Copy): Promise<object> {
-  const held = await heldCopy(host, id);
-  if (held === null) return { pending: true, retryInMs: RETRY_MS, job: PREPARE_JOB, label: `Getting ${copy.path}`.slice(0, 120) };
-  return { files: [held.blob === undefined ? { path: `${NOT_HAD}${held.why ?? ""}` } : { path: copy.path, size: held.size }] };
-}
-
-/** The job's step for a set's file: the whole download, as the full plugin's own job makes it. */
-export async function copyStep(host: Host, id: string, copy: Copy): Promise<object> {
-  try {
-    const { blob, size } = await new BlobStore(host, LIBRARY_KEY).fetch(copy.url, copy.path);
-    await host.kv.put(copyKey(id), JSON.stringify({ tries: 0, until: Date.now() + COPY_HELD_MS, blob, size } satisfies HeldCopy));
-    return { done: true, progress: "Ready." };
-  } catch (caught) {
-    const why = (caught instanceof Error ? caught.message : String((caught as { message?: unknown })?.message ?? caught)).slice(0, 200);
-    await noteRefusal(host.kv, copy.url, caught);
-    // The library waits as long as its own rules say, then asks again: only the asking under way is answered by this.
-    await host.kv.put(copyKey(id), JSON.stringify({ tries: 1, until: Date.now() + FAILED_MS, why } satisfies HeldCopy));
-    return { done: true, progress: `${copy.path}: ${why}` };
-  }
-}
-
-/** Delete the files the library has copied, and forget them. */
-export async function dropCopies(host: Host): Promise<void> {
-  const blobs = new BlobStore(host, LIBRARY_KEY);
-  for (const key of await host.kv.list(COPIES)) {
-    const kept = safeJson((await host.kv.get(key)) ?? "null") as HeldCopy | null;
-    if (kept !== null && Date.now() < kept.until) continue;
-    // The instance that downloaded a file does not delete it (`noteKept`): the record stays for one that may, a day at most.
-    const gone = kept?.blob === undefined || (await blobs.discard([kept.blob], "file the library has copied", [key])).length > 0;
-    if (gone || Date.now() > kept!.until + COPY_HELD_MS) await host.kv.delete(key);
-  }
-}
+import { withOrigin } from "./stock.ts";
 
 export const PREPARE_JOB = "/ether/job/prepare-release";
 /** How soon Ether may ask for the listing again. */
 const RETRY_MS = 1_500;
-/** How long a failed download answers for: longer than the library takes to ask again. */
-const FAILED_MS = 30_000;
 /** What came of a file's job when it left none to hand over, by platform and checksum. */
 export const OUTCOMES = "prepared:v1:";
 /** An address found for a file is looked up again after this long. */
 const COPY_MS = 24 * 60 * 60_000;
+
+/** A file at an address, under the name Ether lists. */
+export interface Copy {
+  path: string;
+  url: string;
+  size?: number;
+}
 
 /** A file's job found where it is (`copy`), or found nothing, which stands `until` or until an account is `signedIn`. */
 interface Outcome extends RetryWait {
@@ -156,15 +94,6 @@ export async function prepareStep(ctx: Context, ask: Ask, continuation: unknown)
   if (sold !== null) {
     await host.kv.put(key, JSON.stringify({ tries: 0, until: Date.now() + COPY_MS, copy: sold, signedIn } satisfies Outcome));
     return { done: true, progress: "Found." };
-  }
-  // A copy that is the file itself is copied whole, however long archive.org takes over it.
-  const whole = continuation === undefined ? (await looseCopies(host, ask))[0] : undefined;
-  if (whole !== undefined) {
-    const got = await acquire(new BlobStore(host, LIBRARY_KEY), { sha1: part.sha1, crc32: part.crc32, size: part.size, alt: part.alt ?? [] }, whole.url, { name: baseOf(part.rom), mime: romMime(part.rom) });
-    if (got.ok) {
-      await rememberVerified(host.kv, proofKey(part), { blob: got.digests.blob, size: got.digests.size, at: new Date().toISOString(), from: whole.url });
-      return { done: true, progress: "Ready." };
-    }
   }
   // The part asked for, then the names of the game's others. A `zipName` marks it as one that has to be downloaded
   // whole: a file only matched by a published checksum would leave nothing to hand over.

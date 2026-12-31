@@ -2,6 +2,8 @@
 
 import type { Host } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
+// @marketplace import { stockDiscArchive } from "../editions/stock-list.ts";
+// @marketplace import { told } from "../editions/stock-record.ts";
 import { CollectionIndexer, archiveUrl, isZip, wantedKeys, type SetArchive } from "../providers/collections.ts";
 import { BlobStore } from "./blob.ts";
 import { beyondAccount } from "./restricted.ts";
@@ -16,6 +18,7 @@ export interface WholeCandidate {
 
 /** The trusted set's ZIP of the disc this sheet belongs to: one disc of a game, by the sheet's own name. */
 export async function discArchive(host: Host, disc: { platformSlug: string; title: string; sheet: string }): Promise<WholeCandidate | null> {
+  // @marketplace if (await told(host, disc.platformSlug)) return await stockDiscArchive(host, disc);
   const blobs = new BlobStore(host, LIBRARY_KEY);
   const indexer = new CollectionIndexer(host.kv, { blobs });
   const names = { title: disc.title, rom: disc.sheet, platformSlug: disc.platformSlug };

@@ -1,7 +1,7 @@
 // Derive an edition's manifest and settings from the full plugin's: `edition-metadata.mjs <marketplace|sources> <folder>`.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { network, removedHosts, removedSettings } from "../hosted/src/editions/marketplace.mjs";
+import { network, removedHosts, removedSettings, sourceSettings } from "../hosted/src/editions/marketplace.mjs";
 
 const [edition, stage] = process.argv.slice(2);
 const read = async (name) => JSON.parse(await readFile(name, "utf8"));
@@ -23,37 +23,29 @@ const editions = {
     if (!manifest.version.startsWith("1.")) throw new Error("Choose the Marketplace edition's version numbers for this major version");
     manifest.version = manifest.version.replace(/^1/, "0");
     manifest.description =
-      "A catalogue of verified retro games for your handheld, with save sync, for the Argosy and Grout apps. TIC-80 games download by themselves. " +
-      "Others need your own indexers or a source plugin, installed from its own page and not part of the Marketplace.";
+      "A catalogue of verified retro games for your handheld, with save sync, for the Argosy and Grout apps. Games are looked up by title on the Internet Archive and " +
+      "your own indexers, and checked against the catalogue. Some need your own archive.org account.";
     permissions.network = permissions.network.filter((host) => !removedHosts.includes(host));
     if (JSON.stringify(permissions.network) !== JSON.stringify(network)) throw new Error("Review Marketplace network permissions");
     permissions.secrets = permissions.secrets.filter((key) => !removedSettings.includes(key));
     const { setup } = contributes;
-    setup.steps = setup.steps.filter((step) => step.key !== "account");
     const step = (key) => setup.steps.find((each) => each.key === key);
-    step("catalogue").body = step("catalogue").body.replace("the games you can download; it does not download them", "verified games; it does not download them");
-    setup.steps.splice(setup.steps.indexOf(step("sources")), 0, {
+    // After the account, which is this plugin's and serves both.
+    setup.steps.splice(setup.steps.indexOf(step("account")) + 1, 0, {
       key: "sourcePlugin",
       title: "Add the sources plugin",
       // A link to the page and not to the package, so that people read what it is before they add it: the Marketplace asks
       // for that. No `link` to "/plugins?add=link": Ether v0.4.2 opens that box only from another page than this one.
-      body: `Most games need a second plugin, which isn't part of the Marketplace. [Open its page](${SOURCE_PLUGIN_PAGE}) to read what it does and copy its address. Then open Plugins in Ether, press "Add" (+), choose "From a link" and paste it.`,
+      body: `A second plugin, which isn't part of the Marketplace, finds more games. [Open its page](${SOURCE_PLUGIN_PAGE}) to read what it does and copy its address. Then open Plugins in Ether, press "Add" (+), choose "From a link" and paste it.`,
       fields: [],
       test: "/ether/v1/setup/sourcePlugin/test",
       waitFor: true,
       required: false,
       optional: true,
     });
-    step("sources").title = "Add your own indexers";
-    step("sources").body = "Your indexers and debrid service can find more games, often faster.";
-    step("game").body = "On the device, open a game and download it. The first one can take a few minutes while a copy is found and checked.";
     for (const group of settings.groups) {
       group.fields = group.fields.filter((field) => !removedSettings.includes(field.key));
-      if (group.id === "sources") group.description = "TIC-80 games come from the TIC-80 website. Others come from your indexers and any source plugin you install.";
-      if (group.id === "accounts") {
-        group.title = "Metadata and achievements";
-        delete group.description;
-      }
+      if (group.id === "sources") group.description = "Where games are downloaded from, beside any source plugin you install. The fastest good copy wins.";
     }
   },
 
@@ -80,7 +72,7 @@ const editions = {
         intro: "Finds downloads for the Retro Games plugin from the Marketplace. You need both.",
         closing: "You're set up. Download games on your device as usual.",
         steps: [
-          { ...account, body: "Some games need a free [archive.org](https://archive.org/account/signup) account." },
+          { ...account, body: "Only a few patched games need this. Every other game uses the account in the Retro Games plugin.", optional: true },
           {
             key: "index",
             title: "Get the download lists",
@@ -96,7 +88,7 @@ const editions = {
     };
     delete ether.strings;
     settings.groups = settings.groups
-      .map((group) => ({ ...group, fields: group.fields.filter((field) => removedSettings.includes(field.key)) }))
+      .map((group) => ({ ...group, fields: group.fields.filter((field) => sourceSettings.includes(field.key)) }))
       .filter((group) => group.fields.length > 0);
   },
 };

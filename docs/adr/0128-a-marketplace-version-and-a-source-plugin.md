@@ -1,14 +1,15 @@
 # ADR-0128: A Marketplace version and a source plugin, built from one source
 
 - **Status:** Accepted
-- **Date:** 2026-12-30
+- **Date:** 2026-12-30, amended 2026-12-31 (the Internet Archive in the Marketplace version, decisions 10 to 12)
 - **Related:** [ADR-0009](0009-hosted-only.md); [ADR-0044](0044-usenet-and-indexers-as-a-source.md);
   [ADR-0112](0112-what-an-upgrade-keeps-from-v1.md); `hosted/scripts/editions.mjs`, `scripts/edition-metadata.mjs`,
   `scripts/check-editions.mjs`, `hosted/src/editions/`, `hosted/src/intake/source-plugins.ts`, `hosted/src/intake/offered.ts`
 
 ## Context
 
-Ether's Marketplace does not list a plugin that holds the built-in sources. It does list one that asks whichever source plugins
+Ether's Marketplace does not list a plugin that brings along sets of commercial games: r-Roms, Minerva, NoPayStation, BIOS
+files, or the Internet Archive searched by the sets' names. It does list one that asks whichever source plugins
 the owner installed, and that listing may link to ours, saying that it is installed from its own page.
 
 On Ether v0.4.2 a source plugin answers a category search with releases, and opens each as an address Ether reads. It cannot
@@ -18,7 +19,7 @@ both, and lets the library copy a release's file into its own cache. The two plu
 ## Decision
 
 1. **Three packages from one source.** The full plugin works as it did. The *Marketplace version* is the same
-   library without the built-in sources. *Retro Games Sources* is a source plugin holding only the finding of copies.
+   library without those sources, and with a search of the Internet Archive that names no set (decision 10). *Retro Games Sources* is a source plugin holding only the finding of copies.
 2. **What an edition leaves out is marked in the source** (`@full-only`, `@marketplace`) or replaced whole when the bundle is
    built (`absent` in `editions/marketplace.mjs`). `check-editions.mjs` reads the packed files and refuses a Marketplace
    package that names a refused source, host, setting or BIOS file.
@@ -27,11 +28,10 @@ both, and lets the library copy a release's file into its own cache. The two plu
    so Ether refuses a wrong file whoever offered it. The full plugin also serves a copy it found by name when none has a known
    checksum; a source plugin says so of such a copy, and then nothing is declared and History names it as matched by name. Only the source plugins are asked, by
    their ids: the owner's other indexers match a name, and their answers would crowd out a source plugin's.
-4. **The source plugin points at copies that open where they are when there are any:** a torrent the owner's debrid service
-   holds, a plain file, or a ZIP or 7z holding one of up to 128 MiB. Ether unpacks and checks an archived file before a play
-   starts, within 30 s, so a larger one is not offered. **Otherwise it offers one release that stands for the file**, and its
-   job gets the file as the full plugin's own job does: taken out of a large archive, patched, or found in Sony's store
-   (`editions/prepared.ts`). A copy that did not open in time is passed by, and the job copies it instead.
+4. **The source plugin says where a file is, and the library gets it:** a torrent the owner's debrid service holds, or a
+   place on the Internet Archive (decision 11). **One release more stands for the file itself**, and the source plugin's job
+   gets it for what the library cannot: a patched game, one from Sony's store, or one that no place turned out to hold
+   (`editions/prepared.ts`).
 5. **The Marketplace version is numbered 0.x where the full plugin is 1.x.** Both have one id, so that saves and settings
    carry over. Ether offers a Marketplace version to anyone holding a lower one of that id, even if they installed theirs from
    a file, and that would take the built-in sources away from the full plugin's users. Ether also refuses to install a lower
@@ -39,7 +39,7 @@ both, and lets the library copy a release's file into its own cache. The two plu
 6. **The two are published in a release of their own**, `marketplace-v<version>`, never marked latest. Ether installs and
    updates a plugin added by its GitHub link from the first package in the latest release, which has to be the full one. The newest source plugin is
    also always at one address, in the release `sources`. The Marketplace version's setup has a step of its own that links
-   to the source plugin's page, where the address is, since most games need it; the Marketplace asked for the page and not
+   to the source plugin's page, where the address is; the Marketplace asked for the page and not
    the package. Ether looks there again when the owner presses **Check for updates**. The step has no button for Ether's
    address box: Ether v0.4.2 opens that box from a link only when coming from another page than Plugins, where the setup
    is. We asked Ether for a step that installs another plugin. It will do so only for plugins in the Marketplace, by id.
@@ -65,17 +65,33 @@ both, and lets the library copy a release's file into its own cache. The two plu
    - The library names its platforms in the lookup, so no other is worked out. A platform is worked out again when its set
      index, its torrent list, the built catalogue, the sign-in or the sources change. A text is named by its content, so one
      that came out the same is not copied again.
-   - The library addresses such a file as `copy:<set>/<path>`, which its `BlobStore` turns into a fetch from the source
-     plugin's release `copy.<set>/<path>`. The source plugin gets one only for a set that a stock names, and signs in
-     itself. It downloads the file first and the library then copies it: Ether reads a release's address on one connection, and
-     archive.org gave a CHD 2.3 MB/s on one and over 10 MB/s on six (2026-12-30). It drops the file a day later.
+   - The library downloads such a file from the Internet Archive itself, by its set and path.
    - Updates and DLC: the source plugin reads the sets' file lists; the library asks its own debrid service and matches the names.
    - Until a platform's text has come, its games are listed as the catalogue has them.
 
+10. **By itself, the Marketplace version searches the Internet Archive without naming anything there.** The owner asked for
+   it on 2026-12-31, after the maintainer had said that what matters is what a package brings along. For each console it asks
+   for public items by the console's name, the 500 biggest first (`providers/archiveorg.ts`), and reads their file lists into
+   the same index the full plugin has. No item, set or uploader is in the package, and the gate checks that
+   (`namedSets` in `check-editions.mjs`). A file is served by the catalogue's checksum. A copy matched by name alone is served
+   only from an item whose files are named as the dumping groups name theirs (`namesAsDumped`), where the full plugin goes by
+   r-Roms.
+11. **With a source plugin installed, the Marketplace version goes by it alone** (`told` in `editions/stock-record.ts`), as
+   before. Its own index answers until a platform's list has come and is not built again. The source plugin names
+   each place of a file as a release `at.<how>.<set>/<path>` (`Place` in `editions/stock.ts`). The library takes those as an
+   index to look the file up in (`editions/places.ts`), so that it streams, downloads and checks them with the code the full
+   plugin uses for its own.
+12. **The Internet Archive account is the library's.** The `stock` lookup says whether there is one (`account`), and the
+   source plugin then counts and names what only members may download. The login itself never leaves the library. The source plugin
+   keeps an account setting of its own, optional, for what its job downloads: at most 397 patched games and
+   263 games of one members' TOSEC set, of 99,420 listed (2026-12-31).
+
 ## Consequences
 
-- With the Marketplace version alone, only TIC-80 games and what the owner's own indexers hold can be downloaded.
-- A game whose files come through the library's cache is held twice for a while, once by each plugin.
+- With the Marketplace version alone, an estimated 61,000 of the 84,000 games that the full plugin can download are found, and
+  52,000 without an account (from the file lists, 2026-12-31). A game that only a named set holds needs the source plugin.
+- A search can return a set of commercial games. The package neither names nor prefers one.
+- A game the source plugin's job gets is held twice for a while, once by each plugin.
 - The pair does what the full plugin does, later on a new install: the lists have to be read, compared and copied over first.
 - The catalogue is held twice, once by each plugin, since the source plugin works from its games.
 - Someone moving from the Marketplace version to the full plugin installs it over the top and keeps their saves. The other

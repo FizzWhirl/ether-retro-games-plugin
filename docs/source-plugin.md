@@ -1,6 +1,6 @@
 # Retro Games Sources
 
-A source plugin for [Ether](https://github.com/braedonsaunders/ether). It finds downloads for the **Retro Games** plugin that
+A source plugin for [Ether](https://github.com/braedonsaunders/ether). It finds more downloads for the **Retro Games** plugin that
 Ether's Marketplace lists.
 
 It isn't part of the Marketplace: you install it from this page, and the Marketplace's reviewers haven't checked it.
@@ -17,7 +17,8 @@ It isn't part of the Marketplace: you install it from this page, and the Marketp
    https://github.com/FizzWhirl/ether-retro-games-plugin/releases/download/sources/sources.etherpkg
    ```
 3. Run its setup:
-   1. **Sign in to the Internet Archive** (optional). Some games are only available to its members.
+   1. **Sign in to the Internet Archive** (optional). Only a few patched games need it: every other game uses the account you
+      signed in with in Retro Games.
    2. **Get the download lists.** This starts by itself once the plugin is installed and runs in the background: the main
       cartridge consoles take about half an hour, and the rest a few hours. Each platform works as soon as its list is read.
       Smaller copies, updates and DLC follow once it has compared the list with the catalogue.
@@ -31,15 +32,15 @@ Then download games on your device as usual. There is nothing to choose: Retro G
 | Catalogue, saves, achievements, collections | Yes | Yes | Yes |
 | TIC-80 games | Yes | Yes | Yes |
 | Games your own indexers have | Yes | Yes | Yes |
-| Cartridge and disc games | | Yes | Yes |
+| Cartridge and disc games | Many | Yes | Yes |
 | Fan translations and hacks that need patching | | Yes | Yes |
 | PlayStation Store games | | Yes | Yes |
 | BIOS files | | Yes | Yes |
-| Smaller copies of disc games (CHD) | | Yes | Yes |
+| Smaller copies of disc games (CHD) | Some | Yes | Yes |
 | Updates and DLC | | Yes | Yes |
 | Updates | By Ether | By you: **Check for updates** in the plugin's menu | The same, if installed from its GitHub link |
 
-Many disc games are only available to members of the Internet Archive, so sign in to it in the source plugin's setup.
+Many disc games are only available to members of the Internet Archive, so sign in to it in the Retro Games setup.
 
 To move from the Marketplace version to the full plugin, install the full package over it. Your saves and settings stay.
 
@@ -77,6 +78,11 @@ A `bios` lookup with `lookup.list` asks for one release listing every BIOS file 
 A `stock` lookup, whose `lookup.platforms0` to `lookup.platforms5` name the platforms Retro Games lists, asks what you hold of
 them as a whole. It is optional, and is how Retro Games lists smaller copies, updates and DLC, and chooses between a game's
 versions by what can be downloaded. The format is in [`stock.ts`](../hosted/src/editions/stock.ts) and may still change.
+
+A file that the Internet Archive keeps needs no listing: name the release's `id` `at.<how>.<item>/<path>` and give its `size`, and
+Retro Games gets it from there itself, with the owner's account. `<how>` is `f` for the file as it is, `m` for a member of a ZIP (`Pack.zip/Game.sfc`) with the
+file's checksum, or `a` for an archive of the game. Add a `-` after the letter for an item that only members may download from.
+With `lookup.account` in a `stock` lookup, the owner has an account.
 
 You may begin a listed file's path with where the copy came from and a `¦` (`Internet Archive¦Game.zip/*`), which History then shows.
 

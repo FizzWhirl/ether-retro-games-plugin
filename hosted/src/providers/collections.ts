@@ -35,13 +35,18 @@ import { BlobStore } from "../sources/blob.ts";
 import { inspectable, servable } from "./archiveorg.ts";
 import { RememberedParse, RememberedUpTo, latelyMany } from "../remembered.ts";
 import { parseQualifiers } from "../sources/titles.ts";
+// @marketplace import { nameRegions } from "../sources/titles.ts";
 import { DAT_PACKS, PACK_PLATFORMS, inPack, memberBase, packZipMember, softwareListArchive, type PackMember } from "./packs.ts";
+// @full-only
 import { SOFTWARE_LIBRARY } from "../sources/software-library.ts";
+// @end-full
 import { releaseKind, type ReleaseKind } from "../sources/release-kinds.ts";
 import { isXiso, xisoStem } from "../sources/xiso.ts";
 import { TOSEC_ISO_FOLDERS } from "../sources/rroms.ts";
 import { bySlug } from "../sources/pinned.ts";
+// @full-only
 import { isRomhackingName } from "../sources/romhacking.ts";
+// @end-full
 
 /** Whether a platform's catalogue files are ZIPs an item holds as they are: its source is an item's file list. */
 export function zipGames(slug: string): boolean {
@@ -195,6 +200,7 @@ function parseLookupRecord(raw: string): LookupRecord | null {
       packed: refsOf(record.packed),
       packedNames: refsOf(record.packedNames),
       without: refsOf(record.without) as BuiltWithout[],
+      // @marketplace trusted: refsOf(record.trusted),
     };
   } catch {
     return null;
@@ -864,7 +870,9 @@ const SET_QUERY_REVISIONS: Readonly<Record<string, number>> = {
   "64dd": 4,
   "g-and-w": 4,
   ...Object.fromEntries([...PACK_PLATFORMS].map((slug) => [slug, 4])),
+  // @full-only
   ...Object.fromEntries(Object.keys(SOFTWARE_LIBRARY).map((slug) => [slug, 5])),
+  // @end-full
   psx: 6,
   ...Object.fromEntries(["acpc", "atari-st", "sharp-x68000", "vic-20"].map((slug) => [slug, 7])),
   ...Object.fromEntries(["saturn", "dc", "turbografx-cd", "neo-geo-cd", "3do"].map((slug) => [slug, 8])),
@@ -916,7 +924,19 @@ interface LookupRecord {
   /** Each packed bucket's member names (`PackedNames`), by the same position, `""` beside an empty one. */
   packedNames: string[];
   without?: readonly BuiltWithout[];
+  // @marketplace /** The sets trusted by what they hold ({@link namesAsDumped}). */
+  // @marketplace trusted: string[];
 }
+
+// @marketplace /**
+// @marketplace  * Whether a set's files are named as the dumping groups name theirs, each with its region: twenty at least, and four in
+// @marketplace  * five. The Marketplace edition names no set to trust, so this says whose copies a confident name match may serve.
+// @marketplace  */
+// @marketplace export function namesAsDumped({ archives, loose = [] }: SetPart): boolean {
+// @marketplace   const names = [...archives.map(([name]) => name), ...loose.map(([name]) => name)].map((name) => name.slice(name.lastIndexOf("/") + 1));
+// @marketplace   const regional = names.filter((name) => nameRegions(name).length > 0).length;
+// @marketplace   return regional >= 20 && regional >= names.length * 0.8;
+// @marketplace }
 
 /** What a build went without: the search, which did not answer, or the sets only an account may read, with none saved. */
 export type BuiltWithout = "search" | "account";
@@ -1106,7 +1126,10 @@ export interface SetSource {
  * list of a thousand entries for one platform degrades into a reported partial build
  * instead of a call that never returns.
  */
+// @full-only
 export const MAX_COMMUNITY_SETS = 200;
+// @end-full
+// @marketplace export const MAX_COMMUNITY_SETS = 500;
 
 /**
  * How many search rows discovery asks for.
@@ -1116,7 +1139,10 @@ export const MAX_COMMUNITY_SETS = 200;
  * PlayStation too: measured 2026-11-21, its query matches 132 sets once the PlayStation 2, 3,
  * Portable and Vita sets are excluded (`siblingNames`). 200 is the most `searchUrl` asks for.
  */
+// @full-only
 export const SEARCH_ROWS = 200;
+// @end-full
+// @marketplace export const SEARCH_ROWS = 500;
 
 /**
  * Build an index from one platform's sets.
@@ -1275,7 +1301,9 @@ export class CollectionIndexer {
         const ref = await this.blobs.putText(`collections-${platformSlug}.json`, JSON.stringify(index));
         await this.kv.put(collectionKey(platformSlug), ref);
       }
-      await this.writeBuckets(platformSlug, buckets, digests, images, packed, { builtAt: index.builtAt, partial, archives: archives.length, without: options.without ?? [] });
+      await this.writeBuckets(platformSlug, buckets, digests, images, packed, { builtAt: index.builtAt, partial, archives: archives.length, without: options.without ?? [],
+        // @marketplace trusted: ordered.filter(namesAsDumped).map(({ identifier }) => identifier),
+      });
       return index;
     }
     if (!partial) await this.kv.put(collectionKey(platformSlug), JSON.stringify(index));
@@ -1307,7 +1335,10 @@ export class CollectionIndexer {
     digests: ReadonlyArray<readonly DigestEntry[]>,
     images: ReadonlyArray<readonly DiscImage[]>,
     packed: ReadonlyArray<readonly PackedEntry[]>,
+    // @full-only
     meta: { builtAt: string; partial: boolean; archives: number; without: readonly BuiltWithout[] },
+    // @end-full
+    // @marketplace meta: { builtAt: string; partial: boolean; archives: number; without: readonly BuiltWithout[]; trusted: readonly string[] },
   ): Promise<void> {
     if (this.blobs === undefined) return;
     const refs: string[] = [];
@@ -1354,9 +1385,13 @@ export class CollectionIndexer {
       packed: packedRefs,
       packedNames: packedNameRefs,
       ...(meta.without.length > 0 ? { without: meta.without } : {}),
+      // @marketplace trusted: meta.trusted,
     };
     await this.kv.put(lookupRefsKey(platformSlug), JSON.stringify(record));
   }
+
+  // @marketplace /** The platform's sets a confident name match may serve from. */
+  // @marketplace async trusted(platformSlug) { return new Set((await this.lookupRecord(platformSlug))?.trusted ?? []); }
 
   /** The lookup record, or null when there is none in the current shape. */
   private async lookupRecord(platformSlug: string): Promise<LookupRecord | null> {
@@ -1967,7 +2002,10 @@ export function blobGone(caught: unknown): boolean {
  * the file (ADR-0105). Its own name key and its SHA-1 still find a set's copy of the same file.
  */
 function titleAloneMayAnswer(names: readonly string[]): boolean {
+  // @full-only
   return !names.some(isRomhackingName);
+  // @end-full
+  // @marketplace return names.length > 0;
 }
 
 /**

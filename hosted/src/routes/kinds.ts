@@ -53,11 +53,12 @@ import { httpFailuresIn, noteFailure, noteFailures } from "../sources/health-log
 import { mayPass } from "../sources/retry-wait.ts";
 import { readAdded } from "../sources/store.ts";
 import { EVERY_KIND } from "../sources/release-kinds.ts";
-// @full-only
 import { preparePackSet } from "../intake/pack-set.ts";
+// @full-only
 import { preparePatched } from "../intake/patched.ts";
 // @end-full
 // @marketplace import { StillPreparing } from "../intake/source-plugins.ts";
+// @marketplace import { told } from "../editions/stock-record.ts";
 
 export function toPart(part: unknown): Part {
   const p = part as Partial<Part> | null;
@@ -186,7 +187,6 @@ async function prepareFile(
   // expensive part: archive.org searches through every provider tier, about 22 s a file, measured
   // live on a 14-file Neo Geo set whose name the set index does not know. Checking the archive the
   // previous file was found in is one host extract against a cached copy.
-  // @full-only
   if (hint !== undefined) {
     const verdict = await verifyInArchive(
       new BlobStore(ctx.host, LIBRARY_KEY),
@@ -199,7 +199,6 @@ async function prepareFile(
       return { note: `${part.rom}: verified`, found: true, archive: hint };
     }
   }
-  // @end-full
   const options = await providerOptions(ctx.host);
   const providers = orderProviders(loadProviders(ctx.host, options).providers).filter(
     (candidate) => candidate.candidates !== undefined || candidate.verified !== undefined || candidate.wrappers !== undefined,
@@ -219,7 +218,7 @@ async function prepareFile(
   // @full-only
   const matched = source !== undefined && source.blobRef === undefined && /^(verified|stream):/.test(source.id);
   // @end-full
-  // @marketplace const matched = source !== undefined && source.blobRef === undefined;
+  // @marketplace const matched = source !== undefined && source.blobRef === undefined && (/^(verified|stream):/.test(source.id) || (await told(ctx.host, platformSlug)));
   const note =
     source === undefined
       ? `${part.rom}: ${missedBecause(answer.reasons)}`
@@ -411,7 +410,7 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
   const downloadFirst = indexerPart !== undefined && wholeScope === null && downloadsBeforeSearch(indexerPart.size);
   if (!downloadFirst) await searchIndexers();
 
-  // @full-only
+  // @marketplace if (!(await told(ctx.host, platformSlug)))
   if (platformSlug !== "") {
     const indexer = new CollectionIndexer(ctx.host.kv, { blobs: new BlobStore(ctx.host, LIBRARY_KEY) });
     if ((await indexer.readiness(platformSlug)) !== "complete") {
@@ -439,7 +438,6 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
       }
     }
   }
-  // @end-full
   if (hints !== null && wholeScope !== null) {
     const whole = await prepareWhole(ctx, wholeScope, { platformSlug, title, ...(hints.zipName === undefined ? {} : { zipName: hints.zipName }), files: hints.files });
     return json(200, { done: true, progress: jobLine(whole.ready ? "ready" : "unusable", whole.note) });
@@ -453,11 +451,7 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
     // reply's `continuation` (`action_jobs.go`), so the next disc to look at rides there. The set is
     // marked prepared when the last one is done, whatever the outcome, so a disc no source holds
     // cannot keep the download "preparing" for ever.
-    // @full-only
     const { next: start, archive: hint } = readSetProgress(ctx.body);
-    // @end-full
-    // @marketplace const { next: start } = readSetProgress(ctx.body);
-    // @marketplace const hint = undefined;
     // The mark names only a file that was tried and missed. The files after it were never tried, and
     // naming them refused a later set that held only those (`setState`).
     const missing: string[] = [];
@@ -478,13 +472,11 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
       files = [...files, ...added.filter((part) => !have.has(part.rom.toLowerCase())).map(toPart)];
     }
     // **The files a pack holds, together** (ADR-0111), before any is fetched alone.
-    // @full-only
     if (start === 0) {
       const together = await preparePackSet(ctx.host, platformSlug, hints.files);
       if (together > 0) notes.push(`${together} of ${hints.files.length} files read together from their pack`);
       await ctx.keepAlive?.();
     }
-    // @end-full
     for (let index = start; index < order.length; index += 1) {
       const part = order[index]!;
       const proved = proofKey(part) !== "" && (await checkVerified(ctx.host, proofKey(part))).blob !== null;

@@ -1,19 +1,22 @@
 // What the source plugin (`editions/sources.ts`) offers of one file another plugin asks for.
 //
-// The library names a file by its catalogue checksums. The answer is where a copy is: a torrent the owner's
-// debrid serves, or an address Ether reads by range. Nothing is downloaded here, so every copy has to open where it
-// is; a file with no such copy is got by a job (`editions/prepared.ts`). Ether checks each copy's bytes against the
-// library's checksums, so a wrong dump is refused there and never served.
+// The library names a file by its catalogue checksums. The answer is where a copy is: a torrent the owner's debrid
+// serves, or where the Internet Archive keeps it, which the library then gets and checks itself with the owner's
+// account. Nothing is downloaded here; a file neither has is got by a job (`editions/prepared.ts`).
 
 import type { Host } from "../host.ts";
 import { appendAll } from "../guest-limits.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { UNPACKED_IN_TIME_BYTES } from "../limits.ts";
-import { archiveUrl, CollectionIndexer, indexedArchive, isZip, itemFileUrl, nameScore, wantedKeys, type SetArchive } from "../providers/collections.ts";
+import type { Place } from "../editions/stock.ts";
+import { archiveUrl, CollectionIndexer, indexedArchive, isZip, nameScore, wantedKeys, type SetArchive } from "../providers/collections.ts";
+import { EnRomsProvider } from "../providers/enroms.ts";
 import { packZipMember } from "../providers/packs.ts";
+import { PicowesomeProvider } from "../providers/picowesome.ts";
+import { loadProviders } from "../providers/registry.ts";
 import { BlobStore } from "../sources/blob.ts";
-import { baseOf } from "../sources/names.ts";
-import { beyondAccount } from "../sources/restricted.ts";
+import { beyondAccount, restrictedItems } from "../sources/restricted.ts";
+import { trustedSets } from "../sources/trusted.ts";
 import type { PlayableSource } from "../sources/verify.ts";
 import { play } from "./play.ts";
 import { providerOptions } from "./provider-options.ts";
@@ -25,33 +28,25 @@ export interface Ask {
   title: string;
   part: Part;
   /**
-   * The names of every file of the game, when only the file itself will do, not an archive of it: the library copies
-   * it out as one of several, or the copies that open where they are did not turn out to be the file.
+   * The names of every file of the game, when only the file itself will do, not a torrent of it: the library copies
+   * it out as one of several, or the copies it was offered did not turn out to be the file.
    */
   set?: string[];
 }
 
-/** A copy at an address: `path` is what Ether lists, an archive's member as `Game.zip/Game.sfc` or `Game.zip/*`. */
-export interface Copy {
-  path: string;
-  url: string;
-  size?: number;
-  /** Matched by its name in a trusted set: its bytes are not known to be the catalogue's. */
-  byName?: boolean;
-}
-
-/** A file in a torrent the owner's debrid serves; `path` as a {@link Copy}'s, under the torrent. */
+/** A file in a torrent the owner's debrid serves: `path` is what Ether lists, an archive's member as `Game.zip/Game.sfc` or `Game.zip/*`. */
 export interface TorrentFile {
   infoHash: string;
   path: string;
+  /** Matched by its name in a trusted set: its bytes are not known to be the catalogue's. */
   byName?: boolean;
 }
 
 /** Whether nothing but its name says that a source is the file. */
 const byNameOnly = (source: PlayableSource): { byName?: true } => ((source.sha1s?.length ?? 0) + (source.crc32s?.length ?? 0) === 0 ? { byName: true } : {});
 
-/** Copies offered of one file: Ether tries them in turn. */
-const MAX_COPIES = 3;
+/** The game's archives named for one file: the library tries them in turn. */
+const MAX_ARCHIVES = 3;
 
 const inside = (archive: string, member: string | undefined): string => `${archive}/${member ?? "*"}`;
 
@@ -65,99 +60,105 @@ export function withoutIndexers(host: Host): Host {
   };
 }
 
-function copyOf(source: PlayableSource, name: string): Copy | null {
-  const size = { ...(source.size === undefined ? {} : { size: source.size }), ...byNameOnly(source) };
-  const [volume, ...more] = source.container?.volumes ?? [];
-  if (volume?.url !== undefined && more.length === 0) return { path: inside(baseOf(decodeURIComponent(volume.url)), source.container!.member), url: volume.url, ...size };
-  return source.url === undefined ? null : { path: name, url: source.url, ...size };
-}
-
-/** The archives the platform's index names for the game, best name first, and a ZIP before a 7z of the same name. */
-async function namedArchives(host: Host, blobs: BlobStore, { platform, title, part }: Ask): Promise<Array<Pick<SetArchive, "identifier" | "name" | "size">>> {
+/** The archives the platform's index names for the game: the one the full plugin would open, then the others whose names fit as well. */
+async function namedArchives(host: Host, blobs: BlobStore, { platform, title, part, set = [] }: Ask): Promise<Array<Pick<SetArchive, "identifier" | "name" | "size">>> {
+  const chosen = await indexedArchive(host, platform, title, part.rom, () => true, set.length > 1, part.kind ?? null, part.sets ?? []);
+  if (chosen === null || chosen === "out-of-time") return [];
+  // A copy named like a patched game is most likely the game it was made from.
+  if (part.kind === "hack" || part.kind === "translation") return [chosen];
   const indexer = new CollectionIndexer(host.kv, { blobs });
   const names = [title, part.rom].filter(Boolean);
   const found = new Map<string, SetArchive>();
   for (const key of new Set([...wantedKeys("", part.rom), ...wantedKeys(title, part.rom)])) {
     for (const archive of await indexer.candidates(platform, key, blobs)) found.set(archiveUrl(archive), archive);
   }
-  const ranked = [...found.values()]
-    .map((archive) => ({ archive, score: nameScore(names, archive.name), zip: Number(isZip(archive.name)) }))
-    .sort((a, b) => b.score - a.score || b.zip - a.zip || a.archive.size - b.archive.size);
-  // Only the names that fit best: another region's archive of the game is another dump.
-  const best = ranked.filter((each) => each.score === ranked[0]!.score).map((each) => each.archive);
-  if (best.length > 0) return best;
-  const loose = await indexedArchive(host, platform, title, part.rom, () => true, true, part.kind ?? null, part.sets ?? []);
-  return loose === null || loose === "out-of-time" ? [] : [loose];
+  const score = nameScore(names, chosen.name);
+  const others = [...found.values()]
+    .filter((archive) => archiveUrl(archive) !== chosen.url && nameScore(names, archive.name) >= score)
+    .sort((a, b) => Number(isZip(b.name)) - Number(isZip(a.name)) || a.size - b.size);
+  return [chosen, ...others];
 }
 
-/** Archives holding the file that Ether can read where they are, the ones that prove it by checksum first. */
-async function archivedCopies(host: Host, ask: Ask): Promise<Copy[]> {
-  const { platform, part } = ask;
-  if ((part.size ?? 0) > UNPACKED_IN_TIME_BYTES) return [];
-  const blobs = new BlobStore(host, LIBRARY_KEY);
-  const size = part.size === null ? {} : { size: part.size };
-  const copies: Copy[] = [];
-  const add = async (identifier: string, name: string, member: string | undefined): Promise<void> => {
-    if (copies.length < MAX_COPIES && !(await beyondAccount(host, identifier))) copies.push({ path: inside(baseOf(name), member), url: itemFileUrl(identifier, name), ...size });
+const DOWNLOADS = "https://archive.org/download/";
+
+/** Where the collections kept outside the indexes (fan translations, PICO-8 carts) have the file. */
+async function collected(host: Host, { platform, title, part }: Ask): Promise<Place[]> {
+  const found: Place[] = [];
+  const add = (how: Place["how"], url: string, size: number | null, member?: string): void => {
+    if (!url.startsWith(DOWNLOADS) || url.includes("#")) return;
+    const [identifier = "", ...path] = url.slice(DOWNLOADS.length).split("/").map(decodeURIComponent);
+    found.push({ how, identifier, name: [...path, ...(member === undefined ? [] : [member])].join("/"), size: size ?? 0 });
   };
-  if (part.crc32 && part.size) {
-    for (const entry of await new CollectionIndexer(host.kv, { blobs }).lookupPackedAll(platform, part.crc32, part.size, blobs, async () => true)) {
-      const pack = packZipMember(entry.name);
-      if (pack !== null) await add(entry.identifier, pack.zip, pack.member);
+  for (const provider of loadProviders(host, await providerOptions(host)).providers) {
+    if (provider instanceof PicowesomeProvider) {
+      for (const { url, size } of await provider.candidates(title, part.rom)) add("f", url, size);
+    } else if (provider instanceof EnRomsProvider && provider.holds(platform, part)) {
+      const loose = await provider.verified(title, part);
+      if (loose !== null) add("f", loose.url, loose.size);
+      for (const { url, size, zipMember } of await provider.wrappers(title, { wanted: part.rom, platformSlug: platform })) {
+        if (zipMember === undefined) add("a", url, size);
+        else add("m", zipMember.zip, size, zipMember.member);
+      }
     }
   }
-  for (const { identifier, name } of await namedArchives(host, blobs, ask)) {
-    // A game's ZIP inside another is unpacked by the server on each request: it opens too slowly to play.
-    if (packZipMember(name) !== null) continue;
-    if (/\.(zip|7z)$/i.test(name)) await add(identifier, name, undefined);
-  }
-  return copies;
+  return found;
 }
 
-/** Where a set that lists a checksum of the file keeps it as it is. */
-export async function looseCopies(host: Host, { platform, part }: Ask): Promise<Copy[]> {
+/** Where the Internet Archive keeps the file, but for what nobody here has the account for: what proves it by checksum first. */
+export async function placesOf(host: Host, ask: Ask): Promise<Place[]> {
+  const { platform, part } = ask;
   const { enabled } = await providerOptions(host);
   if (enabled !== undefined && !enabled.includes("archive_org")) return [];
   const blobs = new BlobStore(host, LIBRARY_KEY);
   const indexer = new CollectionIndexer(host.kv, { blobs });
+  const found: Place[] = [];
   for (const sha1 of [part.sha1, ...(part.alt ?? [])]) {
     const loose = await indexer.lookupDigest(platform, sha1, blobs);
-    if (loose === null || (await beyondAccount(host, loose.identifier))) continue;
-    return [{ path: baseOf(part.rom), url: itemFileUrl(loose.identifier, loose.name), size: loose.size }];
+    if (loose !== null) found.push({ how: "f", identifier: loose.identifier, name: loose.name, size: loose.size });
   }
-  return [];
+  if (part.crc32 && part.size) {
+    const members = await indexer.lookupPackedAll(platform, part.crc32, part.size, blobs, async () => true);
+    for (const { identifier, name, size } of members.filter((entry) => packZipMember(entry.name) !== null).slice(0, MAX_ARCHIVES)) found.push({ how: "m", identifier, name, size });
+  }
+  const named = await collected(host, ask).catch((caught: unknown) => {
+    console.log(`[places] ${part.rom}: ${String((caught as { message?: unknown })?.message ?? caught).slice(0, 200)}`);
+    return [];
+  });
+  appendAll(found, named);
+  // An arcade game is a ZIP itself, and an archive of its name is that file: not one to look inside.
+  if (!isZip(part.rom) && !named.some(({ how }) => how === "a")) {
+    const trusted = await trustedSets(host, platform);
+    for (const { identifier, name, size } of (await namedArchives(host, blobs, ask)).slice(0, MAX_ARCHIVES)) found.push({ how: trusted.has(identifier) ? "t" : "a", identifier, name, size });
+  }
+  const open: Place[] = [];
+  const restricted = await restrictedItems(host.kv);
+  for (const place of found) if (!(await beyondAccount(host, place.identifier))) open.push(restricted.has(place.identifier) ? { ...place, closed: true } : place);
+  return open;
 }
 
-/** What there is of one file: the copies that open where they are, and whether a job may get one that doesn't. */
+/** What there is of one file, and whether a job may get what is nowhere as it is. */
 export interface Offered {
   torrents: TorrentFile[];
-  copies: Copy[];
+  places: Place[];
   preparable: boolean;
 }
 
-/** Every copy of one file that opens where it is, and whether to have a job look for another. */
 export async function offered(host: Host, ask: Ask, deadlineAt: number): Promise<Offered> {
   const { platform, title, part } = ask;
-  if (ask.set !== undefined) return { torrents: [], copies: ask.set.length > 1 ? await looseCopies(host, ask) : [], preparable: true };
+  const places = await placesOf(host, ask);
+  if (ask.set !== undefined) return { torrents: [], places, preparable: true };
   const answer = await play(withoutIndexers(host), { hints: { platformSlug: platform, parts: [part], partCount: 1, files: [part] }, title }, deadlineAt);
   // An archive is unpacked while the device waits, so a large file has to be there as it is.
   const small = (part.size ?? 0) <= UNPACKED_IN_TIME_BYTES;
-  const opens = answer.sources.filter((source) => small || source.container === undefined);
   // Most patched games exist only once a job applies the patch: a copy named like one is most likely its base.
   const patched = part.kind === "hack" || part.kind === "translation";
-  const torrents = patched ? [] : opens.flatMap((source) => {
+  const torrents = patched ? [] : answer.sources.flatMap((source) => {
     const { release, container } = source;
-    if (release?.infoHash === undefined || release.file === undefined) return [];
+    if (release?.infoHash === undefined || release.file === undefined || (container !== undefined && !small)) return [];
     return [{ infoHash: release.infoHash, path: container === undefined ? release.file : inside(release.file, container.member), ...byNameOnly(source) }];
   });
-  const copies = opens.flatMap((source) => copyOf(source, baseOf(part.rom)) ?? []);
-  // An arcade game is a ZIP itself, and an archive of its name is that file: not one to look inside.
-  if (!patched && !isZip(part.rom)) appendAll(copies, await archivedCopies(host, ask));
-  if (torrents.length + copies.length === 0) appendAll(copies, await looseCopies(host, ask));
-  const seen = new Set<string>();
-  const distinct = copies.filter(({ url }) => !seen.has(url) && seen.add(url)).slice(0, MAX_COPIES);
-  // What a play would wait for, or has only in an archive too large to unpack in time; and a store's package, which its
+  // What a play would wait for or has in no torrent, what no place turns out to hold, and a store's package, which the
   // job looks up in the store's own list.
-  const preparable = torrents.length + distinct.length === 0 && (answer.kind === "pending" || answer.sources.length > 0 || /\.pkg$/i.test(part.rom));
-  return { torrents, copies: distinct, preparable };
+  const preparable = places.length > 0 || (torrents.length === 0 && (answer.kind === "pending" || answer.sources.length > 0 || /\.pkg$/i.test(part.rom)));
+  return { torrents, places, preparable };
 }

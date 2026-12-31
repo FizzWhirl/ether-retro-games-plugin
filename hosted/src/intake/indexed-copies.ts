@@ -5,8 +5,12 @@
 import type { Host } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { CollectionIndexer, itemFileUrl, wantedKeys, type DiscImage } from "../providers/collections.ts";
+// @full-only
 import { isMinerva } from "../providers/minerva.ts";
 import { loadProviders } from "../providers/registry.ts";
+// @end-full
+// @marketplace import { stockBuiltAt, stockChd, stockChds, stockDebridDisc } from "../editions/stock-list.ts";
+// @marketplace import { stockRecord, told } from "../editions/stock-record.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { baseOf } from "../sources/names.ts";
 import { beyondAccount } from "../sources/restricted.ts";
@@ -21,6 +25,7 @@ export type IndexedChd = Pick<DiscImage, "identifier" | "name" | "size" | "crc32
 
 /** Whether the set indexes are consulted: they are archive.org's, so not with that source off. */
 export async function setsOn(host: Host): Promise<boolean> {
+  // @marketplace if ((await stockRecord(host)) !== null) return true;
   const { enabled } = await providerOptions(host);
   return enabled === undefined || enabled === null || enabled.includes("archive_org");
 }
@@ -29,11 +34,13 @@ const indexerOf = (host: Host, blobs: BlobStore): CollectionIndexer => new Colle
 
 /** When the platform's index was built, or null with none. */
 export async function indexBuiltAt(host: Host, platformSlug: string): Promise<number | null> {
+  // @marketplace if (await told(host, platformSlug)) return await stockBuiltAt(host, platformSlug);
   return await indexerOf(host, new BlobStore(host, LIBRARY_KEY)).builtAt(platformSlug).catch(() => null);
 }
 
 /** The newest trusted set's CHD named exactly `stem` (lower case), for the disc `file` names, or null. */
 export async function indexedChd(host: Host, disc: { platformSlug: string; title: string; file: string; stem: string }): Promise<IndexedChd | null> {
+  // @marketplace if (await told(host, disc.platformSlug)) return await stockChd(host, disc);
   const blobs = new BlobStore(host, LIBRARY_KEY);
   const indexer = indexerOf(host, blobs);
   let trusted: ReadonlySet<string> | null = null;
@@ -82,6 +89,7 @@ function chdsByStem(images: readonly DiscImage[]): ChdsByStem {
 
 /** The platform's CHDs by name, and which of their sets are trusted. */
 export async function indexedChds(host: Host, platformSlug: string): Promise<{ byStem: ChdsByStem; trusted: { has(identifier: string): boolean } }> {
+  // @marketplace if (await told(host, platformSlug)) return await stockChds(host, platformSlug);
   const blobs = new BlobStore(host, LIBRARY_KEY);
   const byStem = chdsByStem(await indexerOf(host, blobs).allDiscImages(platformSlug, blobs).catch(() => []));
   return { byStem, trusted: byStem.size === 0 ? new Set() : await trustedSets(host, platformSlug) };
@@ -89,6 +97,9 @@ export async function indexedChds(host: Host, platformSlug: string): Promise<{ b
 
 /** The disc's ZIP in a torrent of Minerva's, from the stored index alone, or null. */
 export async function debridDisc(host: Host, disc: { title: string; sheet: string; platformSlug: string }, deadlineAt: number): Promise<PlayableSource | null> {
+  // @full-only
   const minerva = loadProviders(host, await providerOptions(host)).providers.find(isMinerva);
   return minerva === undefined ? null : await minerva.discArchive(disc, { deadlineAt, fetch: false });
+  // @end-full
+  // @marketplace return (await told(host, disc.platformSlug)) ? await stockDebridDisc(host, disc) : null;
 }

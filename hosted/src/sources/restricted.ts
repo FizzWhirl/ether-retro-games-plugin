@@ -28,7 +28,9 @@ import type { Host, KvService } from "../host.ts";
 import { httpParts } from "../qs.ts";
 import { RememberedParse } from "../remembered.ts";
 import { accountConfigured, refusalInError } from "./archive-account.ts";
+// @full-only
 import { ENROMS_ITEM } from "./enroms.ts";
+// @end-full
 
 /** The KV key: a JSON array of restricted identifiers. */
 export const RESTRICTED_KEY = "archive:restricted:v1";
@@ -73,7 +75,10 @@ function idsIn(raw: string): string[] {
  * Items known restricted without a metadata read: En-ROMs (ADR-0091), whose files the En-ROMs source
  * names from its DAT, so no `/metadata` read ever teaches the flag.
  */
+// @full-only
 const ALWAYS_RESTRICTED: readonly string[] = [ENROMS_ITEM];
+// @end-full
+// @marketplace const ALWAYS_RESTRICTED: readonly string[] = [];
 
 /** The set made from the stored list, by the list's text: a listing asks about every game it holds. */
 const restrictedSets = new RememberedParse((raw: string): ReadonlySet<string> => new Set([...ALWAYS_RESTRICTED, ...idsIn(raw)]));
@@ -114,7 +119,19 @@ export async function noteRestriction(kv: KvService | undefined, identifier: str
  */
 export async function beyondAccount(host: Host, identifier: string): Promise<boolean> {
   if (!(await restrictedItems(host.kv)).has(identifier)) return false;
-  return !(await accountConfigured(host).catch(() => false));
+  return !(await reachesMembers(host));
+}
+
+/** Whether whoever downloads the copies has an account: this plugin, or the one it finds them for ({@link downloadedElsewhere}). */
+export async function reachesMembers(host: Host): Promise<boolean> {
+  return (await accountConfigured(host).catch(() => false)) || (await elsewhere(host));
+}
+
+let elsewhere: (host: Host) => Promise<boolean> = async () => false;
+
+/** The source plugin finds copies that another plugin downloads, with an account of its own (`editions/sources.ts`). */
+export function downloadedElsewhere(signedIn: (host: Host) => Promise<boolean>): void {
+  elsewhere = signedIn;
 }
 
 /**

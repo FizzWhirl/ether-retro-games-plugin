@@ -1,44 +1,21 @@
-// The Marketplace edition's side of the health page's census (`intake/health-census.ts`, ADR-0128): how many of a
-// platform's games can be downloaded and from where, counted from the list a source plugin gives (`stock.ts`) and from
-// the TIC-80 website, which is this plugin's own.
+// The Marketplace edition's side of the health page's census (`intake/health-census.ts`, ADR-0128) where a source plugin
+// gives a platform's copies (`told`): how many of its games can be downloaded and from where, counted from its list
+// (`stock.ts`), and from the TIC-80 website, which is this plugin's own.
 
-import type { Host, KvService } from "../host.ts";
-import type { Access, CensusSource, PlatformCensus } from "../intake/health-census.ts";
+import type { Host } from "../host.ts";
+import { CENSUS_KEY, readCensus, type Access, type PlatformCensus } from "../intake/health-census.ts";
 import { gameExternalId } from "../intake/items.ts";
-import { indexerChoice } from "../intake/play.ts";
-import { providerOptions } from "../intake/provider-options.ts";
 import { publishKey, publishRevKey } from "../intake/publish.ts";
-import { sourcePluginIds } from "../intake/source-plugins.ts";
 import { safeJson } from "../intake/request.ts";
-import { SOURCE_TOGGLES } from "../settings.ts";
 import { INGEST_FORMAT } from "../sources/ingest.ts";
 import { prebuiltTag } from "../sources/prebuilt.ts";
 import type { IndexStore } from "../sources/store.ts";
 import { NEEDS_BOTH, NEEDS_DEBRID, NEEDS_LOGIN, WITHOUT_DEBRID } from "./stock.ts";
 import { stockOf } from "./stock-list.ts";
-import { signedIn, stockRecord } from "./stock-record.ts";
+import { stockRecord } from "./stock-record.ts";
 
-/** The full edition's key: the page reads one shape. */
-const CENSUS_KEY = "health:v2:census";
-
+/** The one source a list never speaks of: this plugin's own. */
 const TIC80 = "TIC-80";
-/** The source this plugin has itself; the others are named by the list they are in. */
-export const CENSUS_SOURCES: readonly CensusSource[] = [TIC80];
-
-export async function readCensus(kv: KvService): Promise<Record<string, PlatformCensus>> {
-  try {
-    return (JSON.parse((await kv.get(CENSUS_KEY)) ?? "{}") as { p?: Record<string, PlatformCensus> } | null)?.p ?? {};
-  } catch {
-    return {};
-  }
-}
-
-/** What the install has now. Throws when Ether will not say, so no platform is counted on a guess. */
-export async function accessOf(host: Host): Promise<Access> {
-  const policy = (await host.sources?.resolve({ kind: "debrid" })) as { enabled?: unknown } | null | undefined;
-  const enabled = (await providerOptions(host)).enabled ?? SOURCE_TOGGLES.map(({ key }) => key);
-  return { signedIn: await signedIn(host), debrid: policy?.enabled === true, enabled };
-}
 
 /** The ids of the games the platform lists on devices. */
 async function publishedIds(host: Host, slug: string): Promise<Set<string>> {
@@ -68,26 +45,17 @@ export function countGames(listed: number, held: Iterable<number>, sources: read
 }
 
 /**
- * Count the first platform of `slugs` whose list, games or access changed since it was counted. One a call, and each
- * is whole: the source plugin has done the looking up. **Not one whose list has yet to come**, which would count as
- * having no copies; with no source plugin at all, that is what it has.
+ * Count the first platform of `slugs`, those a source plugin gives the copies of, whose list, games or access changed
+ * since it was counted: its slug, or null with none to count. One a call, and each is whole: the source plugin has done
+ * the looking up. **Not one whose list has yet to come**, which would count as having no copies.
  */
-export async function censusStep(
-  host: Host,
-  store: IndexStore,
-  slugs: readonly string[],
-  _stopAt: number,
-  now: () => number = Date.now,
-  keep: readonly string[] = slugs,
-): Promise<{ outcome: "done" | "more" | "idle"; slug?: string }> {
+export async function givenCensus(host: Host, store: IndexStore, slugs: readonly string[], access: Access, now: () => number, keep: readonly string[]): Promise<string | null> {
   const census = await readCensus(host.kv);
-  const access = await accessOf(host);
   const record = await stockRecord(host);
-  const alone = record === null && (await sourcePluginIds(host, (await indexerChoice(host)).skip)).length === 0;
   for (const slug of slugs) {
     const own = slug === "tic-80";
     const entry = record?.platforms[slug];
-    if (!own && !alone && entry === undefined) continue;
+    if (!own && entry === undefined) continue;
     const meta = await store.platform(slug);
     const on = own && access.enabled.includes("tic80");
     const basis = [meta?.builtAt ?? "", (await host.kv.get(publishRevKey(slug))) ?? "", entry?.file ?? "", access.debrid ? "debrid" : "", on ? "own" : ""].join("|");
@@ -115,7 +83,7 @@ export async function censusStep(
     } as unknown as PlatformCensus;
     for (const each of Object.keys(census)) if (!keep.includes(each)) delete census[each];
     await host.kv.put(CENSUS_KEY, JSON.stringify({ p: census }));
-    return { outcome: "done", slug };
+    return slug;
   }
-  return { outcome: "idle" };
+  return null;
 }
