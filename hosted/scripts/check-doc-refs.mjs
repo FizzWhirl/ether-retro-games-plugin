@@ -7,6 +7,7 @@
 //   removed or renamed left "at most 768 MiB" and its old name in docs/sources.md for months.
 // - Every `{@link name}` in hosted/src names something declared there.
 // - The first line of docs/status.md names manifest.json's version.
+// - An entry in CHANGELOG.md is one line: GitHub shows a release's notes with every line break in them.
 //
 // A living doc says what is true now. ADRs and filed requests are history and are not read.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -51,6 +52,10 @@ for (const doc of LIVING) {
   for (const name of new Set([...text.matchAll(/`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)`/g)].map((match) => match[1]))) {
     if (!new RegExp(`\\b${name}\\b`).test(code)) problems.push(`${doc} names \`${name}\`, which is nowhere in hosted/src, test or scripts`);
   }
+}
+
+for (const [index, line] of readFileSync(resolve(repo, "CHANGELOG.md"), "utf8").split("\n").entries()) {
+  if (/^\s+[^\s\-*]/.test(line)) problems.push(`CHANGELOG.md:${index + 1} goes on from the line above; keep an entry on one line`);
 }
 
 for (const [path, text] of srcFiles) {
