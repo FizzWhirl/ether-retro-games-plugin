@@ -314,6 +314,19 @@ describe("updating a device", () => {
     assert.equal(device.name, "Pixel");
     assert.equal(device.platform, "android");
   });
+  it("keeps a device's name when Argosy 3.16.2's update names none", async () => {
+    configure({ host: new MemoryHost() });
+    const created = bodyOf(await dispatch({ method: "POST", path: "/api/devices", body: JSON.stringify({ name: "Living room", platform: "android" }), headers: {} })) as { id: string };
+    const put = await dispatch({
+      method: "PUT",
+      path: `/api/devices/${created.id}`,
+      body: JSON.stringify({ platform: "android", client: "argosy", client_version: "3.16.2", sync_mode: "api" }),
+      headers: {},
+    });
+    const device = bodyOf(put) as { name: string; client_version: string };
+    assert.equal(device.name, "Living room");
+    assert.equal(device.client_version, "3.16.2");
+  });
 });
 
 describe("a multipart upload, which is what real clients send", () => {

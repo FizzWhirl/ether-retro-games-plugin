@@ -10,11 +10,13 @@ name: auto-merge
 # Three jobs, because the change was made from other projects' text: the one that runs the branch's code
 # holds a token that can only read, and the ones that can write run main's code only.
 #
-# Every 15 minutes, not after other workflows: a run anyone's comment or fork caused would start it as that person.
+# Started by `ci` when it ends on a branch a workflow started it on, and by its own last run while there may be more to do.
+# Never by `workflow_run`: a run anyone's comment or fork caused would start it as that person. The schedule is for what those
+# miss, Dependabot's pull requests first of all.
 
 on:
   schedule:
-    - cron: "8,23,38,53 * * * *" # GitHub skips many; one pull request a run, and most runs find none and end in seconds
+    - cron: "8,23,38,53 * * * *" # GitHub starts few of them, hours apart
   workflow_dispatch:
 
 permissions:
@@ -28,7 +30,7 @@ jobs:
   pick:
     if: github.event_name == 'workflow_dispatch' || vars.AUTO_MERGE == 'on'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 45 # it waits up to 30 for checks that are under way
     permissions:
       contents: write # merge main into the branch
       pull-requests: write
@@ -88,6 +90,8 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # This job's own token, which can only read, in place of the Claude app's.
           github_token: ${{ github.token }}
+          # Who a run started by `ci` or by the last run is, which the action refuses unless named.
+          allowed_bots: "github-actions[bot]"
           claude_args: >-
             --max-turns 150
             --setting-sources user --strict-mcp-config
@@ -150,7 +154,7 @@ jobs:
       issues: write # labels, and the issue a merge closes
       statuses: write
       checks: read
-      actions: write # start main's workflows, which a merge with this token does not
+      actions: write # start main's workflows, which a merge with this token does not, and the next run of this one
     env:
       GH_TOKEN: ${{ github.token }}
       AUTO_MERGE: ${{ vars.AUTO_MERGE }}

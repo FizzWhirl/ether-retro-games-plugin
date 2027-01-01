@@ -1,5 +1,6 @@
 // What automation may merge without the owner, and when it asks for a release (ADR-0127).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { acceptable, heldCounts, isAutomatic, ownersPaths, ownersReasons, readVerdict, type Change, type ChangedFile } from "../scripts/auto-merge.ts";
@@ -43,6 +44,15 @@ describe("what a second reader's yes is enough for", () => {
     for (const line of ['fetch("https://example.org")', "process.env.KEY", 'import { x } from "node:child_process"', "eval(text)", "await import(name)", 'process["env"]', "const { env } = process;", "/* */ eval(text)"]) {
       assert.equal(reasons(file("hosted/src/sources/a.ts", `+${line}`)).length, 1, line);
       assert.deepEqual(reasons(file("hosted/src/sources/a.ts", `-${line}`)), [], line);
+    }
+  });
+
+  it("is a test that loads the plugin's own files, and no others", () => {
+    const own = '    const { a } = await import("../src/sources/a.ts");';
+    assert.deepEqual(reasons(file("hosted/test/a.test.ts", `+${own}`)), []);
+    assert.equal(reasons(file("hosted/src/sources/a.ts", `+${own}`)).length, 1);
+    for (const line of ["await import(name)", "await import(`../src/${name}.ts`)", 'await import("node:fs")', 'await import("../scripts/auto-merge.ts")', 'await import("../src/../scripts/auto-merge.ts")', 'await import("../src/a.ts" + name)', `${own} await import(name)`, `${own} eval(text)`]) {
+      assert.equal(reasons(file("hosted/test/a.test.ts", `+${line}`)).length, 1, line);
     }
   });
 
@@ -136,5 +146,21 @@ describe("asking for a release", () => {
     assert.equal(isDue({ ...state, urgentAt: 96 * day }), true);
     assert.equal(isDue({ ...state, urgentAt: 94 * day }), false);
     assert.equal(isDue({ ...state, open: true }), true);
+  });
+});
+
+// GitHub starts few scheduled runs, so a pull request would wait hours for each reading.
+describe("the next reading", () => {
+  const read = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+
+  it("is started when a branch's checks end, and after each reading", () => {
+    const ci = read(".github/workflows/ci.yml");
+    const vouch = ci.slice(ci.indexOf("\n  vouch:\n"), ci.indexOf("\n  node-24:\n"));
+    assert.match(vouch, /^ {6}actions: write\b/m);
+    assert.match(vouch, /^ {8}if: vars\.AUTO_MERGE == 'on' && github\.ref != 'refs\/heads\/main'$/m);
+    assert.match(vouch, /gh workflow run auto-merge\.yml --ref main /);
+    assert.match(read("hosted/scripts/auto-merge.ts"), /if \(on\(\)\) gh\("workflow", "run", "auto-merge\.yml", "--ref", "main"\);/);
+    // Those runs are the bot's, whom Claude Code's action refuses unless it is named.
+    assert.match(read(".github/workflows/auto-merge.yml"), /^ {10}allowed_bots: "github-actions\[bot\]"$/m);
   });
 });
