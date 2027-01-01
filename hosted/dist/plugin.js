@@ -1723,6 +1723,7 @@ ${credentials.password}`;
     return { username, password };
   }
   async function credentialsOf(host) {
+    if (elsewhere !== null) return null;
     let pending = credentialsByHost.get(host);
     if (pending === void 0) {
       pending = readCredentials(host).catch(() => null);
@@ -1865,12 +1866,12 @@ ${credentials.password}`;
     if (credentials === null) return EMPTY;
     return authHeadersFor(url, await sessionFor(host, credentials, now));
   }
-  var elsewhere = async () => false;
+  var elsewhere = null;
   async function accountConfigured(host) {
-    return await credentialsOf(host) !== null || await elsewhere(host);
+    return elsewhere === null ? await credentialsOf(host) !== null : await elsewhere(host);
   }
   async function accountUsable(host) {
-    return await elsewhere(host) || await sessionForSources(host, Date.now, { insist: true }) !== null;
+    return elsewhere === null ? await sessionForSources(host, Date.now, { insist: true }) !== null : await elsewhere(host);
   }
   async function sessionForSources(host, now = Date.now, options = {}) {
     const credentials = await credentialsOf(host);
@@ -2368,6 +2369,8 @@ ${credentials.password}`;
       "blobcache: (?:quota reached|blob exceeds quota(?!: (?:size|partial|stream))|blob not found|cache closed)",
       String.raw`plugins: (?:rate limit exceeded|plugin is busy|host service unavailable(?!: secret))|"code":"rate_limited"`,
       "context deadline exceeded|context canceled|host call timed out",
+      // Until the owner answers what Ether asks them, once.
+      "the server owner has not allowed copying another source plugin's files",
       // The machine's own disk or file table is full (`blobcache: write temp: …`).
       "no space left on device|too many open files"
     ].join("|")

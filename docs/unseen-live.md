@@ -33,7 +33,9 @@ Move an entry to status.md's "Working" list once it has been seen on a device, a
   5 have no copy at any source. A copy only signed-in users can have, and a game downloaded twice within minutes, first came
   back as errors; both now wait for the source plugin's job. On Ether's own test build of 0.4.3-beta.2, with
   a source plugin whose kind has no library, copying was refused until allowed, and the lists and games then came. The published 0.4.3-beta.2 does the
-  same (2027-01-01): asked once in the plugin's menu, and the lists came by themselves at the next scheduled run. Not yet
+  same (2027-01-01): asked once in the plugin's menu, and the lists came by themselves at the next scheduled run. Updated to it with all 82
+  platforms in place, the test instance kept its lists, and patched games came through the shared sign-in once copying was allowed for
+  both plugins. A game refused before that is tried again within about two minutes. Not yet
   seen: a handheld using them, a finished Ether that has the change, the Marketplace's own install, and the source plugin
   installed from its release address (a local one worked, its update too).
 - **The clone lists' exceptions, complete editions and RetroAchievements' releases** (2026-12-28, ranking revision 30,

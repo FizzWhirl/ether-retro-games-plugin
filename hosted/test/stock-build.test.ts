@@ -9,6 +9,7 @@ import { stockStep } from "../src/editions/stock-build.ts";
 import type { StockCensus, StockGame, StockHead } from "../src/editions/stock.ts";
 import { LIBRARY_KEY } from "../src/library.ts";
 import { CollectionIndexer, clearParsedBuckets } from "../src/providers/collections.ts";
+import { archiveAuthHeaders } from "../src/sources/archive-account.ts";
 import { BlobStore } from "../src/sources/blob.ts";
 import { utf8Decode, utf8Encode } from "../src/sources/bytes.ts";
 import { INGEST_FORMAT } from "../src/sources/ingest.ts";
@@ -187,4 +188,14 @@ describe("what the sources hold", () => {
       assert.deepEqual(await ask(), []);
     });
   });
+});
+
+// Ether shows a plugin that asks for a secret it doesn't declare as one whose permission was taken back.
+it("the source plugin asks for no password, whatever its settings hold", async () => {
+  const host = new MemoryHost();
+  host.settings.get = () => ({ archiveOrgUsername: "someone@example.com" });
+  let asked = 0;
+  (host.secret as { get: unknown }).get = async () => void asked++;
+  await archiveAuthHeaders(host, "https://archive.org/download/a/b.zip");
+  assert.equal(asked, 0);
 });

@@ -334,6 +334,8 @@ async function readCredentials(host: Host): Promise<Credentials | null> {
 }
 
 async function credentialsOf(host: Host): Promise<Credentials | null> {
+  // Ether marks a plugin that asks for a secret it doesn't declare as needing attention.
+  if (elsewhere !== null) return null;
   let pending = credentialsByHost.get(host);
   if (pending === undefined) {
     pending = readCredentials(host).catch(() => null);
@@ -520,21 +522,21 @@ export async function archiveAuthHeaders(host: Host, url: string, now: () => num
   return authHeadersFor(url, await sessionFor(host, credentials, now));
 }
 
-let elsewhere: (host: Host) => Promise<boolean> = async () => false;
+let elsewhere: ((host: Host) => Promise<boolean>) | null = null;
 
 /** The source plugin has what needs an account got by the library, with the library's (`editions/members.ts`). */
-export function accountElsewhere(has: typeof elsewhere): void {
+export function accountElsewhere(has: (host: Host) => Promise<boolean>): void {
   elsewhere = has;
 }
 
 /** Whether an email and a password are saved. Reads settings and the secret; never signs in. */
 export async function accountConfigured(host: Host): Promise<boolean> {
-  return (await credentialsOf(host)) !== null || (await elsewhere(host));
+  return elsewhere === null ? (await credentialsOf(host)) !== null : await elsewhere(host);
 }
 
 /** Whether the account can be used now: signs in when there is no session ({@link sessionForSources}). */
 export async function accountUsable(host: Host): Promise<boolean> {
-  return (await elsewhere(host)) || (await sessionForSources(host, Date.now, { insist: true })) !== null;
+  return elsewhere === null ? (await sessionForSources(host, Date.now, { insist: true })) !== null : await elsewhere(host);
 }
 
 /**

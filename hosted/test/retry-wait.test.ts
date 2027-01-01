@@ -73,6 +73,7 @@ describe("how long a failure that may pass is left alone", () => {
       "blobcache: blob exceeds quota: namespace quota 2147483648 bytes reached",
       "blobcache: blob not found",
       "plugins: could not verify the file range",
+      "plugins: permission denied: sources: the server owner has not allowed copying another source plugin's files",
       "database is locked (waited 10s for this process's other writer)",
       "host call timed out",
       "unexpected EOF",
