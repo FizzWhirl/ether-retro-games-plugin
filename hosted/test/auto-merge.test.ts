@@ -58,6 +58,9 @@ describe("what a second reader's yes is enough for", () => {
 
   it("is the versions README names, and not its words", () => {
     assert.deepEqual(reasons(file("README.md", "-Tested with Argosy v3.13.0\n+Tested with Argosy v3.14.1")), []);
+    const moved = (from: string, to: string) => reasons(file("README.md", `-Tested with Argosy ${from} and Grout v5.4.1.0\n+Tested with Argosy ${to} and Grout v5.4.1.0`));
+    for (const [from, to] of [["v3.16.2", "v3.17.0-beta.2"], ["v3.17.0-beta.2", "v3.17.0-beta.3"], ["v3.17.0-rc.1", "v3.17.0"]] as const) assert.deepEqual(moved(from, to), [], to);
+    for (const to of ["v3.17.0-beta.2 only", "v3.17.0-betas", "v3.17.0-best"]) assert.deepEqual(moved("v3.16.2", to), ["it changes the README's words"], to);
     assert.deepEqual(reasons(file("README.md", "+A new claim")), ["it changes the README's words"]);
   });
 

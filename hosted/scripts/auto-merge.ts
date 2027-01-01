@@ -73,7 +73,7 @@ export interface Change {
 }
 
 const lines = (patch: string, sign: string): string[] => patch.split("\n").filter((line) => line.startsWith(sign)).map((line) => line.slice(1));
-const withoutVersions = (line: string): string => line.replace(/\d+(?:\.\d+)+/g, "0");
+const withoutVersions = (line: string): string => line.replace(/\d+(?:\.\d+)+(?:-(?:alpha|beta|rc)(?:\.\d+)*\b)?/g, "0");
 const major = (range: unknown): string => /\d+/.exec(String(range))?.[0] ?? "";
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
