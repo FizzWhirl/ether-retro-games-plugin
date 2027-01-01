@@ -7,8 +7,8 @@
   },
   "argosy": {
     "repo": "rommapp/argosy-launcher",
-    "tag": "v3.16.2",
-    "commit": "0b602e7a6df9e1fbbfdefc49e93b4a6e5ae5c138",
+    "tag": "v3.17.0-beta.2",
+    "commit": "3b6447e33ee841c0b19b81bb005ee075606f9b0a",
     "prereleases": true
   },
   "romm": {
