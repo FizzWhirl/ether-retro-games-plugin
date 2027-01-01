@@ -20,6 +20,9 @@ It isn't part of the Marketplace: you install it from this page, and the Marketp
    cartridge consoles take about half an hour, and the rest a few hours. Each platform works as soon as its list is read.
    Smaller copies, updates and DLC follow once it has compared the list with the catalogue.
 
+If you had Retro Games before this, Ether asks once whether it may copy files offered by other source plugins. Select
+**Allow** in the plugin's menu: until then it gets neither the lists nor the files prepared for it.
+
 Then download games on your device as usual. There is nothing to choose: Retro Games asks every source plugin you have.
 
 ## Which one to install
