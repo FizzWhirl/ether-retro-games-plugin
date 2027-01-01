@@ -71,7 +71,7 @@ Play games that were never released in your language. If a translation only come
 | --- | --- | --- |
 | **Choose it if** | You want everything in one plugin | You'd rather install from Ether's own list and have Ether update it |
 | **Get it from** | The [latest release](https://github.com/FizzWhirl/ether-retro-games-plugin/releases/latest) here | The Marketplace in Ether |
-| **What it finds** | The most games, with patched translations and BIOS files | Fewer games. Add [Retro Games Sources](docs/source-plugin.md) to find the rest |
+| **What it finds** | Games from every source, patched translations and BIOS files | The same, once you add [Retro Games Sources](docs/source-plugin.md). Fewer games without it |
 
 **Not sure? Get the full version.** Both have the same catalogue, saves and achievements. You only need one of them, and you can install the full version over the Marketplace one later and keep your saves and settings. It doesn't work the other way round.
 
