@@ -37,7 +37,8 @@ both, and lets the library copy a release's file into its own cache. The two plu
    a file, and that would take the built-in sources away from the full plugin's users. Ether also refuses to install a lower
    version over a higher one, so it cannot be done by hand either.
 6. **The two are published in a release of their own**, `marketplace-v<version>`, never marked latest. Ether installs and
-   updates a plugin added by its GitHub link from the first package in the latest release, which has to be the full one. The newest source plugin is
+   updates a plugin added by its GitHub link from the first package in the latest release, which has to be the full one. Each release's title says who it
+   is for, and its notes start with that. The newest source plugin is
    also always at one address, in the release `sources`. The Marketplace version's setup has a step of its own that links
    to the source plugin's page, where the address is; the Marketplace asked for the page and not
    the package. Ether looks there again when the owner presses **Check for updates**. The step has no button for Ether's

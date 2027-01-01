@@ -5,8 +5,8 @@ Ether's Marketplace lists. It needs Ether 0.4.3 or newer.
 
 It isn't part of the Marketplace: you install it from this page, and the Marketplace's reviewers haven't checked it.
 
-**You don't need it with the full Retro Games plugin** from this repository, which has the same sources built in
-([compared below](#which-one-to-install)).
+**Only install it if you have Retro Games from the Marketplace.** The full version from this repository has the same sources
+built in ([compared below](#what-each-one-has)).
 
 ## Install
 
@@ -25,9 +25,9 @@ If you had Retro Games before this, Ether asks once whether it may copy files of
 
 Then download games on your device as usual. There is nothing to choose: Retro Games asks every source plugin you have.
 
-## Which one to install
+## What each one has
 
-| | Marketplace version | With Retro Games Sources | Full plugin |
+| | Marketplace version | With Retro Games Sources | Full version |
 | --- | --- | --- | --- |
 | Catalogue, saves, achievements, collections | Yes | Yes | Yes |
 | TIC-80 games | Yes | Yes | Yes |
@@ -43,7 +43,7 @@ Then download games on your device as usual. There is nothing to choose: Retro G
 Many disc games are only available to members of the Internet Archive, so sign in to it in the Retro Games setup. One sign-in
 serves both plugins: Retro Games Sources never sees it, and has Retro Games download what needs it.
 
-To move from the Marketplace version to the full plugin, install the full package over it. Your saves and settings stay.
+To move from the Marketplace version to the full version, install its package over it. Your saves and settings stay.
 
 ## For authors of other source plugins
 

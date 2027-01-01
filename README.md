@@ -65,9 +65,21 @@ Play games that were never released in your language. If a translation only come
 | Storage | Durable storage for saves and states (Ether asks at install; 1 GiB by default) |
 | Disk and time | About 6 GB, before any games, and one to two hours for the first build, in the background |
 
+## Which one to install
+
+| | Full version | Marketplace version |
+| --- | --- | --- |
+| **Choose it if** | You want everything in one plugin | You'd rather install from Ether's own list and have Ether update it |
+| **Get it from** | The [latest release](https://github.com/FizzWhirl/ether-retro-games-plugin/releases/latest) here | The Marketplace in Ether |
+| **What it finds** | The most games, with patched translations and BIOS files | Fewer games. Add [Retro Games Sources](docs/source-plugin.md) to find the rest |
+
+**Not sure? Get the full version.** Both have the same catalogue, saves and achievements. You only need one of them, and you can install the full version over the Marketplace one later and keep your saves and settings. It doesn't work the other way round.
+
+The rest of this page is about the full version.
+
 ## Install
 
-1. Download the latest `retro-games-<version>.etherpkg` from [Releases](https://github.com/FizzWhirl/ether-retro-games-plugin/releases). Ignore the releases named *Catalogue*, which the plugin reads by itself, and *Marketplace version*.
+1. Download `retro-games-<version>.etherpkg` from the [latest release](https://github.com/FizzWhirl/ether-retro-games-plugin/releases/latest). You don't need any of the other releases.
 2. In Ether, open **Plugins**, install the package, and review the [permissions](#permissions) it asks for.
 3. Press **Run setup** when Ether offers it. You can skip any step and come back to it later:
    1. **Build your game catalogue.** Leave out platforms or add extra versions if you like, then press **Build the catalogue**. This lists games without downloading them, and carries on after you close the drawer.
@@ -83,14 +95,6 @@ The **Game catalogue** page then shows how the build is going, how many games ar
 To check a download before installing it, run `sha256sum -c retro-games-<version>.etherpkg.sha256`, or `gh attestation verify retro-games-<version>.etherpkg -R FizzWhirl/ether-retro-games-plugin`.
 
 To update, read the [changelog](CHANGELOG.md), take a backup in Ether, then install the newer package over the old one. Every update keeps your settings and saves.
-
-### From the Ether Marketplace
-
-A smaller version of the plugin is made for Ether's Marketplace. It has the same catalogue, saves and achievements. It looks games up by title on the Internet Archive and your own indexers, so it finds fewer of them.
-
-To find more, you can add a source plugin. [Retro Games Sources](docs/source-plugin.md) is ours: it's installed from its own page and isn't part of the Marketplace.
-
-The package described on the rest of this page has everything built in. If you have the Marketplace version, you can install this one over it and keep your saves and settings.
 
 ## Connect a client
 
