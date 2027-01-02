@@ -405,7 +405,7 @@ describe("a GameCube game served from Minerva's debrid (ADR-0071)", () => {
     const { answer } = await ticket(memory, B, entry.fs_name);
     assert.equal(answer.sources.length, 0);
     assert.equal(answer.pending, undefined);
-    assert.match(answer.reasons?.join(" ") ?? "", /only Minerva holds this game, and the operator's debrid does not hold its torrent/);
+    assert.match(answer.reasons?.join(" ") ?? "", /only a torrent holds this game, and the operator's debrid does not hold its torrent/);
   });
 
   it("offers Ether's own player the same file first, beside archive.org's job", async () => {

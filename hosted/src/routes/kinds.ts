@@ -18,13 +18,17 @@ import {
 } from "../intake/resolve.ts";
 import { budgetFor } from "../intake/budget.ts";
 import { noteResolved } from "../intake/guided-setup.ts";
+// @full-only
 import { isMinerva } from "../providers/minerva.ts";
+// @end-full
 import { loadProviders, orderProviders } from "../providers/registry.ts";
 import { wireSource } from "../sources/source-label.ts";
 import { verifyInArchive, type PlayableSource } from "../sources/verify.ts";
 import { writtenCueSheet } from "../sources/cue-sheet.ts";
 import { sha1Hex } from "../sources/sha1.ts";
+// @full-only
 import { NoPayStationProvider } from "../providers/nopaystation.ts";
+// @end-full
 import type { Context } from "../romm/routes.ts";
 import { appendAll } from "../guest-limits.ts";
 import { INDEX_SLICE_MS, buildPlatformIndex } from "./jobs.ts";
@@ -41,6 +45,7 @@ import { chdSource, prepareChd } from "../intake/disc-chd.ts";
 import { chdSetAnswer, prepareChdSet, type ChdSetHint } from "../intake/chd-set.ts";
 import { setMark, setPreparedKey, sheetAbsent, type SetPreparedMark } from "../intake/set-state.ts";
 import { gameIdOf, itemIdOf, jobLabel, requestTitle, safeJson } from "../intake/request.ts";
+// @marketplace import { askForNext, isWaiting, waitForSource } from "../editions/marketplace.ts";
 import { PENDING_RETRY_MS, currentSources, debridFor, indexerChoice, isArchiveOrgProvider, play, type PlayAnswer, type PlayHints } from "../intake/play.ts";
 import { providerOptions } from "../intake/provider-options.ts";
 import { forgetNoSource, noSourceKey, rememberNoSource } from "../intake/no-source.ts";
@@ -49,7 +54,11 @@ import { mayPass } from "../sources/retry-wait.ts";
 import { readAdded } from "../sources/store.ts";
 import { EVERY_KIND } from "../sources/release-kinds.ts";
 import { preparePackSet } from "../intake/pack-set.ts";
+// @full-only
 import { preparePatched } from "../intake/patched.ts";
+// @end-full
+// @marketplace import { StillPreparing } from "../intake/source-plugins.ts";
+// @marketplace import { told } from "../editions/stock-record.ts";
 
 export function toPart(part: unknown): Part {
   const p = part as Partial<Part> | null;
@@ -164,12 +173,16 @@ async function prepareFile(
   }
   // **A PSN licence is written from NoPayStation's key** (ADR-0090): the catalogue lists its 16 bytes'
   // SHA-1, and no set holds it.
+  // @full-only
   if (part.sha1 && /\.rap$/i.test(part.rom)) return await prepareLicence(ctx, part);
+  // @end-full
   // **A RetroAchievements or Romhacking.net hack or translation is made from its base** (ADR-0101,
   // ADR-0105): the base fetched as this job fetches any file, then patched. Null when the catalogue says
   // no patch makes this file.
+  // @full-only
   const patched = await preparePatched(ctx.host, part, platformSlug, async (base, baseTitle) => await prepareFile(ctx, base, baseTitle, platformSlug));
   if (patched !== null) return patched;
+  // @end-full
   // **The set's archive first.** A set's files usually sit in one archive, and finding it is the
   // expensive part: archive.org searches through every provider tier, about 22 s a file, measured
   // live on a 14-file Neo Geo set whose name the set index does not know. Checking the archive the
@@ -202,7 +215,10 @@ async function prepareFile(
   // remembered, so the next play streams it (ADR-0032); anything else was only offered for streaming.
   // Saying "verified" for the last would be a lie about the one property this job exists to establish.
   const source = answer.sources[0];
+  // @full-only
   const matched = source !== undefined && source.blobRef === undefined && /^(verified|stream):/.test(source.id);
+  // @end-full
+  // @marketplace const matched = source !== undefined && source.blobRef === undefined && (/^(verified|stream|plugin|torrent):/.test(source.id) || (await told(ctx.host, platformSlug)));
   const note =
     source === undefined
       ? `${part.rom}: ${missedBecause(answer.reasons)}`
@@ -210,7 +226,10 @@ async function prepareFile(
         ? // Named by where it came from, so the owner can tell which source served the bytes.
           `${part.rom}: verified${source.label ? ` from ${source.label}` : ""}`
         : matched
+          // @full-only
           ? `${part.rom}: matched by its published digest; remembered for streaming from archive.org`
+          // @end-full
+          // @marketplace ? `${part.rom}: from ${source.label ?? "a source plugin"}`
           : `${part.rom}: offered for streaming, not verified`;
   const found = source !== undefined && (source.blobRef !== undefined || matched);
   return { note, found, ...(answer.archive === undefined ? (hint === undefined ? {} : { archive: hint }) : { archive: answer.archive }) };
@@ -231,6 +250,7 @@ function missedBecause(reasons: readonly string[]): string {
 }
 
 /** A PSN game's licence, from NoPayStation's catalogue, kept as a verified file when its SHA-1 is the listed one. */
+// @full-only
 async function prepareLicence(ctx: Context, part: Part): Promise<{ note: string; found: boolean }> {
   const loaded = loadProviders(ctx.host, await providerOptions(ctx.host)).providers;
   const nps = loaded.find((candidate): candidate is NoPayStationProvider => candidate instanceof NoPayStationProvider);
@@ -243,6 +263,7 @@ async function prepareLicence(ctx: Context, part: Part): Promise<{ note: string;
   return { note: `${part.rom}: written from NoPayStation's key, checksum matched`, found: true };
 }
 
+// @end-full
 /** The slowest a play's download is expected to run, for how long it holds its lease: 1 MB/s. */
 const PREPARE_ASSUMED_BPS = 1_000_000;
 
@@ -287,7 +308,10 @@ export function downloadsBeforeSearch(size: number | null | undefined): boolean 
  *     cannot be fetched inside a second is fetched here and its verdict remembered.
  */
 export async function prepareItemStep(ctx: Context): Promise<Response> {
+  // @full-only
   const reply = await prepareItemCall(ctx);
+  // @end-full
+  // @marketplace const reply = await prepareItemCall(ctx).catch((caught: unknown) => waitForSource(ctx.host, caught, ctx.body, readHints(ctx.body ? safeJson(ctx.body) : {})));
   // **The HTTP refusals the call met, for the health page** (`sources/health-log.ts`): each provider
   // names a refused request as `<url> answered <status>` in the notes this progress line joins, so one
   // read of the line notes them all, by source and status, with the game as the sample.
@@ -371,6 +395,7 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
   let others = false;
   const searchIndexers = async (): Promise<void> => {
     if (indexerPart === undefined || indexers === null) return;
+    // @marketplace if (isWaiting(ctx.body)) return;
     const listed = await indexerSources(
       ctx.host,
       { title, platformSlug, part: indexerPart },
@@ -385,6 +410,7 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
   const downloadFirst = indexerPart !== undefined && wholeScope === null && downloadsBeforeSearch(indexerPart.size);
   if (!downloadFirst) await searchIndexers();
 
+  // @marketplace if (!(await told(ctx.host, platformSlug)))
   if (platformSlug !== "") {
     const indexer = new CollectionIndexer(ctx.host.kv, { blobs: new BlobStore(ctx.host, LIBRARY_KEY) });
     if ((await indexer.readiness(platformSlug)) !== "complete") {
@@ -454,13 +480,16 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
     for (let index = start; index < order.length; index += 1) {
       const part = order[index]!;
       const proved = proofKey(part) !== "" && (await checkVerified(ctx.host, proofKey(part))).blob !== null;
+      // @marketplace if (!proved) await askForNext(ctx.host, ctx.body, platformSlug, title, order.slice(index + 1), hints.files.map((file) => file.rom));
       const prepared = proved ? null : await prepareFile(ctx, part, title, platformSlug, hint, {}, hints.files.map((file) => file.rom));
       let absent = await sheetAbsent(ctx.host, part, files);
       if (absent.length > 0 && gameId !== null) {
         // **The disc's missing tracks from its own archive in a trusted set** (ADR-0060).
-        const completed = await completeDisc(ctx, { platformSlug, title, gameId, sheet: part.rom, absent, files }).catch(
-          (caught: unknown) => (caught instanceof Error ? caught.message : String(caught)),
-        );
+        const completed = await completeDisc(ctx, { platformSlug, title, gameId, sheet: part.rom, absent, files }).catch((caught: unknown) => {
+          // A source plugin is still getting it: not a failure, and the job asks again.
+          // @marketplace if (caught instanceof StillPreparing) throw caught;
+          return caught instanceof Error ? caught.message : String(caught);
+        });
         if (typeof completed === "string") {
           notes.push(`${part.rom}: not completed: ${completed}`);
           passing = mayPass(completed);
@@ -512,11 +541,16 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
   } else if (hints !== null && hints.parts.length === 1) {
     const part = hints.parts[0]!;
     // A continuation that says `minerva` already ran the verification half; only the index is left.
+    // @full-only
     const resumingMinerva = (safeJson(ctx.body) as { continuation?: { minerva?: unknown } } | null)?.continuation?.minerva === true;
+    // @end-full
     // Whether this job proved or matched a copy; a continuation's earlier call is not known, so only
     // the verified blob below speaks for it.
     let found = false;
+    // @full-only
     if (!resumingMinerva) {
+    // @end-full
+    // @marketplace {
       const prepared = await prepareFile(ctx, part, title, platformSlug, undefined, { streams: hints.zipName === undefined }, hints.files.map((file) => file.rom));
       notes.push(prepared.note);
       found = prepared.found;
@@ -526,6 +560,7 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
     // the verified tiers find nothing, and replies pending when its listings were never fetched: a
     // listing can be 8 MB and take a minute to download, which a playback call cannot hold.
     const verified = proofKey(part) !== "" && (await checkVerified(ctx.host, proofKey(part))).blob !== null;
+    // @full-only
     if (!verified && hints.zipName === undefined && platformSlug !== "") {
       const step = await prepareMinervaIndex(ctx, platformSlug);
       if (step !== null) {
@@ -536,6 +571,7 @@ async function prepareItemCall(ctx: Context): Promise<Response> {
         }
       }
     }
+    // @end-full
     verdict = verified || found ? "ready" : others ? "others" : "none";
     // **The job's verdict, once it has finished** (`intake/no-source.ts`, #3). The resolve answered
     // pending so this job could look; with nothing proved it would answer pending again, and Ether
@@ -575,6 +611,7 @@ async function heldByDebrid(host: Host, hints: { platformSlug: string; zipName?:
  * one fetch's worth (`MINERVA_FETCH_MS`) to spare, so the next call reads on from the listings it
  * stored.
  */
+// @full-only
 async function prepareMinervaIndex(ctx: Context, platformSlug: string): Promise<{ note: string; files: number; more: boolean } | null> {
   const minerva = loadProviders(ctx.host, await providerOptions(ctx.host)).providers.find(isMinerva);
   if (minerva === undefined) return null;
@@ -592,6 +629,7 @@ async function prepareMinervaIndex(ctx: Context, platformSlug: string): Promise<
   return { note, files, more: needsFetch === true && Date.now() < budget.deadlineAt - MINERVA_FETCH_MS };
 }
 
+// @end-full
 /**
  * What a build keeps back before it starts another listing. A large one takes up to a minute
  * (`listingPage`), so a call can pass its slice by that much; its seat outlasts it.
@@ -784,9 +822,15 @@ export async function extraSource(host: Host, body: unknown, at: number | null):
         pattern: "release",
         mime: "application/zip",
         size: extra.size,
+        // @full-only
         label: `${extra.kind === "update" ? "update" : "DLC"} from Minerva's ${extra.set.path.replace(/\/$/, "")}`,
+        // @end-full
+        // @marketplace label: `${extra.kind === "update" ? "update" : "DLC"} from ${extra.set.path.replace(/\/$/, "")}`,
         release: {
+          // @full-only
           magnet: `magnet:?xt=urn:btih:${extra.set.infoHash}&dn=Minerva_Myrient`,
+          // @end-full
+          // @marketplace magnet: `magnet:?xt=urn:btih:${extra.set.infoHash}`,
           infoHash: extra.set.infoHash,
           file: extra.name,
           ...(extra.set.files > 0 ? { fileCount: extra.set.files } : {}),
@@ -796,4 +840,3 @@ export async function extraSource(host: Host, body: unknown, at: number | null):
     reasons: [],
   };
 }
-

@@ -30,7 +30,7 @@ const WANTED: Wanted = {
   now: NOW,
   shape: "shape-2",
   selection: "1g1r:on",
-  archiveAccount: true,
+  signedIn: true,
   art: "art-2",
   format: 1,
   dumps: true,
@@ -82,15 +82,15 @@ describe("publishing an imported platform again", () => {
     current({ meta: { builtAt: "B1", format: 1, sourceUrl: SOURCE, accountOnly: true }, publish: { builtAt: "B1", shape: "shape-2", selection, art: "art-2", cloneList: "" } });
   const selectionOnly = { rebuilt: false, shape: false, selection: true, art: false, cloneList: false };
   it("an archive.org account was saved since it was published without En-ROMs' games", () =>
-    assert.deepEqual(publishWork(enRoms(publishedSelection("1g1r:on", true)), { ...WANTED, archiveAccount: true }), selectionOnly));
+    assert.deepEqual(publishWork(enRoms(publishedSelection("1g1r:on", true)), { ...WANTED, signedIn: true }), selectionOnly));
   it("the account was removed since it was published with them", () =>
-    assert.deepEqual(publishWork(enRoms("1g1r:on"), { ...WANTED, archiveAccount: false }), selectionOnly));
+    assert.deepEqual(publishWork(enRoms("1g1r:on"), { ...WANTED, signedIn: false }), selectionOnly));
   it("a clone list arrived with 1G1R off, which reads none", () => {
     const off = current({ cloneList: "blob:list", publish: { builtAt: "B1", shape: "shape-2", selection: "off:x", art: "art-2", cloneList: "" } });
     assert.equal(publishWork(off, { ...WANTED, selection: "off:x" }), null);
   });
-  it("still no account", () => assert.equal(publishWork(enRoms(publishedSelection("1g1r:on", true)), { ...WANTED, archiveAccount: false }), null));
-  it("no account, on a platform with no such games", () => assert.equal(publishWork(current(), { ...WANTED, archiveAccount: false }), null));
+  it("still no account", () => assert.equal(publishWork(enRoms(publishedSelection("1g1r:on", true)), { ...WANTED, signedIn: false }), null));
+  it("no account, on a platform with no such games", () => assert.equal(publishWork(current(), { ...WANTED, signedIn: false }), null));
 });
 
 describe("importing a platform for the first time", () => {
@@ -189,12 +189,12 @@ describe("re-importing for a newer import format", () => {
   it("re-imports one built without En-ROMs for want of an account, once an account is saved", () => {
     // Imported without an account it holds no En-ROMs game at all, so a publish has nothing to add.
     const without = current({ meta: { builtAt: "B1", format: 1, sourceUrl: SOURCE, withoutEnRoms: true } });
-    assert.equal(reimportWork(without, { ...WANTED, archiveAccount: true }, SOURCE), "reimport");
-    assert.equal(reimportWork(without, { ...WANTED, archiveAccount: false }, SOURCE), null);
-    assert.equal(reimportWork(current(), { ...WANTED, archiveAccount: true }, SOURCE), null);
+    assert.equal(reimportWork(without, { ...WANTED, signedIn: true }, SOURCE), "reimport");
+    assert.equal(reimportWork(without, { ...WANTED, signedIn: false }, SOURCE), null);
+    assert.equal(reimportWork(current(), { ...WANTED, signedIn: true }, SOURCE), null);
     // A built catalogue adopted again would be the same one.
     const adopted = current({ meta: { builtAt: "B1", format: 1, sourceUrl: SOURCE, withoutEnRoms: true, prebuilt: true } });
-    assert.equal(reimportWork(adopted, { ...WANTED, archiveAccount: true }, SOURCE), null);
+    assert.equal(reimportWork(adopted, { ...WANTED, signedIn: true }, SOURCE), null);
   });
 });
 

@@ -91,7 +91,7 @@ it("real 1G1R switched on, cut off in its deletes, switched off again", async ()
   h.kinds.delete = del; set = {};
   const rec = JSON.parse(await h.kv.get("publish:v1:gb"));
   const state = await readPlatformState(h, s, { platforms: { gb: { state: "ingested", at: D1 } } } as any, { slug: "gb" });
-  const work = publishWork(state, { now: 0, shape: ITEM_SHAPE, selection: selectionFingerprint(selectionFrom({ oneGameOneRom: oneGameOneRomSettings({}) })), archiveAccount: false, art: rec.art } as any);
+  const work = publishWork(state, { now: 0, shape: ITEM_SHAPE, selection: selectionFingerprint(selectionFrom({ oneGameOneRom: oneGameOneRomSettings({}) })), signedIn: false, art: rec.art } as any);
   assert.notEqual(work, null);
 });
 it("maintenance never asks for the change that was taken back", async () => {
@@ -101,7 +101,7 @@ it("maintenance never asks for the change that was taken back", async () => {
   await runKilled(h, storeOf(a.slice(0, 5), D1 + "x"), { deletesBeforeDeath: 2 });
   assert.equal(h.storedItems(KIND_KEY).length, 10);
   const state = await readPlatformState(h, storeOf(a, D1), { platforms: { gb: { state: "ingested", at: D1 } } } as any, { slug: "gb" });
-  const work = publishWork(state, { now: 0, shape: ITEM_SHAPE, selection: rec.selection, archiveAccount: false, art: rec.art } as any);
+  const work = publishWork(state, { now: 0, shape: ITEM_SHAPE, selection: rec.selection, signedIn: false, art: rec.art } as any);
   assert.notEqual(await h.kv.get("pubopen:v1:gb"), null, "the note stands");
   assert.notEqual(work, null, "maintenance has work to do");
 });

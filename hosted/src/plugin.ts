@@ -67,11 +67,13 @@ import {
   setupIgdbTest,
   setupRetroAchievementsTest,
   setupSourcesTest,
+  // @marketplace setupSourcePluginTest,
   setupTest,
   testRoute,
 } from "./routes/owner.ts";
 import { rommRoute } from "./routes/romm.ts";
 import { setCacheWriteGuard } from "./sources/blob.ts";
+// @marketplace import { membersRoute } from "./editions/members-library.ts";
 import { keepVerifiedGuard, keptRefs } from "./intake/keep.ts";
 import { setKeptRefs } from "./sources/discard.ts";
 import { noteRuntimeOpened } from "./sources/debrid-offers.ts";
@@ -151,6 +153,10 @@ function hostInUse(): Host {
 async function etherRoute(ctx: Context, route: string, method: string, rawBody: unknown): Promise<Response | undefined> {
   if (route === "/ether/health") return json(200, { status: "ok", reason: "" });
 
+  // What Retro Games Sources asks for.
+  // @marketplace const members = await membersRoute(ctx.host, route, ctx.body);
+  // @marketplace if (members !== null) return members;
+
   // The console's Test button. A missing route answered "Something went wrong" (`Manager.Test`
   // treats a non-2xx as an error), and an operator read that as the plugin being broken.
   if (route === "/ether/test") return await testRoute(ctx);
@@ -181,6 +187,7 @@ async function etherRoute(ctx: Context, route: string, method: string, rawBody: 
   if (route === "/ether/v1/setup/catalogue/test") return await setupTest(ctx);
   if (route === "/ether/action/setup-catalogue" && method === "POST") return setupCatalogueAction();
   if (route === "/ether/v1/setup/sources/test") return await setupSourcesTest(ctx);
+  // @marketplace if (route === "/ether/v1/setup/sourcePlugin/test") return await setupSourcePluginTest(ctx);
   if (route === "/ether/v1/setup/account/test") return await setupAccountTest(ctx);
   if (route === "/ether/v1/setup/extras/test") return await setupExtrasTest(ctx);
   if (route === "/ether/v1/setup/game/test") return await setupGameTest(ctx);

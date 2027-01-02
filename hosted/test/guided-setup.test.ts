@@ -10,7 +10,7 @@ import { MemoryHost } from "../src/testing/memory-host.ts";
 import { configure, dispatch } from "../src/plugin.ts";
 import { FIXTURE_GAMES, InMemoryCatalogue } from "../src/testing/fixture-catalogue.ts";
 import { touchRun } from "../src/intake/build-run.ts";
-import { catalogueStep, clearSetupNotes } from "../src/intake/guided-setup.ts";
+import { catalogueStep, clearSetupNotes, sourcePluginStep } from "../src/intake/guided-setup.ts";
 import { clearIgdbState } from "../src/sources/igdb.ts";
 import { clearRaState } from "../src/sources/retroachievements.ts";
 import { gameExternalId } from "../src/intake/items.ts";
@@ -217,6 +217,21 @@ describe("2. Sources", () => {
     const answer = await post(step("sources").test!);
     assert.equal(answer.ok, true);
     assert.match(answer.detail, /^Ether has 5 indexers: Indexer 1, Indexer 2, Indexer 3 and 2 more\./);
+  });
+
+  it("does not count a source plugin as one of the owner's indexers", async () => {
+    const indexers = [{ indexerId: "torrent-1", indexer: "Torrent indexer" }, { indexerId: "plugin:other.sources", indexer: "Other Sources" }];
+    hostWithSources((q) => (q.kind === "indexers" ? { indexers } : { enabled: false }));
+    const answer = await post(step("sources").test!);
+    assert.equal(answer.detail, "Ether has 1 indexer: Torrent indexer.");
+  });
+
+  it("passes the Marketplace version's step on Retro Games Sources, and on no other source plugin", async () => {
+    let indexers = [{ indexerId: "plugin:other.sources", indexer: "Other Sources" }];
+    const host = hostWithSources(() => ({ indexers }));
+    assert.equal((await sourcePluginStep(host)).ok, false);
+    indexers = [...indexers, { indexerId: "plugin:community.fizzwhirl.retro-games-sources", indexer: "Retro Games Sources" }];
+    assert.equal((await sourcePluginStep(host)).ok, true);
   });
 
   it("offers Ether's indexers by id and name for the settings to leave out, and none when it cannot say", async () => {

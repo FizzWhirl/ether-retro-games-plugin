@@ -45,7 +45,10 @@ import {
   type SkipCensus,
 } from "./collections.ts";
 import type { SetFinder } from "./roles.ts";
-import { SOFTWARE_LIBRARY, type LibraryFile, type LibrarySource } from "../sources/software-library.ts";
+// @full-only
+import { SOFTWARE_LIBRARY } from "../sources/software-library.ts";
+// @end-full
+import type { LibraryFile, LibrarySource } from "../sources/software-library.ts";
 import { XISO_SETS } from "../sources/xiso.ts";
 import { inFolder } from "./roles.ts";
 import { accountConfigured } from "../sources/archive-account.ts";
@@ -291,7 +294,9 @@ async function discover(
   }
   // Read like a set, last: its copies are proven by SHA-1 alone, and a set's own copy of a game is
   // preferred (`publish` keeps the first file of each SHA-1, dated sets first).
+  // @full-only
   if (library !== undefined && SOFTWARE_LIBRARY[slug] !== undefined) sets.push({ id: libraryId(slug), date: "", files: 0 });
+  // @end-full
 
   // The curated sets arrive without a search row, so their sizes are asked for in one search.
   const uncounted = sets.filter((entry) => entry.files === undefined).map((entry) => entry.id);
@@ -417,6 +422,13 @@ async function openPacks(
   return { archives: out, packed };
 }
 
+/** Whether a pack platform's set is one of packs, each holding many games, rather than of games (ADR-0041). */
+function readInside(id: string, archives: readonly ArchiveTuple[]): boolean {
+  // This edition names no pack: a few dozen archives of 20 MB each, on a machine of small games, are packs too.
+  // @marketplace if (archives.length <= 24 && archives.reduce((sum, [, size]) => sum + (size ?? 0), 0) >= archives.length * 20_000_000) return true;
+  return archives.length <= PACK_ARCHIVES_PER_SET || PACK_SETS.has(id);
+}
+
 /**
  * Read one set and store its part. Mutates `entry`.
  *
@@ -449,7 +461,7 @@ async function readSet(
   const skipped = read.skipped;
   let archives = read.archives;
   let packed: PackedTuple[] = [];
-  if (packs !== "no" && provider.members !== undefined && archives.length > 0 && (archives.length <= PACK_ARCHIVES_PER_SET || PACK_SETS.has(entry.id))) {
+  if (packs !== "no" && provider.members !== undefined && archives.length > 0 && readInside(entry.id, archives)) {
     if (packs === "later") return "later";
     ({ archives, packed } = await openPacks(entry, archives, skipped, provider.members.bind(provider)));
   }
@@ -500,7 +512,10 @@ async function readDatZip(
 
 /** The set list's entry for a platform's Software Library: not an archive.org identifier. */
 function libraryId(slug: string): string {
+  // @full-only
   return `softwarelibrary:${slug}`;
+  // @end-full
+  // @marketplace return `library:${slug}`;
 }
 
 /** Read a platform's Software Library files into a part of their own. Mutates `entry`. */

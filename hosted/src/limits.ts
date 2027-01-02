@@ -246,3 +246,9 @@ export function fetchedByJob(size: number | null | undefined, limit: number): bo
 export async function jobFetches(host: Host, size: number | null | undefined): Promise<boolean> {
   return fetchedByJob(size, (await ownerLimits(host)).download);
 }
+
+/**
+ * The largest file a source plugin's archive is opened for. Ether unpacks the member whole and checks it
+ * before a play starts, inside the 30 s an open has.
+ */
+export const UNPACKED_IN_TIME_BYTES = 128 * 1024 * 1024;

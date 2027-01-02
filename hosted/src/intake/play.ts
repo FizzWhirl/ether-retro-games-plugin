@@ -8,13 +8,21 @@
 // `PlayAnswer` into Ether's reply: the retry each wait means, the job's path, and each source without
 // its `origin`, which is the plugin's own.
 
+// @marketplace import { listedAnswer, offeredCopies } from "../editions/marketplace.ts";
+// @marketplace import { sourcePluginIds } from "./source-plugins.ts";
+// @marketplace import { told } from "../editions/stock-record.ts";
+// @full-only
+import type { MinervaProvider } from "../providers/minerva.ts";
 import { mayBePatched } from "./patched.ts";
+// @end-full
 import type { Host } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { appendAll } from "../guest-limits.ts";
 import { indexerSkip } from "../settings.ts";
 import { allowsUncachedTorrents, indexerSources, isUncachedTorrent, type IndexerChoice } from "../providers/indexers.ts";
-import { isMinerva, type MinervaProvider } from "../providers/minerva.ts";
+// @full-only
+import { isMinerva } from "../providers/minerva.ts";
+// @end-full
 import { loadProviders, orderProviders } from "../providers/registry.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { STREAM_VERIFIED_ABOVE, cachedHashes, magnetInfoHash } from "../sources/debrid.ts";
@@ -235,6 +243,7 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
   // here and asked after them. Naming it by key rather than by position is deliberate:
   // ordering is a preference, and this is the one provider whose answer needs its own
   // shape handled below.
+  // @full-only
   const minerva = providers.find(isMinerva);
   if (searchable.length === 0 && minerva === undefined) {
     return settled({
@@ -246,6 +255,7 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
     });
   }
 
+  // @end-full
   // A disc platform gets the optical formats first; the catalogue's own region is not
   // a search input because it is not in the title.
   const optical = isDiscPlatform(hints.platformSlug);
@@ -265,6 +275,8 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
   // Deferred to the job only for a platform one of them covers; otherwise only a release source
   // can answer, and the Minerva step below asks for one (a pending answer would stop it).
   const jobCanSearch = hints.platformSlug !== "" && searchable.some((candidate) => candidate.covers?.(hints.platformSlug) ?? true);
+  const onePart = hints.zipName === undefined && hints.parts.length === 1 ? hints.parts[0]! : null;
+  // @full-only
   // **A small file the debrid already holds plays from it first** (ADR-0034). Measured on Ether
   // v0.3.17 with a debrid, the same small games: 1.3–2.2 s to the whole file through the debrid
   // against 6.5–11.7 s out of archive.org's archives. Ether checks the catalogue's digests either
@@ -276,7 +288,6 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
   const nothingHeld = archiveOn && minerva !== undefined && (await answerFromVerified(host, localRequest)) === null;
   // **A one-file game whose listed archive the debrid holds, or that only Minerva holds** (ADR-0071):
   // with no copy held, the debrid's copy of the listed file, at the listed size, before archive.org's.
-  const onePart = hints.zipName === undefined && hints.parts.length === 1 ? hints.parts[0]! : null;
   if (nothingHeld && onePart !== null) {
     const fromDebrid = (await debridAnswer(host, { platformSlug: hints.platformSlug, title: title || hints.platformSlug, part: onePart }, localRequest.listed!)) as
       | { sources: PlayableSource[]; reasons: string[]; pending?: true; platformSlug?: string; item?: string }
@@ -297,7 +308,19 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
       reasons: [...preferred.reasons, ...(local?.reasons ?? []), ...loaded.errors],
     });
   }
+  // @end-full
+  // **A source plugin's copies, where one gives the platform's** (`told`): the listed file first, then what it offers.
+  // @marketplace const from = hints.platformSlug !== "" && (await told(host, hints.platformSlug));
+  // @marketplace const placed = async (index) => await answerFromLocal(host, blobs, { ...localRequest, index }, { budgetMs: Math.max(0, deadlineAt - Date.now()) });
+  // @marketplace const held = from ? await answerFromVerified(host, localRequest) : null;
+  // @marketplace const own = !from || held !== null || onePart === null ? null : await listedAnswer(host, { platformSlug: hints.platformSlug, title: title || hints.platformSlug, part: onePart }, localRequest.listed);
+  // @marketplace if (own !== null) return own.pending === true
+  // @marketplace   ? await pending("download", { sources: own.sources, platformSlug: hints.platformSlug, item: own.item ?? onePart.rom, reasons: own.reasons })
+  // @marketplace   : settled(own);
   const answer: ResolveResponse =
+    // @marketplace from ? held ??
+    // @marketplace   (await offeredCopies(host, hints, title, (await indexerChoice(host)).skip, deadlineAt, placed)) ??
+    // @marketplace   (hints.platformSlug === "tic-80" && jobCanSearch ? { sources: [], reasons: [], pending: { platformSlug: hints.platformSlug } } : { sources: [], reasons: [] }) :
     !archiveOn
       ? // A file already verified is still served (`answerFromVerified`); a false "could not
         // resolve" reason here would be worse than none.
@@ -317,6 +340,10 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
           { budgetMs: Math.max(0, deadlineAt - Date.now()) },
         );
 
+  // Any other source plugin's, where this plugin looked itself and has none.
+  // @marketplace const other = from || onePart === null || answer.sources.length > 0 || answer.pending !== undefined ? null : await offeredCopies(host, hints, title, (await indexerChoice(host)).skip, deadlineAt, placed);
+  // @marketplace if (other !== null) return other.pending === undefined ? settled(other) : await pending("download", { sources: [], platformSlug: hints.platformSlug, item: title || onePart.rom, reasons: other.reasons });
+  // @full-only
   // **A RetroAchievements or Romhacking.net hack or translation is made by the job** (ADR-0101,
   // ADR-0105): no source holds the patched file, so it is pending until the job patches its base, and
   // refused by `pending` once the job could not.
@@ -329,6 +356,7 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
     });
   }
 
+  // @end-full
   // **A file a source is known to hold only in an archive is fetched by the job** (ADR-0091): an
   // En-ROMs translation sits in a per-game ZIP that no set index lists and a play cannot download.
   // Without this, the play started the job only when something else was still pending (Minerva's
@@ -369,7 +397,10 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
       // **The search stops early enough for the release source to be asked after it.** It is given
       // its time limit and a slow indexer uses all of it; when that limit was the release source's
       // own deadline, the source was never asked.
+      // @full-only
       deadlineAt - VIEWER_FETCH_MS - (minerva !== undefined && answer.pending === undefined ? RELEASE_STEP_MS : 0),
+      // @end-full
+      // @marketplace deadlineAt - VIEWER_FETCH_MS,
       // **Searched only when nothing else can answer** (ADR-0067). A play with a copy ready is not
       // slowed by a search, and neither is one whose answer is `pending`: the job searches anyway,
       // Ether starts it only once this reply is sent, and a slow indexer took all of the viewer's
@@ -431,6 +462,7 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
   // **Only with a fetch's worth of time left** (`VIEWER_FETCH_MS`). The provider checks its
   // deadline between listing fetches, so it is handed one that stops a fetch from *starting* without
   // that much left; a fetch started late runs past Ether's deadline, and the resolve answers nothing.
+  // @full-only
   const minervaDeadlineAt = deadlineAt - VIEWER_FETCH_MS;
   if (answer.sources.length === 0 && answer.pending === undefined && minerva !== undefined && Date.now() < minervaDeadlineAt) {
     const release = await minerva.release(
@@ -501,6 +533,7 @@ async function chooseSources(host: Host, request: PlayRequest, deadlineAt: numbe
     });
   }
 
+  // @end-full
   // **"Not ready yet" is an answer, and Ether knows how to act on it.** A platform with no
   // collection index is buildable, so replying with an empty source list would be a lie: it says
   // "this item has no source" when the truth is "no one has looked yet". The pending reply makes
@@ -573,7 +606,10 @@ export async function indexerChoice(host: Host): Promise<IndexerChoice> {
 
 /** The owner's sources as a "no source" verdict is recorded under (`sourcesPrint`). */
 export async function currentSources(host: Host): Promise<string> {
+  // @full-only
   return sourcesPrint((await providerOptions(host)).enabled, await indexerChoice(host));
+  // @end-full
+  // @marketplace return sourcesPrint([...((await providerOptions(host)).enabled ?? []), ...(await sourcePluginIds(host))], await indexerChoice(host));
 }
 
 /**
@@ -673,6 +709,7 @@ const debridLogged = new Set<string>();
  * `debridFirst` bound to this call's Minerva provider and deadline, or null when Minerva is off.
  * Reads no listing (`fetch: false`) and asks the debrid at most once per torrent in six hours.
  */
+// @full-only
 export async function debridFor(
   host: Host,
   deadlineAt: number,
@@ -745,3 +782,6 @@ async function debridFirst(
     ],
   };
 }
+// @end-full
+// @marketplace export { debridFor } from "../editions/marketplace.ts";
+// @marketplace import { debridFor } from "../editions/marketplace.ts";

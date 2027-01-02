@@ -18,7 +18,7 @@ import type { Context } from "../romm/routes.ts";
 import { BUILD_TITLE, catalogueTools, ingestable } from "./jobs.ts";
 import { activeRun, buildStarted } from "../intake/build-run.ts";
 import { adviceRows, censusTotals, etherSources, healthRecords, platformRows, plural, problemRows, sourceRows, statusItems } from "../intake/health-view.ts";
-import { SETUP_BUILD_JOB, catalogueStep, gameStep, indexerOptions, readProgress, sourcesStep } from "../intake/guided-setup.ts";
+import { SETUP_BUILD_JOB, catalogueStep, gameStep, indexerOptions, readProgress, sourcePluginStep, sourcesStep } from "../intake/guided-setup.ts";
 
 /**
  * `POST /ether/configure` — validate proposed settings.
@@ -165,6 +165,11 @@ export function setupCatalogueAction(): Response {
 /** `/ether/v1/setup/sources/test` — does Ether have an indexer or a debrid service? */
 export async function setupSourcesTest(ctx: Context): Promise<Response> {
   return etherJson(await sourcesStep(ctx.host));
+}
+
+/** `/ether/v1/setup/sourcePlugin/test`, in the Marketplace version: is Retro Games Sources installed? */
+export async function setupSourcePluginTest(ctx: Context): Promise<Response> {
+  return etherJson(await sourcePluginStep(ctx.host));
 }
 
 /** Every platform the catalogue can import, by slug, named as the console names it, in name order. */
@@ -347,7 +352,7 @@ const PAGE_REFRESH_SEC = 15;
 /** The panel over the counts while the catalogue is not finished; no words once it is. */
 function stateWords({ phase, kept, imported, failed, reason }: Standing): { stateTitle: string; state: string } {
   if (phase === "new") {
-    return { stateTitle: "Build your catalogue", state: `This lists the games you can download from ${plural(kept.length, "platform")}. It takes one to two hours in the background. To leave platforms out, choose them in the plugin's settings first.` };
+    return { stateTitle: "Build your catalogue", state: `This lists the games of ${plural(kept.length, "platform")}. It takes one to two hours in the background. To leave platforms out, choose them in the plugin's settings first.` };
   }
   const ready = `${imported.length} of ${plural(kept.length, "platform")} ${kept.length === 1 ? "is" : "are"} ready.`;
   if (phase === "building") return { stateTitle: "Building your catalogue", state: `${ready} Games appear on your devices as each one finishes, and you can leave this page.` };

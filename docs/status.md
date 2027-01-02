@@ -228,8 +228,8 @@ package), a tag-driven release workflow, Dependabot, and the daily **ether-watch
    **Needs a handheld**: launching each download in the clients' emulators (CHD, ZIP with m3u, GDI),
    Grout's and Argosy's screens and their own download and extraction, sync on a device, and pairing
    from the device's own screen.
-2. **Done: the icon is the plugin's own** (decided 2026-12-31; it was RomM's mark until then): an adventurer holding a sword.
-   The RomM card under Apps shows the same one.
+2. **Done: the icon is the plugin's own** (decided 2026-12-31; it was RomM's mark until then). An adventurer holding a sword;
+   the Marketplace version shows the adventurer and the source plugin the sword. The RomM card under Apps shows the same one.
 3. **Done: the plugin id and name** (2026-12-26). `community.fizzwhirl.retro-games`, "Retro Games": named for
    what it adds, with the apps and protocol it serves in the description, since it may come to serve apps that
    do not speak RomM (it was `community.fizzwhirl.romm-apps`, "Retro game apps (RomM)", from 2026-12-08). Ether
@@ -368,8 +368,11 @@ package), a tag-driven release workflow, Dependabot, and the daily **ether-watch
 
 ## Working on it
 
-- The gate is `cd hosted && npm run check`: typecheck, a check that the bundle is current, and the
-  offline tests. `npm run build` writes `hosted/dist/plugin.js`, which is what Ether loads.
+- The gate is `cd hosted && npm run check`: typecheck, a check that the full bundle is current,
+  the offline tests and a check of the Marketplace version's and the source plugin's packages
+  ([ADR-0128](adr/0128-a-marketplace-version-and-a-source-plugin.md)). `npm run build` writes
+  `hosted/dist/plugin.js`, which is what the full package loads. For the other two, run
+  `node scripts/editions.mjs`, then `scripts/pack.sh --edition marketplace` or `sources`.
 - A running install picks up a change only when `version` in `manifest.json` goes up
   ([operating.md](operating.md#updating)).
 - **To test on a real Ether**, build Ether from source at the pinned commit and install the plugin

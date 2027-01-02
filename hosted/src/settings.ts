@@ -13,7 +13,9 @@
 // title parser's tokens (`settingsErrors`), because an unknown one is otherwise silently ignored.
 
 import { BEST_SELLING_PLATFORMS } from "./sources/platform-order.ts";
+// @full-only
 import { PSN_PLATFORM } from "./sources/psn.ts";
+// @end-full
 import { RA_PLAYERS, RA_USERNAME, raPlayersProblem, raUsernameProblem } from "./sources/ra-players.ts";
 import { LISTED_KINDS, type ReleaseKind } from "./sources/release-kinds.ts";
 import { LANGUAGE_TOKENS, REGION_TOKENS } from "./sources/titles.ts";
@@ -47,10 +49,14 @@ function entriesOf(value: unknown): string[] {
 /** The source toggles, the source key each one turns on, and the one platform a source is for, if it is. */
 export const SOURCE_TOGGLES: ReadonlyArray<{ flat: string; key: string; platform?: string }> = [
   { flat: "sourceArchiveOrg", key: "archive_org" },
+  // @full-only
   { flat: "sourceRRoms", key: "rroms" },
   { flat: "sourceNoPayStation", key: "nopaystation", platform: PSN_PLATFORM },
+  // @end-full
   { flat: "sourceTic80", key: "tic80", platform: "tic-80" },
+  // @full-only
   { flat: "sourceMinerva", key: "minerva" },
+  // @end-full
 ];
 
 /** How long Ether holds a device's download while the file is prepared, in minutes. */
@@ -178,10 +184,12 @@ export function idleSources(document: SettingsDocument): Set<string> {
 }
 
 /** Whether Minerva can answer: its own switch, and the r-Roms megathread's, which names its collections. */
+// @full-only
 export function minervaOn(enabled: readonly string[]): boolean {
   return enabled.includes("minerva") && enabled.includes("rroms");
 }
 
+// @end-full
 /** The Internet Archive account's email address, or "" for none. */
 export function archiveUsername(document: SettingsDocument): string {
   return text(document, "archiveOrgUsername");

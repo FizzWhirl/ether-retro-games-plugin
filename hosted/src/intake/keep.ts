@@ -51,7 +51,9 @@
 import { appendAll } from "../guest-limits.ts";
 import type { Host } from "../host.ts";
 import { RECENT_ARCHIVES_KEY, type CacheWriteGuard } from "../sources/blob.ts";
+// @full-only
 import { BIOS_FILE_KEY } from "../sources/bios-file.ts";
+// @end-full
 import { PROGRESS_KEY } from "../sources/ingest.ts";
 import { toBytes } from "../sources/bytes.ts";
 import { IndexStore } from "../sources/store.ts";
@@ -123,18 +125,31 @@ export const KEEP_INDEX_TIME_MS = 5_000;
  */
 export const CATALOGUE_POINTER_PREFIXES: readonly string[] = [
   "files:v2:", // archive.org file listings
+  // @full-only
   "rroms:v2:index",
+  // @end-full
   "clonelists:v2:",
   "pubplan:v1:", // the 1G1R choice of each platform, kept for the next build of the same games
+  // @full-only
   "minerva-list:v3:",
   "minerva-dat:v1:",
   "minerva-torrent:v2:",
   "minerva:v5:",
+  // @end-full
   "collections:lookup:v1:",
   "collections:v1:",
+  // @marketplace "stock:v1", // what the source plugins hold of each platform
 ];
 
 const BLOB_REF = /blob:[0-9a-f]{64}/g;
+
+/** The records of the source plugin that name blobs too: those kept warm, and those only never deleted. */
+let more: { warm: readonly string[]; held: readonly string[] } = { warm: [], held: [] };
+
+/** Keep what these records name as well (`editions/sources.ts`). */
+export function alsoKeep(records: typeof more): void {
+  more = records;
+}
 
 interface KeepState {
   /** Bytes written through the guard since the last refresh. */
@@ -255,7 +270,7 @@ export async function keepCatalogueWarm(
   const report: CatalogueKeepReport = { refs: 0, touched: 0, missing: 0, skipped: 0 };
 
   const keys: string[] = [];
-  for (const prefix of CATALOGUE_POINTER_PREFIXES) appendAll(keys, await host.kv.list(prefix));
+  for (const prefix of [...CATALOGUE_POINTER_PREFIXES, ...more.warm]) appendAll(keys, await host.kv.list(prefix));
   const seen = new Set<string>();
   let readKeys = 0;
   for (const key of keys) {
@@ -438,7 +453,9 @@ export async function keptRefs(host: Host): Promise<Map<string, Set<string>>> {
   }
   // A trusted set's copy (ADR-0049): an archive or member served by name, as kept as a verified one.
   for (const key of await host.kv.list(trustedKey(""))) add(key, await host.kv.get(key));
+  // @full-only
   for (const key of await host.kv.list(BIOS_FILE_KEY)) add(key, await host.kv.get(key));
+  // @end-full
   try {
     const recent = JSON.parse((await host.kv.get(RECENT_ARCHIVES_KEY)) ?? "[]") as unknown;
     if (Array.isArray(recent)) {
@@ -449,7 +466,7 @@ export async function keptRefs(host: Host): Promise<Map<string, Set<string>>> {
   } catch {
     // An unreadable list names nothing durable that `archiveForChecking` would reuse either.
   }
-  for (const prefix of [...CATALOGUE_POINTER_PREFIXES, ...IN_PROGRESS_POINTER_PREFIXES]) {
+  for (const prefix of [...CATALOGUE_POINTER_PREFIXES, ...IN_PROGRESS_POINTER_PREFIXES, ...more.warm, ...more.held]) {
     for (const key of await host.kv.list(prefix)) add(key, await host.kv.get(key));
   }
   for (const meta of await new IndexStore(host.kv, host).platforms()) add(`index:${meta.slug}`, JSON.stringify(meta));

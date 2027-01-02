@@ -17,11 +17,18 @@
 import type { Host } from "../host.ts";
 import { ArchiveOrgProvider, downloadUrl, type Candidate } from "./archiveorg.ts";
 import type { PackMember } from "./packs.ts";
-import { ListingCache, type ListingCacheOptions } from "./listing-cache.ts";
+import { LISTING_TTL_MS, ListingCache, type ListingCacheOptions } from "./listing-cache.ts";
 
 export const KEY = "picowesome";
 export const PICOWESOME_ITEM = "picowesome-v-1.5-apr-12-2024";
 export const PICOWESOME_ZIP = "PICOwesome v1.5 (apr-12-2024).zip";
+
+/** The carts as last listed. */
+const CARTS_KEY = "picowesome:v1:carts";
+interface KeptCarts {
+  at: number;
+  members: Array<{ name: string; size: number }>;
+}
 
 /** A cart's member, by the catalogue's name for it (`X.p8` for the member `…/X.p8.png`); the first listed wins. */
 export function cartsByName(members: readonly PackMember[]): Map<string, PackMember> {
@@ -61,9 +68,28 @@ export class PicowesomeProvider {
     return platformSlug === "pico-8" && /\.p8$/i.test(part.rom);
   }
 
-  /** The collection's carts by the catalogue's name, listed when first asked and again when stale. */
+  /**
+   * The collection's carts by the catalogue's name, listed when first asked and again when stale. Kept for every
+   * instance of the plugin: archive.org's listing is 1.8 MB and took a search 4 to 10 s of the 10 it has.
+   */
   async carts(): Promise<Map<string, PackMember>> {
-    return await this.listing.get(async () => cartsByName(await new ArchiveOrgProvider(this.host).members(PICOWESOME_ITEM, PICOWESOME_ZIP)));
+    return await this.listing.get(async () => {
+      const kept = await this.kept();
+      if (kept !== null && Date.now() - kept.at < LISTING_TTL_MS) return cartsByName(kept.members);
+      // Its few loose files are no carts: the 3.9 GB ZIP's own directory is not read for their checksums.
+      const listed = cartsByName(await new ArchiveOrgProvider(this.host).members(PICOWESOME_ITEM, PICOWESOME_ZIP, { checksums: false }));
+      if (listed.size > 0) await this.host.kv.put(CARTS_KEY, JSON.stringify({ at: Date.now(), members: [...listed.values()].map(({ name, size }) => ({ name, size })) } satisfies KeptCarts));
+      return listed;
+    });
+  }
+
+  private async kept(): Promise<KeptCarts | null> {
+    try {
+      const kept = JSON.parse((await this.host.kv.get(CARTS_KEY)) ?? "null") as KeptCarts | null;
+      return Array.isArray(kept?.members) ? kept : null;
+    } catch {
+      return null;
+    }
   }
 
   /** The cart of a `.p8` file, by name: none for any other file, so no other platform's play lists the ZIP. */

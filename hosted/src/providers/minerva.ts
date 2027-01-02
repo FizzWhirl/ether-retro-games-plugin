@@ -44,9 +44,10 @@
 // - The magnet is a property of the **set**, not the row. Storing it per file would
 //   duplicate one string across 1,193 records and invite the belief that it is per-file.
 
-import { RATE_LIMIT_RETRIES, RATE_LIMIT_WAIT_MS, readFileDigests, readFilePage, type FileDigests } from "../sources/minerva-page.ts";
+import { RATE_LIMIT_RETRIES, RATE_LIMIT_WAIT_MS, readFileDigests, readFilePage } from "../sources/minerva-page.ts";
 import { spinWait, type FetchManyAnswer, type Host, type HostFetchResponse } from "../host.ts";
 import type { PlayableSource } from "../sources/verify.ts";
+import { ARCHIVE_MIRROR, torrentFile, type DebridCopy } from "../sources/debrid-whole.ts";
 import type { PlaybackProvider } from "./registry.ts";
 import { BlobStore, readCeiling } from "../sources/blob.ts";
 import { toBytes, utf8Decode, utf8Encode } from "../sources/bytes.ts";
@@ -731,41 +732,6 @@ export function originOf(baseUrl: string): string {
 }
 
 /**
- * A file of a Minerva set served whole from the debrid, at its torrent's exact size (ADR-0071): what
- * a one-file game is listed and downloaded as when no archive.org copy is (`kind: "debrid"`), or the
- * debrid's copy of the trusted archive archive.org also holds under the same name and size.
- */
-export interface DebridCopy {
-  set: string;
-  name: string;
-  size: number;
-  infoHash: string;
-  magnet: string;
-  fileCount: number;
-  /** Its file page's id, which names its own SHA-1 (`withFileDigest`). */
-  id?: number;
-  /** Minerva's SHA-1 of the file, read from its page, which the served bytes must have. */
-  sha1?: string;
-}
-
-/**
- * The library that mirrors archive.org uploads. **Its torrent is the uploader's, not the item's**:
- * one holds the Wii U disc and eShop WUA sets and a PS Vita set (5,454 files), so a file's base
- * name may be in more than one of them, and Ether's debrid refuses a bare name that matches more than
- * one file (`ChooseFile`, `internal/debrid/provider.go`). Such a file is selected by its path.
- */
-const ARCHIVE_MIRROR = "Internet Archive/";
-
-/**
- * What a release's `file` names for one file of a set: its path in the torrent for an archive.org
- * mirror (Ether matches a path that ends the torrent's own on a folder boundary, so the torrent's root
- * folder is not needed), its name otherwise, as it always was.
- */
-export function torrentFile(file: { set: string; name: string }): string {
-  return file.set.startsWith(ARCHIVE_MIRROR) ? `${file.set}${file.name}` : file.name;
-}
-
-/**
  * Formats a platform's game is listed and served as, whole and loose, from a Minerva set: a file the
  * platform's emulator opens as it is, which no DAT can verify.
  *
@@ -882,58 +848,6 @@ export function articleFirst(title: string): string {
 
 function withoutRevision(text: string): string {
   return text.replace(/\s*\(Rev [^)]*\)/gi, "");
-}
-
-/**
- * The release for a {@link DebridCopy}: the file whole (an archive's MIME and no `container`, so
- * Ether does not open a member; a loose image's bytes as they are), marked `cachedOnly` so a set torrent
- * of thousands of games is never queued at the debrid, and its exact size declared, with Minerva's own
- * SHA-1 of it when read (`withFileDigest`): Ether then refuses a truncated or substituted file.
- */
-export function debridWholeSource(copy: DebridCopy, id: string, label: string): PlayableSource {
-  const archive = /\.([^./\\]+)$/.exec(copy.name)?.[1]?.toLowerCase() ?? "";
-  return {
-    id,
-    // Only a one-file game's listed archive is served this way (`intake/listed-copy.ts`, ADR-0071).
-    origin: "listed",
-    pattern: "release",
-    mime:
-      archive === "7z"
-        ? "application/x-7z-compressed"
-        : archive === "rar"
-          ? "application/vnd.rar"
-          : archive === "zip"
-            ? "application/zip"
-            : "application/octet-stream",
-    size: copy.size,
-    label,
-    ...(copy.sha1 === undefined ? {} : { sha1s: [copy.sha1] }),
-    release: {
-      magnet: copy.magnet,
-      infoHash: copy.infoHash,
-      file: torrentFile(copy),
-      ...(copy.fileCount > 0 ? { fileCount: copy.fileCount } : {}),
-      cachedOnly: true,
-    },
-  };
-}
-
-/**
- * A debrid copy with Minerva's SHA-1 of it, read from its file page (`readFileDigests`): what the served
- * bytes are then checked against. The copy as it was when it has no page id or the page cannot be read
- * in `timeoutMs` (its exact size is still declared); **null when the page names another file or another
- * size**, which is not the file the listing names.
- */
-export async function withFileDigest(host: Host, copy: DebridCopy, timeoutMs?: number): Promise<DebridCopy | null> {
-  if (copy.id === undefined || copy.sha1 !== undefined) return copy;
-  let digests: FileDigests;
-  try {
-    digests = await readFileDigests(host, originOf(DEFAULT_BASE), copy.id, timeoutMs);
-  } catch {
-    return copy;
-  }
-  if (digests.name !== copy.name || digests.size !== copy.size) return null;
-  return { ...copy, sha1: digests.sha1 };
 }
 
 /** Name lookups of an index's whole-file candidates, built once per index read. */

@@ -15,13 +15,10 @@ import {
   confidentLoose,
   wbfsName,
   wiiRegion,
-  debridWholeSource,
   parseListing,
-  torrentFile,
   wholeArchiveFor,
-  withFileDigest,
-  type DebridCopy,
 } from "../src/providers/minerva.ts";
+import { debridWholeSource, torrentFile, withFileDigest, type DebridCopy } from "../src/sources/debrid-whole.ts";
 import { romPageDigests } from "../src/sources/minerva-page.ts";
 import { QUICKER_SOURCE } from "../src/sources/ticket-scope.ts";
 import { InMemoryCatalogue } from "../src/testing/fixture-catalogue.ts";
@@ -297,7 +294,7 @@ describe("a Wii U game listed as its WUA for Argosy (owner's decision 2026-12-18
     assert.equal(source?.size, LEGENDS.length);
     assert.equal(source?.release?.file, `${SET}${LEGENDS.name}`);
     assert.deepEqual((source as unknown as { sha1s?: string[] }).sha1s, [LEGENDS.sha1]);
-    assert.match(minted.answer.reasons?.join(" ") ?? "", /Minerva's SHA-1 of it and its size checked/);
+    assert.match(minted.answer.reasons?.join(" ") ?? "", /the torrent site's SHA-1 of it and its size checked/);
   });
 
   it("lists the WUA before a trusted archive.org ZIP of the game, which Argosy cannot launch", async () => {
@@ -318,7 +315,7 @@ describe("a Wii U game listed as its WUA for Argosy (owner's decision 2026-12-18
     const entry = await client.listed({ id: LEGENDS_GAME.id });
     const minted = await client.ticket(memory, asClient(LEGENDS_GAME), entry.fs_name);
     assert.equal(minted.answer.sources.length, 0);
-    assert.match(minted.answer.reasons?.join(" ") ?? "", /only Minerva holds this game, and the operator's debrid does not hold its torrent/);
+    assert.match(minted.answer.reasons?.join(" ") ?? "", /only a torrent holds this game, and the operator's debrid does not hold its torrent/);
   });
 });
 

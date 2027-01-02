@@ -166,8 +166,10 @@ export async function clearFailure(kv: KvService, platform: string, source: stri
 export function sourceOfHost(host: string): string {
   const name = host.toLowerCase();
   if (name === "archive.org" || name.endsWith(".archive.org") || name.endsWith(".us.archive.org")) return "archive.org";
+  // @full-only
   if (name.includes("minerva")) return "Minerva";
   if (name.endsWith("playstation.net") || name.includes("nopaystation")) return "NoPayStation";
+  // @end-full
   if (name.endsWith("github.com") || name.endsWith("githubusercontent.com")) return "GitHub";
   return name;
 }
@@ -187,7 +189,10 @@ export function httpFailuresIn(text: string): Array<{ source: string; reason: st
   };
   for (const note of text.split(" \u00b7 ")) {
     for (const match of note.matchAll(/https?:\/\/([a-z0-9.-]+)[^\s]* answered (\d{3})\b/gi)) add(sourceOfHost(match[1]!), Number(match[2]));
+    // @full-only
     for (const match of note.matchAll(/fetchToCache HTTP (\d{3})\b/g)) add(/minerva/i.test(note) ? "Minerva" : "archive.org", Number(match[1]));
+    // @end-full
+    // @marketplace for (const match of note.matchAll(/fetchToCache HTTP (\d{3})\b/g)) add("archive.org", Number(match[1]));
   }
   return [...out.values()];
 }

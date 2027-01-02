@@ -40,14 +40,20 @@ import { packRecords } from "../packed.ts";
 import { PINNED_PLATFORMS, type PinnedSource } from "./pinned.ts";
 import { cartridgesOnly, foldBuilds, mergedHeader, mergeProviders, oneFormPerFile, withoutOthers, type MergeOptions, type MergeReport, type ProviderRecords } from "./merge.ts";
 import { utf8Decode } from "./bytes.ts";
+// @full-only
 import { CATALOGUE_URL, PS3_ADD_ONS, PS3_CATALOGUE, PSN_PLATFORM, parseCatalogue, psnGames } from "./psn.ts";
+// @end-full
 import { appendAll } from "../guest-limits.ts";
 import { grouped } from "../numbers.ts";
+import type { RaPatch } from "./rapatches.ts";
+import type { RhdnPatch } from "./romhacking.ts";
+// @full-only
 import { ENROMS_ZIPPED_SLUGS, enRomsDatUrl, enRomsDiscGames, enRomsOf, pinnedDiscRecord } from "./enroms.ts";
 import { MINERVA_PAGE_SETS } from "./minerva-digests.ts";
 import { alternateZips, itemFileRecord, itemSetRecord, readSetTitles, type SetTitle } from "./item-files.ts";
-import { RA_PATCH_PLATFORMS, raPatchRecords, type RaPatch } from "./rapatches.ts";
-import { RHDN_PLATFORMS, rhdnRecords, type RhdnPatch } from "./romhacking.ts";
+import { RA_PATCH_PLATFORMS, raPatchRecords } from "./rapatches.ts";
+import { RHDN_PLATFORMS, rhdnRecords } from "./romhacking.ts";
+// @end-full
 
 /**
  * The platforms whose dumps hold PlayStation downloads by product id (`ConvertOptions.notPlayStation`).
@@ -315,13 +321,17 @@ const FORMAT_PLATFORMS: ReadonlyMap<number, ReadonlySet<string>> = new Map([
   [27, new Set(["ps3"])],
   // The platforms with an enabled En-ROMs collection ZIP, from the table itself. Enabling another row
   // later is a new format for its platform, not this one; the table's test lists the slugs, so a change shows.
+  // @full-only
   [28, new Set(ENROMS_ZIPPED_SLUGS)],
+  // @end-full
   // Where a translation borrowed its original's metadata, measured on local builds of the En-ROMs platforms
   // and on catalogue-27's other platforms (2026-12-17); DS's 74 translations found no original.
   [
     29,
     new Set([
+      // @full-only
       ...[...ENROMS_ZIPPED_SLUGS].filter((slug) => slug !== "nds"),
+      // @end-full
       ...["3do", "amiga", "atari-st", "atari800", "c64", "lynx", "ngc", "psp", "psx", "saturn", "sega32", "segacd", "vic-20"],
     ]),
   ],
@@ -344,7 +354,9 @@ const FORMAT_PLATFORMS: ReadonlyMap<number, ReadonlySet<string>> = new Map([
   // The one platform whose sets are listed by their short name (`setArchive`).
   [37, new Set(["arcade"])],
   // The platforms whose Minerva pages the build reads, from the table itself.
+  // @full-only
   [38, new Set(Object.keys(MINERVA_PAGE_SETS))],
+  // @end-full
   // The one platform read from an archive.org item's file list.
   [39, new Set(["dos"])],
   // The one platform read from an item of sets named by a DAT.
@@ -352,14 +364,21 @@ const FORMAT_PLATFORMS: ReadonlyMap<number, ReadonlySet<string>> = new Map([
   // The platforms whose RetroAchievements patches the build reads, from the table itself.
   // With the platforms whose import changed for sheets alone, numbered names and files named twice,
   // measured by importing every pinned dump before and after the change (2026-12-19).
+  // @full-only
   [41, new Set([...Object.keys(RA_PATCH_PLATFORMS), "3do", "3ds", "amiga", "c64", "dc", "nds", "philips-cd-i", "psp", "saturn", "segacd", "turbografx-cd", "wiiu"])],
+  // @end-full
+  // @marketplace  [41, new Set(["3do", "3ds", "amiga", "c64", "dc", "nds", "philips-cd-i", "psp", "saturn", "segacd", "turbografx-cd", "wiiu"])],
   // The platforms holding a game whose kind the bootleg and hack tags change, measured on catalogue-41
   // (2026-12-19) by comparing each game's kind by name before and after.
   [42, new Set(["arcade", "turbografx-cd", "atari2600", "gba", "genesis", "snes", "vectrex"])],
   // The platforms whose Romhacking.net results the build reads, from the table itself.
+  // @full-only
   [43, new Set(RHDN_PLATFORMS)],
+  // @end-full
   // The same platforms: their Romhacking.net games' names.
+  // @full-only
   [44, new Set(RHDN_PLATFORMS)],
+  // @end-full
   // The platforms with a game listing two files of one name, counted on catalogue-44 (2026-12-25).
   [45, new Set(["amiga", "arduboy", "atari-st", "c64", "dc", "enterprise", "mac", "philips-cd-i", "ps2", "ps3", "psp", "tic-80", "wii", "zxs"])],
   [15, new Set(["3do", "amiga", "dc", "mac", "neo-geo-cd", "pc-fx", "philips-cd-i", "psx", "saturn", "segacd", "sharp-x68000", "turbografx-cd"])],
@@ -555,18 +574,24 @@ export function byKind(
       report.folded = (report.folded ?? 0) + folded.folded;
       const kinds = new Map<string, ReleaseKind | null>();
       /** Files only En-ROMs lists (`mergeProviders` keeps that authority on them). */
+      // @full-only
       const enRoms = new Set<string>();
+      // @end-full
       for (const record of folded.records) {
         const key = recordKey(record.romName, record.sha1, record.crc32);
         if (!kinds.has(key) || (record.kind ?? null) === null) kinds.set(key, record.kind ?? null);
+        // @full-only
         if (record.authority === "enroms") enRoms.add(key);
+        // @end-full
       }
       for (const { game, records: files } of groupRecords(folded.records)) {
         const keys = files.map((file) => recordKey(file.romName, file.sha1, file.crc32));
         const own = keys.map((key) => kinds.get(key) ?? null);
         const kind = own.includes(null) ? null : own[0]!;
         if (kind !== null) game.kind = kind;
+        // @full-only
         if (keys.every((key) => enRoms.has(key))) accountOnly.add(game);
+        // @end-full
         games.push(game);
       }
       appendAll(kept, folded.records);
@@ -877,7 +902,7 @@ export interface IngestOptions {
    * saved account (`accountConfigured`), the catalogue build's keys. Absent or false, a platform is
    * built without En-ROMs and the log says why, since archive.org serves none of it anonymously.
    */
-  archiveAccount?: () => Promise<boolean>;
+  signedIn?: () => Promise<boolean>;
   /**
    * Every En-ROMs DAT must be read once an account can: one that is not fails the platform instead of
    * leaving itself out. For the catalogue build, whose platforms an install adopts as they are.
@@ -940,6 +965,7 @@ export class Ingest {
   }
 
   /** PlayStation 3's PSN games in a dump's signatures (`psn.ts`), or none when the catalogue cannot be read. */
+  // @full-only
   private async psnRecords(signatures: readonly RomSignature[]): Promise<DatRecord[]> {
     try {
       const rows = parseCatalogue(await this.npsCatalogue(PS3_CATALOGUE));
@@ -970,7 +996,7 @@ export class Ingest {
   private async enRomsRecords(platform: PinnedSource): Promise<DatRecord[] | null | "no account"> {
     const entries = enRomsOf(platform.slug);
     if (entries.length === 0) return null;
-    if (!(await this.options.archiveAccount?.())) {
+    if (!(await this.options.signedIn?.())) {
       console.log(`[merge] ${platform.slug}: built without En-ROMs' fan translations; reading them needs an archive.org account`);
       return "no account";
     }
@@ -1018,6 +1044,7 @@ export class Ingest {
     for await (const chunk of file.text()) body += chunk;
     return body;
   }
+  // @end-full
 
   async status(): Promise<IngestStatus> {
     const raw = await Promise.resolve(this.options.kv.get(PROGRESS_KEY));
@@ -1133,7 +1160,11 @@ export class Ingest {
     platform: PinnedSource,
     status: IngestStatus,
   ): Promise<Omit<IngestStep, "remaining">> {
+    // @full-only
     if (platform.url === null || platform.format === "none") {
+    // @end-full
+    // @marketplace const adopted = await this.adopt(platform.slug);
+    // @marketplace if (adopted === null && (platform.url === null || platform.format === "none")) {
       status.platforms[platform.slug] = {
         state: "unavailable",
         detail: platform.reason ?? "no game list exists for this platform",
@@ -1141,7 +1172,9 @@ export class Ingest {
       };
       return { slug: platform.slug, state: "unavailable", games: 0, records: 0, detail: status.platforms[platform.slug]!.detail };
     }
+    // @full-only
     const adopted = await this.adopt(platform.slug);
+    // @end-full
     if (adopted !== null) {
       status.platforms[platform.slug] = { state: "ingested", records: adopted.records, games: adopted.games, at: new Date().toISOString() };
       return { slug: platform.slug, state: "ingested", games: adopted.games, records: adopted.records };
@@ -1176,8 +1209,10 @@ export class Ingest {
           console.log(`[merge] ${platform.slug}: ${further.url} was not read (${caught instanceof Error ? caught.message : String(caught)})`);
         }
       }
+      // @full-only
       const enRoms = await this.enRomsRecords(platform);
       if (Array.isArray(enRoms)) providers.push({ authority: "enroms", records: enRoms });
+      // @end-full
       // **Games another platform lists are its own** (`withoutOthers`). Its sources must be read, or the
       // import fails: a platform listed whole would list the other's games twice until the next import.
       if ((platform.except ?? []).length > 0) {
@@ -1206,6 +1241,7 @@ export class Ingest {
       }
       // **RetroAchievements' patched games** (ADR-0101), once the platform's own files are settled: a
       // patch is a game only when its base is one of them.
+      // @full-only
       const patches = this.options.raPatches?.(platform.slug) ?? [];
       if (patches.length > 0) {
         const patched = raPatchRecords(patches, [...records, ...providers.flatMap((provider) => provider.records)]);
@@ -1220,6 +1256,7 @@ export class Ingest {
         if (patched.length > 0) providers.push({ authority: "romhacking", records: patched });
         console.log(`[ingest] ${platform.slug}: ${grouped(patched.length)} of ${grouped(results.length)} Romhacking.net patched games have their base here`);
       }
+      // @end-full
       // **Each kind of release on its own** (ADR-0076). Every kind is imported, and each game carries
       // its kind for the publish to filter by the owner's choice. A kind is merged, folded and grouped
       // apart from the others, so a hack or a bad dump never names, joins or replaces a plain game:
@@ -1271,7 +1308,9 @@ export class Ingest {
           rejected,
           // Ids read when written: a clash below gives the games new ones.
           ...(accountOnly.size > 0 ? { accountOnly: games.filter((game) => accountOnly.has(game)).map((game) => game.id) } : {}),
+          // @full-only
           ...(enRoms === "no account" ? { withoutEnRoms: true } : {}),
+          // @end-full
         },
         packed.sha1,
         packed.crc32,
@@ -1389,6 +1428,7 @@ export class Ingest {
     }
     const read: DatRecord[] = [];
     // **An item of sets is named by its DAT** (`titles`, arcade: ADR-0099), read before the file list.
+    // @full-only
     let titles: Map<string, SetTitle> | null = null;
     if (further === undefined && format === "files" && platform.titles !== undefined) {
       try {
@@ -1425,6 +1465,7 @@ export class Ingest {
         console.log(`[ingest] ${platform.slug}: ${url} not read, so no alternate copies: ${caught instanceof Error ? caught.message : String(caught)}`);
       }
     }
+    // @end-full
     let parse;
     try {
       parse = await parseDat(
@@ -1433,9 +1474,12 @@ export class Ingest {
           onRecord: (listed) => {
             // **An archive.org file list names every file of an item** (`item-files.ts`): only the ZIPs
             // under the pinned folder are games, each named after its file.
+            // @full-only
             const record =
               format !== "files" ? listed : titles !== null ? itemSetRecord(listed, platform.prefix ?? "", titles, alternates) : itemFileRecord(listed, platform.prefix ?? "");
             if (record === null) return;
+            // @end-full
+            // @marketplace const record = listed;
             if (!record.acceptable || FLUX_TRACK.test(record.romName)) {
               onRejected(1);
               return;
@@ -1857,7 +1901,9 @@ export class Ingest {
     appendAll(records, converted);
     // **PlayStation 3's PSN games** (ADR-0090): the store downloads left out above, those NoPayStation's
     // games catalogue serves, as games of their own. Without the catalogue the discs are listed alone.
+    // @full-only
     if (platform.slug === PSN_PLATFORM) appendAll(records, await this.psnRecords(signatures));
+    // @end-full
     const kept: KeptRead = {
       readFormat: DUMP_READ_FORMAT,
       dump: archive.blob,

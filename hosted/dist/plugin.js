@@ -1654,6 +1654,7 @@
   var CHECK_URL = "https://archive.org/services/user.php?op=whoami";
   var REFUSED_RETRY_MS = 10 * 6e4;
   var SIGN_IN_BACKOFF_MS = [5e3, 15e3, 3e4, 6e4, 12e4];
+  var LIMITED_RETRY_MS = 6e4;
   var SIGN_IN_RETRY_WAITS_MS = [0, 2e3, 5e3];
   var RELOGIN_MIN_AGE_MS = 10 * 6e4;
   var JOB_SIGN_IN_TIMEOUT_MS = 3e4;
@@ -1710,7 +1711,7 @@ ${credentials.password}`;
   function entryFor(credentials) {
     const key = keyOf(credentials);
     if (entry === null || entry.key !== key) {
-      entry = { key, session: null, retryAt: null, failures: 0, refused: false, why: null, pending: null };
+      entry = { key, session: null, retryAt: null, failures: 0, refused: false, limited: false, why: null, pending: null };
     }
     return entry;
   }
@@ -1722,6 +1723,7 @@ ${credentials.password}`;
     return { username, password };
   }
   async function credentialsOf(host) {
+    if (elsewhere !== null) return null;
     let pending = credentialsByHost.get(host);
     if (pending === void 0) {
       pending = readCredentials(host).catch(() => null);
@@ -1765,6 +1767,7 @@ ${credentials.password}`;
     } catch (caught) {
       return { kind: "unreachable", detail: caught instanceof Error ? caught.message : String(caught) };
     }
+    if (response.status === 429) return { kind: "unexpected", detail: "it answered 429: too many sign-ins", limited: true };
     let answer;
     try {
       answer = JSON.parse(bodyText(response));
@@ -1801,9 +1804,10 @@ ${credentials.password}`;
       target.session = null;
       const why = result.kind === "refused" ? `refused (${result.reason})` : result.detail;
       target.refused = result.kind === "refused";
+      target.limited = result.kind === "unexpected" && result.limited === true;
       target.why = why;
-      let wait = REFUSED_RETRY_MS;
-      if (!target.refused) {
+      let wait = target.limited ? LIMITED_RETRY_MS : REFUSED_RETRY_MS;
+      if (!target.refused && !target.limited) {
         wait = SIGN_IN_BACKOFF_MS[Math.min(target.failures, SIGN_IN_BACKOFF_MS.length - 1)];
         target.failures += 1;
       }
@@ -1826,6 +1830,7 @@ ${credentials.password}`;
     target.retryAt = null;
     target.failures = 0;
     target.refused = false;
+    target.limited = false;
     target.why = null;
   }
   function backingOff(target, now) {
@@ -1842,7 +1847,7 @@ ${credentials.password}`;
     const call = callByHost.get(host);
     for (let attempt = 0; attempt < SIGN_IN_RETRY_WAITS_MS.length; attempt += 1) {
       if (target.session !== null) return target.session;
-      if (target.refused && backingOff(target, now)) return null;
+      if ((target.refused || target.limited) && backingOff(target, now)) return null;
       const wait = SIGN_IN_RETRY_WAITS_MS[attempt];
       if (wait > 0) {
         if (call === void 0 || call.viewer || call.pause === void 0) return null;
@@ -1861,8 +1866,12 @@ ${credentials.password}`;
     if (credentials === null) return EMPTY;
     return authHeadersFor(url, await sessionFor(host, credentials, now));
   }
+  var elsewhere = null;
   async function accountConfigured(host) {
-    return await credentialsOf(host) !== null;
+    return elsewhere === null ? await credentialsOf(host) !== null : await elsewhere(host);
+  }
+  async function accountUsable(host) {
+    return elsewhere === null ? await sessionForSources(host, Date.now, { insist: true }) !== null : await elsewhere(host);
   }
   async function sessionForSources(host, now = Date.now, options = {}) {
     const credentials = await credentialsOf(host);
@@ -1932,12 +1941,15 @@ ${credentials.password}`;
       return [...sources];
     }
   }
+  function heldSession(credentials, now) {
+    const held2 = credentials !== null && entry !== null && entry.key === keyOf(credentials) ? entry.session : null;
+    return held2 === null || now() - held2.obtainedAt >= SIGNED_SESSION_MAX_AGE_MS ? null : held2;
+  }
   async function signWithHeldSession(host, sources, now = Date.now) {
     try {
       const credentials = await credentialsOf(host);
-      if (credentials === null) return null;
-      const held2 = entry !== null && entry.key === keyOf(credentials) ? entry.session : null;
-      if (held2 === null || now() - held2.obtainedAt >= SIGNED_SESSION_MAX_AGE_MS) return null;
+      const held2 = heldSession(credentials, now);
+      if (credentials === null || held2 === null) return null;
       return sources.map((source) => signSource(source, held2, { now, password: credentials.password }));
     } catch {
       return null;
@@ -2357,6 +2369,8 @@ ${credentials.password}`;
       "blobcache: (?:quota reached|blob exceeds quota(?!: (?:size|partial|stream))|blob not found|cache closed)",
       String.raw`plugins: (?:rate limit exceeded|plugin is busy|host service unavailable(?!: secret))|"code":"rate_limited"`,
       "context deadline exceeded|context canceled|host call timed out",
+      // Until the owner answers what Ether asks them, once.
+      "the server owner has not allowed copying another source plugin's files",
       // The machine's own disk or file table is full (`blobcache: write temp: …`).
       "no space left on device|too many open files"
     ].join("|")
@@ -2511,6 +2525,7 @@ ${credentials.password}`;
   async function jobFetches(host, size) {
     return fetchedByJob(size, (await ownerLimits(host)).download);
   }
+  var UNPACKED_IN_TIME_BYTES = 128 * 1024 * 1024;
 
   // src/library.ts
   var PLUGIN_ID = "community.fizzwhirl.retro-games";
@@ -2850,11 +2865,13 @@ ${credentials.password}`;
      * through it was encoded to UTF-8 and then to base64 by a guest loop over every byte, ~5 µs a
      * character under QuickJS: measured live, that loop was most of the half of a dump slice's
      * parse time that its own timers did not account for.
+     *
+     * `temporary` leaves the ref unnoted, as {@link putTemporary} does: a text the caller deletes itself.
      */
-    async putText(name, text4) {
+    async putText(name, text4, options = {}) {
       const service = this.host.cache;
       const ref2 = normaliseRef(await service.put(this.libraryKey, name, text4));
-      noteKept(ref2);
+      if (options.temporary !== true) noteKept(ref2);
       return ref2;
     }
     /**
@@ -2863,6 +2880,10 @@ ${credentials.password}`;
      */
     async discard(refs, why, released = []) {
       return await discardTemporaries(this.host, refs, why, released);
+    }
+    /** Read a cached blob's first byte: throws when the cache no longer holds it. */
+    async touch(blob) {
+      await this.host.cache.read(blob, { offset: 0, length: 1 });
     }
     /** Read a whole cached blob back, for a caller that wrote it with `put`. */
     async read(blob) {
@@ -4860,6 +4881,7 @@ ${credentials.password}`;
     wii: ["No-Intro/Unofficial - Nintendo - Wii (Digital) (Split DLC) (Deprecated) (WAD)/"],
     psp: ["No-Intro/Sony - PlayStation Portable (PSN) (Decrypted)/"],
     "3ds": ["No-Intro/Unofficial - Nintendo - Nintendo 3DS (Digital) (Updates and DLC) (Decrypted)/"]
+    // A source plugin reads the sets and lists their files.
   };
   var DISC_UPDATES = /* @__PURE__ */ new Set(["ps3"]);
   var KIND_TAG = /\((DLC|Update|Embedded Update)\)/i;
@@ -7356,6 +7378,288 @@ ${credentials.password}`;
     return detail === "" ? VERDICTS[verdict] : `${VERDICTS[verdict]} ${detail}`;
   }
 
+  // src/sources/disc-files.ts
+  var SHEET = /\.(?:cue|ccd|gdi)$/i;
+  var DISC_FILE = /\(Track \d+\)|\.(?:cue|ccd|gdi|iso|chd|cdi|img|mds)$/i;
+  var FLUX_TRACK = /\d{2}\.[01]\.raw$/i;
+  function sheetStem(sheet) {
+    return sheet.replace(SHEET, "");
+  }
+
+  // src/sources/health-log.ts
+  var HEALTH_FAILURES_KEY = "health:v1:failures";
+  var MAX_GROUPS = 60;
+  var MAX_AGE_MS = 14 * 24 * 60 * 60 * 1e3;
+  var MAX_LOG_BYTES = 16 * 1024;
+  var MAX_SAMPLE = 80;
+  function parse(raw) {
+    if (raw === null || raw === "") return [];
+    try {
+      const parsed2 = JSON.parse(raw);
+      if (!Array.isArray(parsed2?.e)) return [];
+      return parsed2.e.filter(
+        (entry2) => Array.isArray(entry2) && entry2.length === 8 && typeof entry2[0] === "string" && typeof entry2[1] === "string" && typeof entry2[2] === "string" && [3, 4, 5, 6].every((at) => typeof entry2[at] === "number") && typeof entry2[7] === "string"
+      );
+    } catch {
+      return [];
+    }
+  }
+  async function readFailures(kv, now = Date.now()) {
+    const stored = parse(await kv.get(HEALTH_FAILURES_KEY));
+    return stored.filter((entry2) => now - entry2[5] < MAX_AGE_MS).sort((a, b) => b[5] - a[5]).map(([platform2, source, reason, count6, first, last, until, sample]) => ({
+      platform: platform2,
+      source,
+      reason,
+      count: count6,
+      first,
+      last,
+      until: until > 0 ? until : null,
+      sample
+    }));
+  }
+  function boundedLog(entries, now) {
+    const kept3 = entries.filter((entry2) => now - entry2[5] < MAX_AGE_MS).sort((a, b) => b[5] - a[5]).slice(0, MAX_GROUPS);
+    let text4 = JSON.stringify({ e: kept3 });
+    while (kept3.length > 0 && text4.length > MAX_LOG_BYTES) {
+      kept3.pop();
+      text4 = JSON.stringify({ e: kept3 });
+    }
+    return text4;
+  }
+  function clip(text4, max) {
+    const flat = text4.replace(/\s+/g, " ").trim();
+    return flat.length <= max ? flat : `${flat.slice(0, max - 1)}\u2026`;
+  }
+  async function noteFailures(kv, notes, now = Date.now()) {
+    if (notes.length === 0) return;
+    try {
+      const entries = parse(await kv.get(HEALTH_FAILURES_KEY));
+      for (const note2 of notes) {
+        const platform2 = clip(note2.platform, 40);
+        const source = clip(note2.source, 40);
+        const reason = clip(note2.reason, 60);
+        const sample = note2.sample === void 0 ? "" : clip(note2.sample, MAX_SAMPLE);
+        const until = note2.until !== void 0 && Number.isFinite(note2.until) ? note2.until : 0;
+        const count6 = Math.max(1, Math.floor(note2.count ?? 1));
+        const held2 = entries.find((entry2) => entry2[0] === platform2 && entry2[1] === source && entry2[2] === reason);
+        if (held2 === void 0) {
+          entries.push([platform2, source, reason, count6, now, now, until, sample]);
+        } else {
+          held2[3] += count6;
+          held2[5] = now;
+          if (note2.until !== void 0) held2[6] = until;
+          if (sample !== "") held2[7] = sample;
+        }
+      }
+      await kv.put(HEALTH_FAILURES_KEY, boundedLog(entries, now));
+    } catch {
+    }
+  }
+  async function noteFailure(kv, note2, now = Date.now()) {
+    await noteFailures(kv, [note2], now);
+  }
+  async function clearFailure(kv, platform2, source, now = Date.now()) {
+    try {
+      const entries = parse(await kv.get(HEALTH_FAILURES_KEY));
+      const kept3 = entries.filter((entry2) => entry2[0] !== platform2 || entry2[1] !== source);
+      if (kept3.length < entries.length) await kv.put(HEALTH_FAILURES_KEY, boundedLog(kept3, now));
+    } catch {
+    }
+  }
+  function sourceOfHost(host) {
+    const name = host.toLowerCase();
+    if (name === "archive.org" || name.endsWith(".archive.org") || name.endsWith(".us.archive.org")) return "archive.org";
+    if (name.includes("minerva")) return "Minerva";
+    if (name.endsWith("playstation.net") || name.includes("nopaystation")) return "NoPayStation";
+    if (name.endsWith("github.com") || name.endsWith("githubusercontent.com")) return "GitHub";
+    return name;
+  }
+  function httpFailuresIn(text4) {
+    const out = /* @__PURE__ */ new Map();
+    const add = (source, status) => {
+      if (status >= 400 && status <= 599) out.set(`${source}|HTTP ${status}`, { source, reason: `HTTP ${status}` });
+    };
+    for (const note2 of text4.split(" \xB7 ")) {
+      for (const match of note2.matchAll(/https?:\/\/([a-z0-9.-]+)[^\s]* answered (\d{3})\b/gi)) add(sourceOfHost(match[1]), Number(match[2]));
+      for (const match of note2.matchAll(/fetchToCache HTTP (\d{3})\b/g)) add(/minerva/i.test(note2) ? "Minerva" : "archive.org", Number(match[1]));
+    }
+    return [...out.values()];
+  }
+
+  // src/sources/remote-streams.ts
+  var PASSED_BY_KEPT = 6;
+  var SHARDS = 64;
+  var SHARD_ENTRIES = 48;
+  var REMOTE_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
+  var OFFER_WINDOW_MS = 4 * 60 * 1e3;
+  var FAILED_HOLD_MS = 6 * 60 * 60 * 1e3;
+  var PREFIX = "remote:v3:";
+  function shardKey(index) {
+    return `${PREFIX}${index}`;
+  }
+  function shardOfSha1(sha1) {
+    const head = Number.parseInt(sha1.slice(0, 4), 16);
+    return Number.isFinite(head) ? head % SHARDS : 0;
+  }
+  function normal(sha1) {
+    return sha1.trim().toLowerCase();
+  }
+  async function readShard(kv, index) {
+    try {
+      const raw = await kv.get(shardKey(index));
+      if (!raw) return {};
+      const parsed2 = JSON.parse(raw);
+      return typeof parsed2 === "object" && parsed2 !== null && !Array.isArray(parsed2) ? parsed2 : {};
+    } catch {
+      return {};
+    }
+  }
+  async function writeShard(kv, index, shard) {
+    const kept3 = Object.entries(shard).sort((a, b) => (b[1].touched ?? 0) - (a[1].touched ?? 0)).slice(0, SHARD_ENTRIES);
+    try {
+      await kv.put(shardKey(index), JSON.stringify(Object.fromEntries(kept3)));
+    } catch {
+    }
+  }
+  function validRecord(raw) {
+    const record = raw;
+    if (typeof record?.url !== "string" || typeof record.size !== "number" || typeof record.at !== "number") return null;
+    return {
+      url: record.url,
+      size: record.size,
+      identifier: typeof record.identifier === "string" ? record.identifier : "",
+      name: typeof record.name === "string" ? record.name : "",
+      how: record.how === "crc32" || record.how === "hashed" ? record.how : "sha1",
+      at: record.at,
+      ...record.streamOnly === true ? { streamOnly: true } : {},
+      ...typeof record.sha1 === "string" && /^[0-9a-f]{40}$/.test(record.sha1) ? { sha1: record.sha1 } : {}
+    };
+  }
+  async function failedStreamUrl(kv, sha1, now = Date.now()) {
+    if (!sha1) return null;
+    const entry2 = (await readShard(kv, shardOfSha1(normal(sha1))))[normal(sha1)];
+    if (entry2?.failedAt === void 0 || now - entry2.failedAt >= FAILED_HOLD_MS) return null;
+    return entry2.failedUrl ?? null;
+  }
+  var ABSENT_HOLD_MS = 7 * 24 * 60 * 60 * 1e3;
+  function kept2(entry2) {
+    return entry2?.passed === void 0 ? {} : { passed: entry2.passed };
+  }
+  async function readEntry(kv, sha1) {
+    return sha1 === "" ? void 0 : (await readShard(kv, shardOfSha1(normal(sha1))))[normal(sha1)];
+  }
+  async function passBy(kv, sha1, url, now, say) {
+    const key = normal(sha1);
+    const index = shardOfSha1(key);
+    const shard = await readShard(kv, index);
+    const before = shard[key]?.passed ?? [];
+    const copy = { url, ...say(before.find((held2) => held2.url === url)) };
+    shard[key] = { ...shard[key], passed: [copy, ...before.filter((held2) => held2.url !== url)].slice(0, PASSED_BY_KEPT), touched: now };
+    await writeShard(kv, index, shard);
+    return copy;
+  }
+  async function noteAbsent(kv, sha1, url, now = Date.now(), why = "it was read and is not this game") {
+    if (sha1) await passBy(kv, sha1, url, now, () => ({ until: now + ABSENT_HOLD_MS, why }));
+  }
+  async function knownAbsent(kv, sha1, url, now = Date.now()) {
+    const copy = (await readEntry(kv, sha1))?.passed?.find((held2) => held2.url === url);
+    return copy !== void 0 && copy.tries === void 0 && now < copy.until;
+  }
+  async function noteUnfetched(kv, sha1, url, caught, now = Date.now()) {
+    if (!sha1) return false;
+    const words = (caught instanceof Error ? caught.message : String(caught)).replace(/^plugins: /, "").slice(0, 160);
+    if (isGone(caught)) {
+      await noteAbsent(kv, sha1, url, now, `it is no longer at its address (${words})`);
+      return true;
+    }
+    if (isOverLimit(caught)) {
+      await noteAbsent(kv, sha1, url, now, words);
+      return true;
+    }
+    await passBy(kv, sha1, url, now, (before) => ({ ...waitAfter(before, now), why: words }));
+    return false;
+  }
+  function waitAfter(before, now) {
+    const wait = nextWait(before?.tries === void 0 ? null : { tries: before.tries, until: before.until }, now);
+    return wait.tries > 1 && before?.unread !== void 0 ? { ...wait, unread: before.unread } : wait;
+  }
+  var UNREAD_TRIES = 3;
+  async function noteUnread(kv, sha1, url, why, now = Date.now()) {
+    if (!sha1) return;
+    await passBy(kv, sha1, url, now, (before) => {
+      const wait = waitAfter(before, now);
+      const said = { why: why.slice(0, 160) };
+      if (mayPass(why)) return { ...wait, ...said };
+      const unread = (wait.unread ?? 0) + 1;
+      return unread >= UNREAD_TRIES ? { until: now + ABSENT_HOLD_MS, ...said } : { ...wait, unread, ...said };
+    });
+  }
+  var GIVEN_UP_TRIES = 3;
+  var GIVEN_UP_MS = 24 * 60 * 60 * 1e3;
+  async function givenUp(kv, sha1, url, now = Date.now()) {
+    const copy = (await readEntry(kv, sha1))?.passed?.find((held2) => held2.url === url);
+    if (copy === void 0) return false;
+    return copy.tries === void 0 ? now < copy.until : copy.tries >= GIVEN_UP_TRIES && now < copy.until + GIVEN_UP_MS;
+  }
+  async function forgetUnfetched(kv, sha1, url) {
+    const key = normal(sha1);
+    const index = shardOfSha1(key);
+    const shard = await readShard(kv, index);
+    const entry2 = shard[key];
+    if (entry2?.passed?.some((held2) => held2.url === url) !== true) return;
+    shard[key] = { ...entry2, passed: entry2.passed.filter((held2) => held2.url !== url) };
+    await writeShard(kv, index, shard);
+  }
+  async function passedBy(kv, sha1, url, now = Date.now()) {
+    const copy = (await readEntry(kv, sha1))?.passed?.find((held2) => held2.url === url);
+    if (copy === void 0 || now >= copy.until) return null;
+    const why = copy.why ?? "it is not this game";
+    return copy.tries === void 0 ? why : `it failed ${copy.tries} times in a row, the last with ${why}; it is tried again in ${waitWords(copy.until - now)}`;
+  }
+  async function rememberRemote(kv, sha1, record) {
+    if (!sha1 || record.size <= 0) return false;
+    const key = normal(sha1);
+    const index = shardOfSha1(key);
+    const shard = await readShard(kv, index);
+    const entry2 = shard[key];
+    if (entry2?.failedAt !== void 0 && record.at - entry2.failedAt < FAILED_HOLD_MS && entry2.failedUrl === record.url) return false;
+    shard[key] = { ...kept2(entry2), record, touched: record.at };
+    await writeShard(kv, index, shard);
+    return true;
+  }
+  async function streamGate(kv, sha1, now, about = { platform: "", sample: "" }) {
+    const key = normal(sha1);
+    const index = shardOfSha1(key);
+    const shard = await readShard(kv, index);
+    const entry2 = shard[key];
+    if (entry2 === void 0) return { kind: "open", record: null };
+    if (entry2.failedAt !== void 0 && now - entry2.failedAt < FAILED_HOLD_MS) {
+      return { kind: "held", reason: heldReason(entry2.failedAt, now) };
+    }
+    if (entry2.offeredAt !== void 0 && now - entry2.offeredAt < OFFER_WINDOW_MS) {
+      const failedUrl = entry2.offeredUrl ?? entry2.record?.url;
+      const failed = { ...kept2(entry2), failedAt: now, touched: now, ...failedUrl === void 0 ? {} : { failedUrl } };
+      shard[key] = failed;
+      await writeShard(kv, index, shard);
+      await noteFailure(kv, { platform: about.platform, source: "archive.org stream", reason: "stream failed to open", sample: about.sample, until: now + FAILED_HOLD_MS }, now);
+      return { kind: "held", reason: heldReason(now, now) };
+    }
+    const record = validRecord(entry2.record);
+    return { kind: "open", record: record !== null && now - record.at < REMOTE_TTL_MS ? record : null };
+  }
+  function heldReason(failedAt, now) {
+    const hours = Math.max(1, Math.round((FAILED_HOLD_MS - (now - failedAt)) / 36e5));
+    return `a stream offered for this file a moment ago did not open (Ether asked again instead of reusing it), so for the next ${hours} hour${hours === 1 ? "" : "s"} it is downloaded and verified instead`;
+  }
+  async function noteOffered(kv, sha1, now, url, record) {
+    const key = normal(sha1);
+    const index = shardOfSha1(key);
+    const shard = await readShard(kv, index);
+    const proved = record ?? validRecord(shard[key]?.record) ?? void 0;
+    shard[key] = { ...kept2(shard[key]), ...proved === void 0 ? {} : { record: proved }, offeredAt: now, offeredUrl: url, touched: now };
+    await writeShard(kv, index, shard);
+  }
+
   // src/sources/enroms-disc-files.ts
   var ENROMS_DISC_FILES = {
     "Microsoft - XBOX [T-En] Collection (23-03-2023).zip": [
@@ -7951,8 +8255,8 @@ ${credentials.password}`;
   function zipped(slug, name) {
     return { slug, dat: `${name}.zip`, collection: `${name}.zip`, enabled: true, layout: "zipped" };
   }
-  function disc(slug, dat, collection2, enabled, more = {}) {
-    return { slug, dat, collection: collection2, enabled, layout: "discs", ...more };
+  function disc(slug, dat, collection2, enabled, more2 = {}) {
+    return { slug, dat, collection: collection2, enabled, layout: "discs", ...more2 };
   }
   var ENROMS_COLLECTIONS = [
     zipped("nes", "Nintendo - Famicom [T-En] Collection (30-07-2024)"),
@@ -8319,12 +8623,14 @@ ${credentials.password}`;
   async function readRange2(host, url, offset, length) {
     return (await new RangedFile(host, url).read(`${offset}-${offset + length - 1}`)).bytes;
   }
+  var DIRECTORY_MAX_BYTES = 24 * 1024 * 1024;
   async function directoryOf(file) {
     return await directoryFrom(file, await file.read(`-${TAIL_BYTES}`));
   }
   async function directoryFrom(file, tail) {
     if (!Number.isFinite(tail.total)) throw new Error(`a range of ${file.url} did not say the file's size`);
     const where = centralDirectoryOf(tail.bytes);
+    if (where.size > DIRECTORY_MAX_BYTES) throw new Error(`${file.url} has a directory of ${where.size} bytes, too large to read`);
     const tailStart = tail.total - tail.bytes.length;
     let directory;
     if (where.offset >= tailStart) {
@@ -8335,17 +8641,21 @@ ${credentials.password}`;
     }
     return directoryEntries(directory);
   }
-  async function dataOffsetOf(file, entry2, label) {
-    const header = (await file.read(`${entry2.localOffset}-${entry2.localOffset + 29}`)).bytes;
-    if (header.length < 30 || viewOf(header).getUint32(0, true) !== LOCAL_SIG) throw new Error(`${label}: no local header where the directory says`);
-    return entry2.localOffset + 30 + viewOf(header).getUint16(26, true) + viewOf(header).getUint16(28, true);
+  var EXTRA_BYTES = 1024;
+  async function compressedInto(out, at, file, entry2, label) {
+    const ask2 = Math.min(RANGE_CHUNK_BYTES, 30 + entry2.name.length + EXTRA_BYTES + entry2.compressedSize);
+    const { bytes } = await file.read(`${entry2.localOffset}-${entry2.localOffset + ask2 - 1}`);
+    if (bytes.length < 30 || viewOf(bytes).getUint32(0, true) !== LOCAL_SIG) throw new Error(`${label}: no local header where the directory says`);
+    const start = 30 + viewOf(bytes).getUint16(26, true) + viewOf(bytes).getUint16(28, true);
+    const held2 = bytes.subarray(start, start + entry2.compressedSize);
+    out.set(held2, at);
+    await file.readInto(out, at + held2.length, entry2.localOffset + start + held2.length, entry2.compressedSize - held2.length);
   }
   async function oneEntryZip(file, entry2, inner, label) {
-    const dataOffset = await dataOffsetOf(file, entry2, label);
     const nameBytes = utf8Encode(inner);
     const zip = new Uint8Array(30 + nameBytes.length + entry2.compressedSize + 46 + nameBytes.length + 22);
     writeOneEntryHeaders(zip, entry2, nameBytes, entry2.compressedSize);
-    await file.readInto(zip, 30 + nameBytes.length, dataOffset, entry2.compressedSize);
+    await compressedInto(zip, 30 + nameBytes.length, file, entry2, label);
     return zip;
   }
   async function rangedZipMember(host, blobs, url, member, name) {
@@ -8378,7 +8688,7 @@ ${credentials.password}`;
     }
     if (entry2.method === 0) {
       const data = new Uint8Array(entry2.compressedSize);
-      await file.readInto(data, 0, await dataOffsetOf(file, entry2, member), entry2.compressedSize);
+      await compressedInto(data, 0, file, entry2, member);
       return { blob: await blobs.putTemporary(name, data), size: data.length };
     }
     const zip = await oneEntryZip(file, entry2, "member", member);
@@ -8494,7 +8804,7 @@ ${credentials.password}`;
   }
 
   // src/providers/files-cache.ts
-  var SHARDS = 128;
+  var SHARDS2 = 128;
   var SHARD_BYTES = 512 * 1024;
   var ENTRY_BYTES = 256 * 1024;
   var FILES_TTL_MS = 24 * 60 * 60 * 1e3;
@@ -8505,7 +8815,7 @@ ${credentials.password}`;
       hash ^= identifier.charCodeAt(i);
       hash = Math.imul(hash, 16777619) >>> 0;
     }
-    return hash % SHARDS;
+    return hash % SHARDS2;
   }
   function pointerKey(shard) {
     return `${POINTER_PREFIX}${shard}`;
@@ -9131,13 +9441,15 @@ ${credentials.password}`;
   function setUrl(label, rows = 10) {
     return searchUrl(setQuery(label), rows);
   }
-  function searchUrl(query2, rows) {
+  var SEARCH_MOST = 200;
+  function searchUrl(query2, rows, sort = "") {
     const params = new Query();
     params.set("q", query2);
     for (const field of ["identifier", "title", "format", "size", "publicdate", "addeddate", "files_count"]) {
       params.append("fl[]", field);
     }
-    params.set("rows", String(Math.max(1, Math.min(rows, 200))));
+    params.set("rows", String(Math.max(1, Math.min(rows, SEARCH_MOST))));
+    if (sort !== "") params.append("sort[]", sort);
     params.set("page", "1");
     params.set("output", "json");
     return `${SEARCH_URL}?${params.toString()}`;
@@ -9485,7 +9797,7 @@ ${credentials.password}`;
      * an item only signed-in users may download; Ether keeps the account on that redirect (#688).
      * Throws on a refusal or a failed read.
      */
-    async members(identifier, archive) {
+    async members(identifier, archive, { checksums = true } = {}) {
       const url = `${downloadUrl(identifier, archive)}/`;
       let response;
       try {
@@ -9504,7 +9816,7 @@ ${credentials.password}`;
       }
       if (response.status >= 400) throw new ArchiveOrgError(`${url} answered ${response.status}`, response.status === 429 || response.status >= 500);
       const listed = parseArchiveListing(response.bodyBase64 ? utf8Decode(decode(response.bodyBase64)) : response.body);
-      if (!listed.some((member) => looseMember(member.name))) return listed;
+      if (!checksums || !listed.some((member) => looseMember(member.name))) return listed;
       try {
         return await rangedZipFiles(this.host, downloadUrl(identifier, archive));
       } catch {
@@ -11954,7 +12266,12 @@ ${zip}`;
           const ref2 = await this.blobs.putText(`collections-${platformSlug}.json`, JSON.stringify(index));
           await this.kv.put(collectionKey(platformSlug), ref2);
         }
-        await this.writeBuckets(platformSlug, buckets, digests, images, packed, { builtAt: index.builtAt, partial, archives: archives.length, without: options.without ?? [] });
+        await this.writeBuckets(platformSlug, buckets, digests, images, packed, {
+          builtAt: index.builtAt,
+          partial,
+          archives: archives.length,
+          without: options.without ?? []
+        });
         return index;
       }
       if (!partial) await this.kv.put(collectionKey(platformSlug), JSON.stringify(index));
@@ -12073,6 +12390,11 @@ ${zip}`;
       const without = at === null ? [] : (await this.lookupRecord(platformSlug))?.without ?? [];
       if (without.includes("account") && await signedIn()) return 0;
       return at !== null && without.includes("search") ? at - WITHOUT_SEARCH_MS : at;
+    }
+    /** What the published index says, by its pieces: the same for one built again from sets that did not change. */
+    async contents(platformSlug) {
+      const { query: query2, refs, digests, images, packed, packedNames } = await this.lookupRecord(platformSlug) ?? {};
+      return JSON.stringify([query2, refs, digests, images, packed, packedNames]);
     }
     /**
      * The archive this platform's index holds for one lookup key, from its bucket blob.
@@ -12429,6 +12751,17 @@ ${zip}`;
     async dropEvicted(platformSlug, caught) {
       if (blobGone(caught)) await Promise.resolve(this.kv.delete(lookupRefsKey(platformSlug))).catch(() => void 0);
     }
+    /** Forget a platform's index when the cache holds only part of it, so that it is built again. */
+    async dropPartlyEvicted(platformSlug, blobs) {
+      const record = await this.lookupRecord(platformSlug);
+      for (const ref2 of [...record?.refs ?? [], ...record?.digests ?? [], ...record?.packed ?? []].filter(Boolean)) {
+        try {
+          await blobs.touch(ref2);
+        } catch (caught) {
+          if (blobGone(caught)) return await this.forgetEvicted(platformSlug);
+        }
+      }
+    }
     /** Drop a platform's set-index pointers whose blob the cache evicted, so the next build makes one. */
     async forgetEvicted(platformSlug) {
       await Promise.resolve(this.kv.delete(collectionKey(platformSlug))).catch(() => void 0);
@@ -12510,8 +12843,7 @@ ${zip}`;
     return `https://archive.org/download/${escape2(identifier)}/${escape2(name)}`;
   }
   function blobGone(caught) {
-    const message = caught instanceof Error ? caught.message : String(caught);
-    return /not found/i.test(message);
+    return /not found/i.test(String(caught?.message ?? caught));
   }
   function titleAloneMayAnswer(names2) {
     return !names2.some(isRomhackingName);
@@ -12548,288 +12880,6 @@ ${zip}`;
       return null;
     }
     return null;
-  }
-
-  // src/sources/disc-files.ts
-  var SHEET = /\.(?:cue|ccd|gdi)$/i;
-  var DISC_FILE = /\(Track \d+\)|\.(?:cue|ccd|gdi|iso|chd|cdi|img|mds)$/i;
-  var FLUX_TRACK = /\d{2}\.[01]\.raw$/i;
-  function sheetStem(sheet) {
-    return sheet.replace(SHEET, "");
-  }
-
-  // src/sources/health-log.ts
-  var HEALTH_FAILURES_KEY = "health:v1:failures";
-  var MAX_GROUPS = 60;
-  var MAX_AGE_MS = 14 * 24 * 60 * 60 * 1e3;
-  var MAX_LOG_BYTES = 16 * 1024;
-  var MAX_SAMPLE = 80;
-  function parse(raw) {
-    if (raw === null || raw === "") return [];
-    try {
-      const parsed2 = JSON.parse(raw);
-      if (!Array.isArray(parsed2?.e)) return [];
-      return parsed2.e.filter(
-        (entry2) => Array.isArray(entry2) && entry2.length === 8 && typeof entry2[0] === "string" && typeof entry2[1] === "string" && typeof entry2[2] === "string" && [3, 4, 5, 6].every((at) => typeof entry2[at] === "number") && typeof entry2[7] === "string"
-      );
-    } catch {
-      return [];
-    }
-  }
-  async function readFailures(kv, now = Date.now()) {
-    const stored = parse(await kv.get(HEALTH_FAILURES_KEY));
-    return stored.filter((entry2) => now - entry2[5] < MAX_AGE_MS).sort((a, b) => b[5] - a[5]).map(([platform2, source, reason, count6, first, last, until, sample]) => ({
-      platform: platform2,
-      source,
-      reason,
-      count: count6,
-      first,
-      last,
-      until: until > 0 ? until : null,
-      sample
-    }));
-  }
-  function boundedLog(entries, now) {
-    const kept3 = entries.filter((entry2) => now - entry2[5] < MAX_AGE_MS).sort((a, b) => b[5] - a[5]).slice(0, MAX_GROUPS);
-    let text4 = JSON.stringify({ e: kept3 });
-    while (kept3.length > 0 && text4.length > MAX_LOG_BYTES) {
-      kept3.pop();
-      text4 = JSON.stringify({ e: kept3 });
-    }
-    return text4;
-  }
-  function clip(text4, max) {
-    const flat = text4.replace(/\s+/g, " ").trim();
-    return flat.length <= max ? flat : `${flat.slice(0, max - 1)}\u2026`;
-  }
-  async function noteFailures(kv, notes, now = Date.now()) {
-    if (notes.length === 0) return;
-    try {
-      const entries = parse(await kv.get(HEALTH_FAILURES_KEY));
-      for (const note2 of notes) {
-        const platform2 = clip(note2.platform, 40);
-        const source = clip(note2.source, 40);
-        const reason = clip(note2.reason, 60);
-        const sample = note2.sample === void 0 ? "" : clip(note2.sample, MAX_SAMPLE);
-        const until = note2.until !== void 0 && Number.isFinite(note2.until) ? note2.until : 0;
-        const count6 = Math.max(1, Math.floor(note2.count ?? 1));
-        const held2 = entries.find((entry2) => entry2[0] === platform2 && entry2[1] === source && entry2[2] === reason);
-        if (held2 === void 0) {
-          entries.push([platform2, source, reason, count6, now, now, until, sample]);
-        } else {
-          held2[3] += count6;
-          held2[5] = now;
-          if (note2.until !== void 0) held2[6] = until;
-          if (sample !== "") held2[7] = sample;
-        }
-      }
-      await kv.put(HEALTH_FAILURES_KEY, boundedLog(entries, now));
-    } catch {
-    }
-  }
-  async function noteFailure(kv, note2, now = Date.now()) {
-    await noteFailures(kv, [note2], now);
-  }
-  async function clearFailure(kv, platform2, source, now = Date.now()) {
-    try {
-      const entries = parse(await kv.get(HEALTH_FAILURES_KEY));
-      const kept3 = entries.filter((entry2) => entry2[0] !== platform2 || entry2[1] !== source);
-      if (kept3.length < entries.length) await kv.put(HEALTH_FAILURES_KEY, boundedLog(kept3, now));
-    } catch {
-    }
-  }
-  function sourceOfHost(host) {
-    const name = host.toLowerCase();
-    if (name === "archive.org" || name.endsWith(".archive.org") || name.endsWith(".us.archive.org")) return "archive.org";
-    if (name.includes("minerva")) return "Minerva";
-    if (name.endsWith("playstation.net") || name.includes("nopaystation")) return "NoPayStation";
-    if (name.endsWith("github.com") || name.endsWith("githubusercontent.com")) return "GitHub";
-    return name;
-  }
-  function httpFailuresIn(text4) {
-    const out = /* @__PURE__ */ new Map();
-    const add = (source, status) => {
-      if (status >= 400 && status <= 599) out.set(`${source}|HTTP ${status}`, { source, reason: `HTTP ${status}` });
-    };
-    for (const note2 of text4.split(" \xB7 ")) {
-      for (const match of note2.matchAll(/https?:\/\/([a-z0-9.-]+)[^\s]* answered (\d{3})\b/gi)) add(sourceOfHost(match[1]), Number(match[2]));
-      for (const match of note2.matchAll(/fetchToCache HTTP (\d{3})\b/g)) add(/minerva/i.test(note2) ? "Minerva" : "archive.org", Number(match[1]));
-    }
-    return [...out.values()];
-  }
-
-  // src/sources/remote-streams.ts
-  var PASSED_BY_KEPT = 6;
-  var SHARDS2 = 64;
-  var SHARD_ENTRIES = 48;
-  var REMOTE_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
-  var OFFER_WINDOW_MS = 4 * 60 * 1e3;
-  var FAILED_HOLD_MS = 6 * 60 * 60 * 1e3;
-  var PREFIX = "remote:v3:";
-  function shardKey(index) {
-    return `${PREFIX}${index}`;
-  }
-  function shardOfSha1(sha1) {
-    const head = Number.parseInt(sha1.slice(0, 4), 16);
-    return Number.isFinite(head) ? head % SHARDS2 : 0;
-  }
-  function normal(sha1) {
-    return sha1.trim().toLowerCase();
-  }
-  async function readShard(kv, index) {
-    try {
-      const raw = await kv.get(shardKey(index));
-      if (!raw) return {};
-      const parsed2 = JSON.parse(raw);
-      return typeof parsed2 === "object" && parsed2 !== null && !Array.isArray(parsed2) ? parsed2 : {};
-    } catch {
-      return {};
-    }
-  }
-  async function writeShard(kv, index, shard) {
-    const kept3 = Object.entries(shard).sort((a, b) => (b[1].touched ?? 0) - (a[1].touched ?? 0)).slice(0, SHARD_ENTRIES);
-    try {
-      await kv.put(shardKey(index), JSON.stringify(Object.fromEntries(kept3)));
-    } catch {
-    }
-  }
-  function validRecord(raw) {
-    const record = raw;
-    if (typeof record?.url !== "string" || typeof record.size !== "number" || typeof record.at !== "number") return null;
-    return {
-      url: record.url,
-      size: record.size,
-      identifier: typeof record.identifier === "string" ? record.identifier : "",
-      name: typeof record.name === "string" ? record.name : "",
-      how: record.how === "crc32" || record.how === "hashed" ? record.how : "sha1",
-      at: record.at,
-      ...record.streamOnly === true ? { streamOnly: true } : {},
-      ...typeof record.sha1 === "string" && /^[0-9a-f]{40}$/.test(record.sha1) ? { sha1: record.sha1 } : {}
-    };
-  }
-  async function failedStreamUrl(kv, sha1, now = Date.now()) {
-    if (!sha1) return null;
-    const entry2 = (await readShard(kv, shardOfSha1(normal(sha1))))[normal(sha1)];
-    if (entry2?.failedAt === void 0 || now - entry2.failedAt >= FAILED_HOLD_MS) return null;
-    return entry2.failedUrl ?? null;
-  }
-  var ABSENT_HOLD_MS = 7 * 24 * 60 * 60 * 1e3;
-  function kept2(entry2) {
-    return entry2?.passed === void 0 ? {} : { passed: entry2.passed };
-  }
-  async function readEntry(kv, sha1) {
-    return sha1 === "" ? void 0 : (await readShard(kv, shardOfSha1(normal(sha1))))[normal(sha1)];
-  }
-  async function passBy(kv, sha1, url, now, say) {
-    const key = normal(sha1);
-    const index = shardOfSha1(key);
-    const shard = await readShard(kv, index);
-    const before = shard[key]?.passed ?? [];
-    const copy = { url, ...say(before.find((held2) => held2.url === url)) };
-    shard[key] = { ...shard[key], passed: [copy, ...before.filter((held2) => held2.url !== url)].slice(0, PASSED_BY_KEPT), touched: now };
-    await writeShard(kv, index, shard);
-    return copy;
-  }
-  async function noteAbsent(kv, sha1, url, now = Date.now(), why = "it was read and is not this game") {
-    if (sha1) await passBy(kv, sha1, url, now, () => ({ until: now + ABSENT_HOLD_MS, why }));
-  }
-  async function knownAbsent(kv, sha1, url, now = Date.now()) {
-    const copy = (await readEntry(kv, sha1))?.passed?.find((held2) => held2.url === url);
-    return copy !== void 0 && copy.tries === void 0 && now < copy.until;
-  }
-  async function noteUnfetched(kv, sha1, url, caught, now = Date.now()) {
-    if (!sha1) return false;
-    const words = (caught instanceof Error ? caught.message : String(caught)).replace(/^plugins: /, "").slice(0, 160);
-    if (isGone(caught)) {
-      await noteAbsent(kv, sha1, url, now, `it is no longer at its address (${words})`);
-      return true;
-    }
-    if (isOverLimit(caught)) {
-      await noteAbsent(kv, sha1, url, now, words);
-      return true;
-    }
-    await passBy(kv, sha1, url, now, (before) => ({ ...waitAfter(before, now), why: words }));
-    return false;
-  }
-  function waitAfter(before, now) {
-    const wait = nextWait(before?.tries === void 0 ? null : { tries: before.tries, until: before.until }, now);
-    return wait.tries > 1 && before?.unread !== void 0 ? { ...wait, unread: before.unread } : wait;
-  }
-  var UNREAD_TRIES = 3;
-  async function noteUnread(kv, sha1, url, why, now = Date.now()) {
-    if (!sha1) return;
-    await passBy(kv, sha1, url, now, (before) => {
-      const wait = waitAfter(before, now);
-      const said = { why: why.slice(0, 160) };
-      if (mayPass(why)) return { ...wait, ...said };
-      const unread = (wait.unread ?? 0) + 1;
-      return unread >= UNREAD_TRIES ? { until: now + ABSENT_HOLD_MS, ...said } : { ...wait, unread, ...said };
-    });
-  }
-  var GIVEN_UP_TRIES = 3;
-  var GIVEN_UP_MS = 24 * 60 * 60 * 1e3;
-  async function givenUp(kv, sha1, url, now = Date.now()) {
-    const copy = (await readEntry(kv, sha1))?.passed?.find((held2) => held2.url === url);
-    if (copy === void 0) return false;
-    return copy.tries === void 0 ? now < copy.until : copy.tries >= GIVEN_UP_TRIES && now < copy.until + GIVEN_UP_MS;
-  }
-  async function forgetUnfetched(kv, sha1, url) {
-    const key = normal(sha1);
-    const index = shardOfSha1(key);
-    const shard = await readShard(kv, index);
-    const entry2 = shard[key];
-    if (entry2?.passed?.some((held2) => held2.url === url) !== true) return;
-    shard[key] = { ...entry2, passed: entry2.passed.filter((held2) => held2.url !== url) };
-    await writeShard(kv, index, shard);
-  }
-  async function passedBy(kv, sha1, url, now = Date.now()) {
-    const copy = (await readEntry(kv, sha1))?.passed?.find((held2) => held2.url === url);
-    if (copy === void 0 || now >= copy.until) return null;
-    const why = copy.why ?? "it is not this game";
-    return copy.tries === void 0 ? why : `it failed ${copy.tries} times in a row, the last with ${why}; it is tried again in ${waitWords(copy.until - now)}`;
-  }
-  async function rememberRemote(kv, sha1, record) {
-    if (!sha1 || record.size <= 0) return false;
-    const key = normal(sha1);
-    const index = shardOfSha1(key);
-    const shard = await readShard(kv, index);
-    const entry2 = shard[key];
-    if (entry2?.failedAt !== void 0 && record.at - entry2.failedAt < FAILED_HOLD_MS && entry2.failedUrl === record.url) return false;
-    shard[key] = { ...kept2(entry2), record, touched: record.at };
-    await writeShard(kv, index, shard);
-    return true;
-  }
-  async function streamGate(kv, sha1, now, about = { platform: "", sample: "" }) {
-    const key = normal(sha1);
-    const index = shardOfSha1(key);
-    const shard = await readShard(kv, index);
-    const entry2 = shard[key];
-    if (entry2 === void 0) return { kind: "open", record: null };
-    if (entry2.failedAt !== void 0 && now - entry2.failedAt < FAILED_HOLD_MS) {
-      return { kind: "held", reason: heldReason(entry2.failedAt, now) };
-    }
-    if (entry2.offeredAt !== void 0 && now - entry2.offeredAt < OFFER_WINDOW_MS) {
-      const failedUrl = entry2.offeredUrl ?? entry2.record?.url;
-      const failed = { ...kept2(entry2), failedAt: now, touched: now, ...failedUrl === void 0 ? {} : { failedUrl } };
-      shard[key] = failed;
-      await writeShard(kv, index, shard);
-      await noteFailure(kv, { platform: about.platform, source: "archive.org stream", reason: "stream failed to open", sample: about.sample, until: now + FAILED_HOLD_MS }, now);
-      return { kind: "held", reason: heldReason(now, now) };
-    }
-    const record = validRecord(entry2.record);
-    return { kind: "open", record: record !== null && now - record.at < REMOTE_TTL_MS ? record : null };
-  }
-  function heldReason(failedAt, now) {
-    const hours = Math.max(1, Math.round((FAILED_HOLD_MS - (now - failedAt)) / 36e5));
-    return `a stream offered for this file a moment ago did not open (Ether asked again instead of reusing it), so for the next ${hours} hour${hours === 1 ? "" : "s"} it is downloaded and verified instead`;
-  }
-  async function noteOffered(kv, sha1, now, url, record) {
-    const key = normal(sha1);
-    const index = shardOfSha1(key);
-    const shard = await readShard(kv, index);
-    const proved = record ?? validRecord(shard[key]?.record) ?? void 0;
-    shard[key] = { ...kept2(shard[key]), ...proved === void 0 ? {} : { record: proved }, offeredAt: now, offeredUrl: url, touched: now };
-    await writeShard(kv, index, shard);
   }
 
   // src/sources/trusted.ts
@@ -12984,6 +13034,9 @@ ${zip}`;
       return /* @__PURE__ */ new Set();
     }
   }
+  async function xisoSets(_host, platformSlug) {
+    return XISO_SETS[platformSlug] ?? [];
+  }
   function trustedKey(sha1) {
     return `trusted:v1:${sha1.toLowerCase()}`;
   }
@@ -13007,6 +13060,30 @@ ${zip}`;
     }
     await host.kv.delete(trustedKey(sha1));
     return null;
+  }
+  function archiveOrigin(archive) {
+    return `${archive.identifier}/${archive.name}`;
+  }
+
+  // src/sources/disc-archive.ts
+  async function discArchive(host, disc2) {
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    const indexer = new CollectionIndexer(host.kv, { blobs });
+    const names2 = { title: disc2.title, rom: disc2.sheet, platformSlug: disc2.platformSlug };
+    let trusted = null;
+    let chosen = null;
+    for (const key of wantedKeys(disc2.title, disc2.sheet)) {
+      for (const archive of await indexer.candidates(disc2.platformSlug, key, blobs).catch(() => [])) {
+        if (!isZip(archive.name) || !(archive.size > 0)) continue;
+        if (trustedArchive(names2, archive.name) !== null) continue;
+        trusted ??= await trustedSets(host, disc2.platformSlug);
+        if (!trusted.has(archive.identifier)) continue;
+        if (await beyondAccount(host, archive.identifier)) continue;
+        if (chosen === null || archive.published > chosen.published) chosen = archive;
+      }
+      if (chosen !== null) break;
+    }
+    return chosen === null ? null : { identifier: chosen.identifier, name: chosen.name, size: chosen.size, url: archiveUrl(chosen) };
   }
 
   // src/sources/whole-archive.ts
@@ -13042,25 +13119,6 @@ ${zip}`;
   async function wholeCandidate(host, game) {
     const sheet = wholeSheet(game.platformSlug, game.roms);
     return sheet === null ? null : await discArchive(host, { platformSlug: game.platformSlug, title: game.title, sheet });
-  }
-  async function discArchive(host, disc2) {
-    const blobs = new BlobStore(host, LIBRARY_KEY);
-    const indexer = new CollectionIndexer(host.kv, { blobs });
-    const names2 = { title: disc2.title, rom: disc2.sheet, platformSlug: disc2.platformSlug };
-    let trusted = null;
-    let chosen = null;
-    for (const key of wantedKeys(disc2.title, disc2.sheet)) {
-      for (const archive of await indexer.candidates(disc2.platformSlug, key, blobs).catch(() => [])) {
-        if (!isZip(archive.name) || !(archive.size > 0)) continue;
-        if (trustedArchive(names2, archive.name) !== null) continue;
-        trusted ??= await trustedSets(host, disc2.platformSlug);
-        if (!trusted.has(archive.identifier)) continue;
-        if (await beyondAccount(host, archive.identifier)) continue;
-        if (chosen === null || archive.published > chosen.published) chosen = archive;
-      }
-      if (chosen !== null) break;
-    }
-    return chosen === null ? null : { identifier: chosen.identifier, name: chosen.name, size: chosen.size, url: archiveUrl(chosen) };
   }
   async function heldWhole(host, platformSlug, setName) {
     const key = wholeKey(platformSlug, setName);
@@ -13209,1467 +13267,6 @@ ${zip}`;
     return { kind: "game" };
   }
 
-  // src/intake/provider-options.ts
-  async function providerOptions(host) {
-    if (host.settings === void 0) return { settings: {} };
-    let all;
-    try {
-      const raw = await host.settings.get();
-      all = typeof raw === "object" && raw !== null ? raw : {};
-    } catch {
-      return { settings: {} };
-    }
-    return { enabled: enabledSources(all), settings: {} };
-  }
-
-  // src/intake/request.ts
-  function safeJson(text4) {
-    try {
-      return JSON.parse(text4);
-    } catch {
-      return {};
-    }
-  }
-  function firstString(...values) {
-    for (const value of values) {
-      if (typeof value === "string" && value.trim() !== "") return value;
-    }
-    return "";
-  }
-  function itemIdOf(body) {
-    return String(body?.item?.id ?? "");
-  }
-  function gameIdOf(body) {
-    const match = /^game\.[^.]+\.(\d+)$/.exec(itemIdOf(body));
-    return match === null ? null : Number(match[1]);
-  }
-  function requestTitle(body) {
-    const parsed2 = body;
-    return firstString(parsed2?.item?.title, parsed2?.title, parsed2?.item?.sortTitle, parsed2?.sortTitle);
-  }
-  var JOB_LABEL_BYTES = 1024;
-  function jobLabel(text4) {
-    let label = text4.trim().replace(/\s+/g, " ");
-    if (utf8Encode(label).length <= JOB_LABEL_BYTES) return label;
-    const chars = Array.from(label);
-    while (chars.length > 0 && utf8Encode(`${chars.join("")}\u2026`).length > JOB_LABEL_BYTES) chars.pop();
-    label = `${chars.join("")}\u2026`;
-    return label;
-  }
-
-  // src/intake/disc-chd.ts
-  var CHD_PLATFORMS = /* @__PURE__ */ new Set(["psx", "saturn", "dc", "turbografx-cd", "neo-geo-cd", "3do", "psp"]);
-  var IMAGE_CHD_PLATFORMS = /* @__PURE__ */ new Set(["psp"]);
-  function chdStandIn(platformSlug, files) {
-    if (IMAGE_CHD_PLATFORMS.has(platformSlug)) return files.length === 1 && /\.iso$/i.test(files[0].rom) ? files[0] : null;
-    const sheet = wholeSheet(platformSlug, files.map((file) => file.rom));
-    return files.find((file) => file.rom === sheet) ?? null;
-  }
-  var CHD_TAG = "MComprHD";
-  async function discChd(host, game) {
-    const chosen = await chooseChd(host, game);
-    return chosen === null || "why" in chosen ? null : chosen;
-  }
-  async function chooseChd(host, game) {
-    if (!CHD_PLATFORMS.has(game.platformSlug)) return null;
-    const standIn = chdStandIn(game.platformSlug, game.files);
-    const sheet = standIn?.rom ?? null;
-    const sheetSha1 = standIn?.sha1.trim().toLowerCase() ?? "";
-    if (sheet === null || !/^[0-9a-f]{40}$/.test(sheetSha1)) return null;
-    const { enabled } = await providerOptions(host);
-    if (enabled !== void 0 && !enabled.includes("archive_org")) return null;
-    const stem2 = (IMAGE_CHD_PLATFORMS.has(game.platformSlug) ? sheet.replace(/\.iso$/i, "") : sheetStem(sheet)).toLowerCase();
-    const blobs = new BlobStore(host, LIBRARY_KEY);
-    const indexer = new CollectionIndexer(host.kv, { blobs });
-    let trusted = null;
-    let chosen = null;
-    for (const key of wantedKeys(game.title, sheet)) {
-      for (const image of await indexer.discImages(game.platformSlug, key, blobs).catch(() => [])) {
-        if (baseOf(image.name).replace(/\.chd$/i, "").toLowerCase() !== stem2 || !(image.size > 0)) continue;
-        trusted ??= await trustedSets(host, game.platformSlug);
-        if (!trusted.has(image.identifier)) continue;
-        if (await beyondAccount(host, image.identifier)) continue;
-        if (chosen === null || image.published > chosen.published) chosen = image;
-      }
-      if (chosen !== null) break;
-    }
-    if (chosen === null) return null;
-    const url = itemFileUrl(chosen.identifier, chosen.name);
-    const passed = await passedBy(host.kv, sheetSha1, url);
-    if (passed !== null) return { why: `${originOf(chosen)}: ${passed}` };
-    if (!await jobFetches(host, chosen.size)) return null;
-    return { identifier: chosen.identifier, name: chosen.name, url, size: chosen.size };
-  }
-  function listedChd(chd) {
-    return { name: baseOf(chd.name), size: chd.size, chd: true };
-  }
-  function chdKey(sheetSha1) {
-    return `${trustedKey("")}chd:${sheetSha1.trim().toLowerCase()}`;
-  }
-  async function heldChd(host, sheetSha1, chosen) {
-    let copy = null;
-    try {
-      const raw = await host.kv.get(chdKey(sheetSha1));
-      copy = raw === null ? null : JSON.parse(raw);
-    } catch {
-      copy = null;
-    }
-    if (copy === null || typeof copy.blob !== "string" || typeof copy.size !== "number") return null;
-    if (copy.origin !== originOf(chosen) || copy.size !== chosen.size) return null;
-    try {
-      if (toBytes(await host.cache.read(copy.blob, { offset: 0, length: 1 })).length > 0) return copy;
-    } catch {
-    }
-    await host.kv.delete(chdKey(sheetSha1));
-    return null;
-  }
-  async function chdSource(host, game, id = CHD_SOURCE) {
-    const chosen = await chooseChd(host, game);
-    if (chosen === null || "why" in chosen) {
-      const why = chosen === null ? "no trusted set's CHD is this disc now" : chosen.why;
-      return { sources: [], reasons: [`${game.title}: ${why}, so it is listed as its files again; sync the library to download it`] };
-    }
-    const held2 = await heldChd(host, sheetSha1Of(game), chosen);
-    if (held2 !== null) {
-      return {
-        sources: [
-          {
-            id,
-            origin: "listed",
-            pattern: "download",
-            mime: "application/octet-stream",
-            size: held2.size,
-            blobRef: held2.blob,
-            label: `from a trusted r-Roms set, ${held2.origin}, whole: the disc as one CHD, matched by name, not by the catalogue's checksums`
-          }
-        ],
-        reasons: [`${held2.origin} is served whole as listed: r-Roms names its set and its name is the disc's (ADR-0070)`]
-      };
-    }
-    return {
-      sources: [],
-      pending: true,
-      retryInMs: 5e3,
-      job: "/ether/job/prepare-item",
-      label: jobLabel(`Downloading ${baseOf(chosen.name)}, the listed copy of ${game.title}`),
-      platformSlug: game.platformSlug,
-      item: baseOf(chosen.name),
-      reasons: [`${originOf(chosen)} (${chosen.size} bytes) is being fetched to serve whole`]
-    };
-  }
-  async function prepareChd(host, game) {
-    const chosen = await chooseChd(host, game);
-    if (chosen === null) return { ready: false, note: `${game.title}: no trusted set's CHD is this disc now`, passed: true };
-    if ("why" in chosen) return { ready: false, note: chosen.why, passed: true };
-    const { note: note2, held: held2 } = await fetchChd(host, game.title, sheetSha1Of(game), chosen);
-    return { ready: held2, note: note2, passed: await passedBy(host.kv, sheetSha1Of(game), chosen.url) !== null };
-  }
-  async function fetchChd(host, title, sheetSha1, chosen) {
-    const origin = originOf(chosen);
-    if (await heldChd(host, sheetSha1, chosen) !== null) return { note: `${origin}: already held`, held: true, absent: false };
-    const blobs = new BlobStore(host, LIBRARY_KEY);
-    let fetched;
-    let header;
-    try {
-      fetched = await blobs.fetch(chosen.url, baseOf(chosen.name));
-      header = toBytes(await host.cache.read(fetched.blob, { offset: 0, length: 32 }));
-    } catch (caught) {
-      await noteRefusal(host.kv, chosen.url, caught);
-      const gone = await noteUnfetched(host.kv, sheetSha1, chosen.url, caught);
-      const note3 = `${origin}: ${caught instanceof Error ? caught.message : String(caught)}`;
-      console.log(`[chd] ${title}: ${note3}`);
-      return { note: note3, held: false, absent: gone || await givenUp(host.kv, sheetSha1, chosen.url) };
-    }
-    const why = fetched.size !== chosen.size ? `its ${fetched.size} bytes are not the ${chosen.size} the index lists` : utf8Decode(header.subarray(0, 8)) !== CHD_TAG ? "it does not begin with a CHD's tag" : null;
-    if (why !== null) {
-      await noteAbsent(host.kv, sheetSha1, chosen.url);
-      await blobs.discard([fetched.blob], "a trusted set's CHD that is not one").catch(() => []);
-      const note3 = `${origin}: ${why}; noted absent, so ${title} is listed as its files again`;
-      console.log(`[chd] ${title}: ${note3}`);
-      return { note: note3, held: false, absent: true };
-    }
-    const copy = { blob: fetched.blob, size: fetched.size, name: baseOf(chosen.name), mime: "application/octet-stream", origin, at: (/* @__PURE__ */ new Date()).toISOString() };
-    await host.kv.put(chdKey(sheetSha1), JSON.stringify(copy));
-    await forgetUnfetched(host.kv, sheetSha1, chosen.url);
-    noteKept(copy.blob);
-    const note2 = `${origin}: ${fetched.size} bytes, a CHD${codecsOf(header)}, served whole as listed`;
-    console.log(`[chd] ${title}: ${note2}`);
-    return { note: note2, held: true, absent: false };
-  }
-  function codecsOf(header) {
-    if (header.length < 32 || new DataView(header.buffer, header.byteOffset, header.byteLength).getUint32(12) !== 5) return "";
-    const tags = [];
-    for (let at = 16; at < 32; at += 4) {
-      const tag = utf8Decode(header.subarray(at, at + 4));
-      if (/^[a-z0-9]{4}$/.test(tag)) tags.push(tag);
-    }
-    return tags.length === 0 ? "" : ` (v5, ${tags.join(", ")})`;
-  }
-  function sheetSha1Of(game) {
-    return chdStandIn(game.platformSlug, game.files)?.sha1.trim().toLowerCase() ?? "";
-  }
-  function originOf(chd) {
-    return `${chd.identifier}/${chd.name}`;
-  }
-
-  // src/intake/chd-set.ts
-  var CHD_SET_PLATFORMS = new Set([...CHD_PLATFORMS].filter((slug) => !IMAGE_CHD_PLATFORMS.has(slug)));
-  var stemsOf = /* @__PURE__ */ new WeakMap();
-  function chdsByStem(images) {
-    const made = stemsOf.get(images);
-    if (made !== void 0) return made;
-    const byStem = /* @__PURE__ */ new Map();
-    for (const image of images) {
-      if (!/\.chd$/i.test(image.name)) continue;
-      const stem2 = baseOf(image.name).slice(0, -".chd".length).toLowerCase();
-      const same = byStem.get(stem2);
-      if (same === void 0) byStem.set(stem2, [image]);
-      else same.push(image);
-    }
-    stemsOf.set(images, byStem);
-    return byStem;
-  }
-  async function chdSetSource(host, platformSlug) {
-    if (!CHD_SET_PLATFORMS.has(platformSlug)) return null;
-    const { enabled } = await providerOptions(host);
-    if (enabled !== void 0 && !enabled.includes("archive_org")) return null;
-    const blobs = new BlobStore(host, LIBRARY_KEY);
-    const images = await new CollectionIndexer(host.kv, { blobs }).allDiscImages(platformSlug, blobs).catch(() => []);
-    const byStem = chdsByStem(images);
-    if (byStem.size === 0) return null;
-    return { platformSlug, byStem, trusted: await trustedSets(host, platformSlug), host };
-  }
-  async function chdSetPlan(source, game) {
-    const discs = numberedDiscs(game.parts);
-    if (discs.length < 2) return null;
-    let files = 0;
-    for (const [at, disc2] of discs.entries()) {
-      if (disc2.disc !== at + 1 || disc2.title === null) return null;
-      files += disc2.files.length;
-    }
-    if (files !== game.parts.length) return null;
-    const plan = [];
-    for (const disc2 of discs) {
-      const sheetName = wholeSheet(source.platformSlug, disc2.files.map((file) => file.rom));
-      const sheet = disc2.files.find((file) => file.rom === sheetName);
-      const sheetSha1 = sheet?.sha1.trim().toLowerCase() ?? "";
-      if (sheet === void 0 || !/^[0-9a-f]{40}$/.test(sheetSha1)) return null;
-      let chosen = null;
-      for (const image of source.byStem.get(sheetStem(sheet.rom).toLowerCase()) ?? []) {
-        if (!(image.size > 0) || image.crc32 === void 0 || !/^[0-9a-f]{8}$/.test(image.crc32) || !source.trusted.has(image.identifier)) continue;
-        if (chosen === null || image.published > chosen.published) chosen = image;
-      }
-      if (chosen === null || !await jobFetches(source.host, chosen.size)) return null;
-      if (await givenUp(source.host.kv, sheetSha1, itemFileUrl(chosen.identifier, chosen.name))) return null;
-      plan.push({ disc: disc2.disc, sheet: sheet.rom, sheetSha1, identifier: chosen.identifier, path: chosen.name, size: chosen.size, crc32: chosen.crc32 });
-    }
-    return plan;
-  }
-  function chdFileName(disc2) {
-    return baseOf(disc2.path);
-  }
-  function chdSetKey(platformSlug, gameId) {
-    return `chd-set:v1:game:${platformSlug}:${gameId}`;
-  }
-  async function recordChdSet(host, platformSlug, gameId, record) {
-    const key = chdSetKey(platformSlug, gameId);
-    const before = await host.kv.get(key);
-    const after = record === null ? null : JSON.stringify(record);
-    if (before === after) return;
-    if (after === null) await host.kv.delete(key);
-    else await host.kv.put(key, after);
-  }
-  async function publishedChdSet(host, platformSlug, gameId) {
-    if (!CHD_SET_PLATFORMS.has(platformSlug)) return null;
-    try {
-      const record = JSON.parse(await host.kv.get(chdSetKey(platformSlug, gameId)) ?? "null");
-      return record !== null && typeof record.size === "number" && record.size > 0 ? { size: record.size } : null;
-    } catch {
-      return null;
-    }
-  }
-  function chdSetAbsentKey(platformSlug) {
-    return `chd-set:v1:absent:${platformSlug}`;
-  }
-  async function noteChdSetAbsent(host, platformSlug) {
-    const count6 = Number(await host.kv.get(chdSetAbsentKey(platformSlug)) ?? "0");
-    await host.kv.put(chdSetAbsentKey(platformSlug), String((Number.isFinite(count6) ? count6 : 0) + 1));
-  }
-  async function chdSetsToken(host, platformSlug) {
-    if (!CHD_SET_PLATFORMS.has(platformSlug)) return null;
-    const { enabled } = await providerOptions(host);
-    if (enabled !== void 0 && !enabled.includes("archive_org")) return "off";
-    const builtAt = await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(platformSlug).catch(() => null);
-    const absent = await host.kv.get(chdSetAbsentKey(platformSlug)) ?? "0";
-    return `${builtAt ?? "none"}/${absent}/${(await ownerLimits(host)).download}`;
-  }
-  function chosenOf(request, at) {
-    const disc2 = request.discs[at];
-    return { identifier: disc2.identifier, name: disc2.path, size: request.chds[at].size, url: itemFileUrl(disc2.identifier, disc2.path) };
-  }
-  async function noFetch(host, request, at) {
-    const { enabled } = await providerOptions(host);
-    if (enabled !== void 0 && !enabled.includes("archive_org")) return "archive.org is off, and only it holds these CHDs";
-    const chosen = chosenOf(request, at);
-    const passed = await passedBy(host.kv, request.discs[at].sheetSha1, chosen.url);
-    if (passed !== null) return `${chosen.name}: ${passed}`;
-    if (!await jobFetches(host, chosen.size)) return `${chosen.name}: ${chosen.size} bytes is over the owner's download limit`;
-    return null;
-  }
-  async function chdSetAnswer(host, request) {
-    const unfetchable = async (at2) => {
-      const why = await noFetch(host, request, at2);
-      return why === null ? null : { sources: [], reasons: [`${request.zipName}: ${why}`] };
-    };
-    const held2 = async (at2) => await heldChd(host, request.discs[at2].sheetSha1, chosenOf(request, at2));
-    const pending = (reason) => ({
-      sources: [],
-      pending: true,
-      retryInMs: 5e3,
-      job: "/ether/job/prepare-item",
-      label: jobLabel(`Downloading the discs of ${request.title} as CHDs`),
-      platformSlug: request.platformSlug,
-      item: request.zipName,
-      reasons: [reason]
-    });
-    if ("zipRun" in request.part) {
-      if (request.part.zipRun === 0) {
-        for (let at2 = 0; at2 < request.discs.length; at2 += 1) {
-          if (await held2(at2) === null) return await unfetchable(at2) ?? pending(`${request.zipName}: its discs' CHDs are being downloaded before the ZIP of them is streamed`);
-        }
-      }
-      const bytes = zipBytes(request.zipName, request.chds.map((chd) => ({ rom: chd.rom, sha1: "", crc32: chd.crc32, size: chd.size })), request.part.zipRun, true);
-      if (bytes === null) return { sources: [], reasons: [`${request.zipName}: no run ${request.part.zipRun} in the ZIP of its CHDs`] };
-      const blobRef = await new BlobStore(host, LIBRARY_KEY).put(`zip-run:${request.zipName}:chd:${request.part.zipRun}`, bytes);
-      return { sources: [{ id: `zip:${request.part.zipRun}`, origin: "structure", pattern: "download", mime: "application/zip", size: bytes.length, blobRef, label: "ZIP structure" }], reasons: [] };
-    }
-    const at = request.part.disc;
-    if (request.discs[at] === void 0 || request.chds[at] === void 0) return { sources: [], reasons: [`${request.zipName}: no disc ${at + 1} among its CHDs`] };
-    const copy = await held2(at);
-    if (copy === null) return await unfetchable(at) ?? pending(`${chosenOf(request, at).name} is being downloaded`);
-    return {
-      sources: [
-        {
-          id: `chd-set:${request.discs[at].disc}`,
-          origin: "listed",
-          pattern: "download",
-          mime: "application/octet-stream",
-          size: copy.size,
-          blobRef: copy.blob,
-          label: `from a trusted r-Roms set, ${copy.origin}: disc ${request.discs[at].disc} as one CHD, matched by name, not by the catalogue's checksums`
-        }
-      ],
-      reasons: []
-    };
-  }
-  async function prepareChdSet(host, request, next) {
-    for (let at = Math.max(0, next); at < request.discs.length; at += 1) {
-      const chosen = chosenOf(request, at);
-      if (await heldChd(host, request.discs[at].sheetSha1, chosen) !== null) continue;
-      const why = await noFetch(host, request, at);
-      if (why !== null) return { done: true, progress: jobLine("unusable", `${request.title}: ${why}`) };
-      const fetched = await fetchChd(host, request.title, request.discs[at].sheetSha1, chosen);
-      if (fetched.absent) {
-        await noteChdSetAbsent(host, request.platformSlug);
-        return { done: true, progress: jobLine("unusable", fetched.note) };
-      }
-      if (!fetched.held) return { done: true, progress: jobLine("unusable", `disc ${at + 1} of ${request.discs.length} \xB7 ${fetched.note}`) };
-      if (at + 1 === request.discs.length) return { done: true, progress: jobLine("ready", fetched.note) };
-      return { continueInMs: 0, continuation: { next: at + 1 }, progress: `Disc ${at + 1} of ${request.discs.length} is ready. ${fetched.note}` };
-    }
-    return { done: true, progress: jobLine("ready", `${request.title}: every disc's CHD is held`) };
-  }
-
-  // src/intake/items.ts
-  var ID_SEPARATOR = ".";
-  function gameItemId(slug, game) {
-    return gameExternalId(slug, game.id);
-  }
-  function gameExternalId(slug, id) {
-    return `game${ID_SEPARATOR}${slug}${ID_SEPARATOR}${id}`;
-  }
-  var ITEM_FIELDS = ["achievements", "art", "contentRating", "developer", "format", "genre", "language", "modes", "perspectives", "platform", "platformSlug", "playable", "players", "publisher", "region", "series", "size", "summary", "themes", "zip"].join(",");
-  var ITEM_VALUES_REVISION = 7;
-  var ITEM_SHAPE = `${ITEM_FIELDS}|values${ITEM_VALUES_REVISION}`;
-  function itemMetadata(found) {
-    const lb = found?.launchbox;
-    const igdb = found?.igdb;
-    const released = releasedOf(lb?.releaseDate) ?? (igdb?.releaseDate !== void 0 && igdb.releaseDate > 0 ? igdb.releaseDate : void 0);
-    const yearOfReleased = released === void 0 ? void 0 : new Date(released * 1e3).getUTCFullYear();
-    const year = found?.openvgdb?.year ?? (lb?.releaseYear !== void 0 && lb.releaseYear > 0 ? lb.releaseYear : void 0) ?? yearOfReleased;
-    const genres = firstList(found?.openvgdb?.genres, lb?.genres, igdb?.genres);
-    const rating = lb?.rating !== void 0 && lb.rating > 0 ? Math.round(lb.rating * 20) / 10 : igdb?.rating !== void 0 && igdb.rating > 0 ? Math.round(igdb.rating) / 10 : void 0;
-    const modes = firstList(igdb?.gameModes, modesOf(lb));
-    const contentRating = contentRatingOf(lb?.esrb, igdb?.ageRatings);
-    const developer = nonEmpty(lb?.developer) ?? igdb?.developers?.[0];
-    const publisher = nonEmpty(lb?.publisher) ?? igdb?.publishers?.[0];
-    return {
-      ...year !== void 0 && year > 0 ? { year } : {},
-      ...released !== void 0 ? { released } : {},
-      ...rating !== void 0 ? { rating } : {},
-      ...genres !== void 0 ? { genres } : {},
-      ...developer !== void 0 ? { developer } : {},
-      ...publisher !== void 0 ? { publisher } : {},
-      ...lb?.players !== void 0 && lb.players > 0 ? { players: lb.players } : {},
-      ...found?.franchises !== void 0 && found.franchises.length > 0 ? { series: [...found.franchises] } : {},
-      ...modes !== void 0 ? { modes } : {},
-      ...igdb?.themes !== void 0 && igdb.themes.length > 0 ? { themes: [...igdb.themes] } : {},
-      ...igdb?.perspectives !== void 0 && igdb.perspectives.length > 0 ? { perspectives: [...igdb.perspectives] } : {},
-      ...contentRating !== void 0 ? { contentRating } : {},
-      ...found?.retroachievements !== void 0 && found.retroachievements.achievements > 0 ? { achievements: found.retroachievements.achievements } : {}
-    };
-  }
-  function nonEmpty(value) {
-    return value === void 0 || value.trim() === "" ? void 0 : value.trim();
-  }
-  function firstList(...lists) {
-    const found = lists.find((list) => list !== void 0 && list.length > 0);
-    return found === void 0 ? void 0 : [...found];
-  }
-  function releasedOf(date) {
-    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(date ?? "");
-    if (match === null) return void 0;
-    const millis = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-    return Number.isFinite(millis) ? Math.floor(millis / 1e3) : void 0;
-  }
-  function modesOf(lb) {
-    if (lb === void 0) return void 0;
-    const modes = [];
-    if (lb.players !== void 0 && lb.players >= 1) modes.push("Single player");
-    if (lb.players !== void 0 && lb.players > 1) modes.push("Multiplayer");
-    if (lb.cooperative === true) modes.push("Co-operative");
-    return modes.length > 0 ? modes : void 0;
-  }
-  function contentRatingOf(esrb, ageRatings) {
-    const film = (label) => {
-      const code = label.trim().toUpperCase().split(/\s+-\s+|\s+/)[0].replace(/^ESRB[:\s]*/, "");
-      switch (code) {
-        case "EC":
-        case "E":
-        case "K-A":
-          return "G";
-        case "E10":
-        case "E10+":
-          return "PG";
-        case "T":
-          return "PG-13";
-        case "M":
-          return "R";
-        case "AO":
-          return "AO";
-        default:
-          return void 0;
-      }
-    };
-    if (esrb !== void 0 && esrb.trim() !== "") {
-      const mapped = film(esrb);
-      if (mapped !== void 0) return mapped;
-    }
-    for (const rating of ageRatings ?? []) {
-      const mapped = film(rating);
-      if (mapped !== void 0) return mapped;
-    }
-    return void 0;
-  }
-  function gameHints(slug, game) {
-    const files = catalogueFiles(game, readsSoftwareList(slug) ? softwareListNames(game) : []);
-    const archive = setArchive(slug, game.title, game.setName);
-    const published = itemParts(archive.name, files, archive.playlist);
-    return { platformSlug: slug, ...published, ...published.zipName !== void 0 && !archive.playlist ? { zipFlat: true } : {} };
-  }
-  function catalogueFiles(game, sets = []) {
-    const files = [];
-    for (const part of game.parts) {
-      const file = { rom: part.rom, sha1: part.sha1, crc32: part.crc32, size: part.size ?? 0 };
-      if (part.altSha1 !== void 0 && part.altSha1.length > 0) file.alt = part.altSha1;
-      if (game.kind !== void 0) file.kind = game.kind;
-      if (sets.length > 0) file.sets = [...sets];
-      files.push(file);
-    }
-    return files;
-  }
-  function chdSetHints(slug, game, plan) {
-    const archive = setArchive(slug, game.title, game.setName);
-    if (!archive.playlist) return null;
-    const chds = plan.map((disc2) => ({ rom: chdFileName(disc2), sha1: "", crc32: disc2.crc32, size: disc2.size }));
-    const published = itemParts(archive.name, chds, true);
-    if (published.zipName === void 0) return null;
-    const hints = {
-      platformSlug: slug,
-      parts: published.parts,
-      zipName: published.zipName,
-      chdSet: plan.map(({ disc: disc2, sheet, sheetSha1, identifier, path }) => ({ disc: disc2, sheet, sheetSha1, identifier, path })),
-      catalogue: catalogueFiles(game)
-    };
-    return utf8Length(JSON.stringify(hints)) <= SET_PARTS_BUDGET_BYTES ? hints : null;
-  }
-  function chdSetSize(hints) {
-    return hints.parts.reduce((sum, part) => sum + Math.max(part.size ?? 0, 0), 0);
-  }
-  function gameItem(slug, game, index, meta = {}, coverUrl, summary, chdSet) {
-    const regions = /* @__PURE__ */ new Map();
-    let size = 0;
-    for (const part of game.parts) {
-      size += part.size ?? 0;
-      if (part.region && part.region.trim().toLowerCase() !== "unknown") {
-        const region2 = part.region.trim();
-        regions.set(region2, (regions.get(region2) ?? 0) + 1);
-      }
-    }
-    let region;
-    let most = 0;
-    for (const [name, count6] of regions) {
-      if (count6 > most) {
-        region = name;
-        most = count6;
-      }
-    }
-    const platform2 = resolvePlatform(slug)?.name ?? slug;
-    const first = game.parts[0]?.rom ?? "";
-    const dot = first.lastIndexOf(".");
-    const format = dot >= 0 ? first.slice(dot + 1).toLowerCase() : "";
-    return {
-      id: gameItemId(slug, game),
-      level: GAME_LEVEL,
-      index,
-      // A game is the playable leaf: Ether opens its bytes directly, and without this it treats
-      // the item as a container with no children and reports "no playable source".
-      playable: true,
-      title: game.title,
-      // **The description belongs on the item, because the console reads items.** It comes from the
-      // LaunchBox database, which is keyed by title rather than by checksum, so the publisher
-      // resolves it and hands it over like `metadata` and the covers. Without it a library showed
-      // titles and boxes and nothing else, while the ACME API had the text all along.
-      ...summary !== void 0 && summary !== "" ? { summary } : {},
-      // **Ether owns the art table, and a published item is the only way to reach the console's
-      // tiles.** `plugin_item_art` is filled from this field (`internal/pluginitems/store.go`
-      // writes `it.Art`), and a role must be one Ether knows: `poster` is built in, so no manifest
-      // change is needed. Without this the console browsed 6,982 games with no cover art at all,
-      // while the RomM API showed boxes for the same titles — art was resolved on that route only.
-      ...coverUrl !== void 0 && coverUrl !== "" ? { art: [{ role: "poster", url: coverUrl }] } : {},
-      // The hints are what the resolver needs to find bytes for this item without
-      // re-reading the packed index: the parts and their digests, in order.
-      hints: chdSet ?? gameHints(slug, game),
-      // **`year` goes on the envelope, not into `fields`.** Ether rejects a *declared* field named
-      // `year` because the envelope already owns that key ("collides with an item envelope key"),
-      // and the envelope is what the console's year facet reads. Same for `rating`, which
-      // OpenVGDB does not publish anyway.
-      ...meta.year !== void 0 && meta.year > 0 ? { year: meta.year } : {},
-      ...meta.released !== void 0 ? { released: meta.released } : {},
-      ...meta.rating !== void 0 ? { rating: meta.rating } : {},
-      fields: {
-        platform: platform2,
-        platformSlug: slug,
-        ...region ? { region } : {},
-        ...format !== "" ? { format } : {},
-        // Both are declared as `strings` in the manifest, so a list is the shape Ether validates.
-        ...meta.genres !== void 0 && meta.genres.length > 0 ? { genre: meta.genres } : {},
-        ...meta.languages !== void 0 && meta.languages.length > 0 ? { language: meta.languages } : {},
-        ...meta.developer !== void 0 ? { developer: meta.developer } : {},
-        ...meta.publisher !== void 0 ? { publisher: meta.publisher } : {},
-        ...meta.players !== void 0 ? { players: meta.players } : {},
-        ...meta.series !== void 0 ? { series: meta.series } : {},
-        ...meta.modes !== void 0 ? { modes: meta.modes } : {},
-        ...meta.themes !== void 0 ? { themes: meta.themes } : {},
-        ...meta.perspectives !== void 0 ? { perspectives: meta.perspectives } : {},
-        ...meta.contentRating !== void 0 ? { contentRating: meta.contentRating } : {},
-        // How many achievements RetroAchievements has for the game, so a Rule or a sort can find them.
-        ...meta.achievements !== void 0 ? { achievements: meta.achievements } : {},
-        size
-      }
-    };
-  }
-  var UPSERT_BATCH_ITEMS = 8;
-  var DELETE_BATCH_ITEMS = 25;
-  function itemHash(item, shape = ITEM_SHAPE) {
-    const { index: _position, ...content2 } = item;
-    const [h1, h2] = prefixLanes(shape);
-    const [w1, w2, length] = absorbWords(h1, h2, utf8Encode(JSON.stringify(content2)));
-    return finalise(w1, w2, length);
-  }
-  function absorbWords(h1, h2, bytes) {
-    const count6 = bytes.length >> 2;
-    const words = bytes.byteOffset % 4 === 0 ? new Int32Array(bytes.buffer, bytes.byteOffset, count6) : new Int32Array(bytes.slice(0, count6 << 2).buffer);
-    const last = count6 - 1;
-    let at = 0;
-    for (; at < last; at += 2) {
-      h1 = imul(h1 ^ words[at], LANE1);
-      h2 = imul(h2 ^ words[at + 1], LANE2);
-    }
-    if (at < count6) h1 = imul(h1 ^ words[at], LANE1);
-    for (let tail = count6 << 2; tail < bytes.length; tail += 1) h2 = imul(h2 ^ bytes[tail], LANE2);
-    return [h1, h2, bytes.length];
-  }
-  function finalise(h1, h2, length) {
-    h1 = imul(h1 ^ length, LANE1);
-    h1 = imul(h1 ^ h1 >>> 16, 2246822507);
-    h1 ^= imul(h2 ^ h2 >>> 13, 3266489909);
-    h2 = imul(h2 ^ h2 >>> 16, 2246822507);
-    h2 ^= imul(h1 ^ h1 >>> 13, 3266489909);
-    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
-  }
-  var imul = Math.imul;
-  var LANE1 = 2654435761 | 0;
-  var LANE2 = 1597334677 | 0;
-  var SEED1 = 3735928559 | 0;
-  var SEED2 = 1103547991 | 0;
-  var prefixShape = null;
-  var prefixState = [SEED1, SEED2];
-  function prefixLanes(shape) {
-    if (prefixShape !== shape) {
-      prefixState = absorb(SEED1, SEED2, `${shape}
-`);
-      prefixShape = shape;
-    }
-    return prefixState;
-  }
-  function absorb(h1, h2, text4) {
-    const length = text4.length;
-    const whole = length - (length & 3);
-    let at = 0;
-    for (; at < whole; at += 4) {
-      h1 = imul(h1 ^ text4.charCodeAt(at), LANE1);
-      h2 = imul(h2 ^ text4.charCodeAt(at + 1), LANE2);
-      h1 = imul(h1 ^ text4.charCodeAt(at + 2), LANE1);
-      h2 = imul(h2 ^ text4.charCodeAt(at + 3), LANE2);
-    }
-    for (; at < length; at += 1) {
-      if ((at & 1) === 0) h1 = imul(h1 ^ text4.charCodeAt(at), LANE1);
-      else h2 = imul(h2 ^ text4.charCodeAt(at), LANE2);
-    }
-    return [h1, h2];
-  }
-  var UPSERT_BATCH_BYTES = 512 * 1024;
-  function batchEnd(items, from, maxCount, maxBytes = UPSERT_BATCH_BYTES) {
-    let size = 0;
-    let at = from;
-    while (at < items.length) {
-      const weight = utf8Length(JSON.stringify(items[at]));
-      if (at > from && (size + weight > maxBytes || at - from >= maxCount)) break;
-      size += weight;
-      at += 1;
-    }
-    return at;
-  }
-
-  // src/sources/ids.ts
-  function platformId(slug) {
-    let crc = 4294967295;
-    for (let i = 0; i < slug.length; i += 1) {
-      const code = slug.charCodeAt(i);
-      if (code < 256) {
-        crc = CRC_TABLE2[(crc ^ code) & 255] ^ crc >>> 8;
-      } else {
-        crc ^= code;
-        for (let bit = 0; bit < 8; bit += 1) crc = crc & 1 ? crc >>> 1 ^ 3988292384 : crc >>> 1;
-      }
-    }
-    return (crc ^ 4294967295) >>> 0 & 2147483647;
-  }
-  var CRC_TABLE2 = (() => {
-    const table2 = new Int32Array(256);
-    for (let n = 0; n < 256; n += 1) {
-      let c = n;
-      for (let k = 0; k < 8; k += 1) c = c & 1 ? c >>> 1 ^ 3988292384 : c >>> 1;
-      table2[n] = c;
-    }
-    return table2;
-  })();
-  function identityKey(title) {
-    return (ASCII_ONLY2.test(title) ? title : title.normalize("NFKD").replace(/\p{M}/gu, "")).toLowerCase().replace(/[^0-9a-z]+/g, " ").trim();
-  }
-  var ASCII_ONLY2 = /^[\x00-\x7f]*$/;
-  function gameDigest(parts) {
-    return parts.map((part) => part.sha1 ? part.sha1.toLowerCase() : `${part.crc32.toLowerCase()}:${part.size ?? ""}`).sort().join(",");
-  }
-  function assignIds(platformSlug, games, reserved = /* @__PURE__ */ new Set()) {
-    const keys = games.map((game) => identityKey(game.title) || game.title.toLowerCase());
-    const bases = keys.map((key) => platformId(`${platformSlug}|${key}`));
-    const order = games.map((_, index) => index).sort((a, b) => compare2(keys[a], keys[b]) || compare2(games[a].digest, games[b].digest));
-    const taken = new Set(bases);
-    const claimed = /* @__PURE__ */ new Set();
-    const ids = new Array(games.length).fill(0);
-    const losers = [];
-    for (const index of order) {
-      const base2 = bases[index];
-      if (!claimed.has(base2) && !reserved.has(base2)) {
-        claimed.add(base2);
-        ids[index] = base2;
-      } else {
-        losers.push(index);
-      }
-    }
-    for (const index of losers) {
-      const seed = `${platformSlug}|${keys[index]}#${games[index].digest}`;
-      let id = platformId(seed);
-      for (let attempt = 2; taken.has(id) || reserved.has(id); attempt += 1) id = platformId(`${seed}#${attempt}`);
-      taken.add(id);
-      ids[index] = id;
-    }
-    return ids;
-  }
-  function compare2(a, b) {
-    return a < b ? -1 : a > b ? 1 : 0;
-  }
-
-  // src/romm/names.ts
-  function wantsFullTitles(headers) {
-    const agent = Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === "user-agent")?.[1] ?? "";
-    return /go-http-client|grout/i.test(agent);
-  }
-  var TRAILING_GROUPS = /(?:\s*(?:\([^)]*\)|\[[^\]]*\]))+\s*$/;
-  function withoutTags(name, extension = false) {
-    const stem2 = extension ? name.replace(/\.(([a-z]+\.)*\w+)$/i, "").trim() : name;
-    return stem2.replace(TRAILING_GROUPS, "").trim() || stem2;
-  }
-  var ARGOSY_KEYWORDS = ["beta", "proto", "debug", "demo", "sample", "pirate", "unl", "aftermarket"];
-  var MARKERS = /* @__PURE__ */ new Set([
-    "beta",
-    "proto",
-    "prototype",
-    "debug",
-    "debugged",
-    "demo",
-    "demonstration",
-    "sample",
-    "sampler",
-    "pirate",
-    "unl",
-    "unlicensed",
-    "aftermarket"
-  ]);
-  var COMPANY = /\b(?:Ltd|Limited|Inc|Corp|Co|GmbH|plc|Software|Soft|Games|Publishing|Entertainment)\.?$/i;
-  function misreadAsRelease(tag) {
-    const lower = tag.trim().toLowerCase();
-    if (!ARGOSY_KEYWORDS.some((keyword) => lower.startsWith(keyword))) return false;
-    const first = /^[a-z]+/.exec(lower)?.[0] ?? "";
-    return !MARKERS.has(first) || COMPANY.test(tag.trim());
-  }
-  function misreadAsHack(group, kind) {
-    if (kind === "hack") return false;
-    const lower = group.trim().toLowerCase();
-    return /^h[0-9a-z ]*$/.test(lower) && !/^h\d*(?:\s.*)?$/.test(lower);
-  }
-  function argosySafe(name, kind, hacks) {
-    return name.replace(/\(([^()]*)\)|\[([^[\]]*)\]/g, (whole, paren, bracket) => {
-      if (paren !== void 0) return paren.split(",").some(misreadAsRelease) ? `[${paren}]` : whole;
-      return hacks && bracket !== void 0 && misreadAsHack(bracket, kind) ? `(${bracket})` : whole;
-    });
-  }
-  function fileSafe2(name) {
-    const safe = name.replace(/\s*:\s+/g, " - ").replace(/[:/\\|]+/g, "-").replace(/[*?"<>%\x00-\x1f]/g, "").replace(/\s+/g, " ").replace(/[. ]+$/, "").trim();
-    return safe === "" ? "file" : safe;
-  }
-  function sameFileName(asked, listed) {
-    if (asked === listed) return true;
-    const key = nameKey2(asked);
-    return key !== "" && key === nameKey2(listed);
-  }
-  function nameKey2(name) {
-    return name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
-  }
-
-  // src/index-catalogue.ts
-  function toGame(slug, stored, stamp) {
-    const first = stored.parts[0];
-    const { region, revision } = first ? { region: first.region, revision: first.revision } : parseQualifiers(stored.title);
-    const parts = stored.parts.map((part) => ({
-      romName: part.rom,
-      size: part.size ?? 0,
-      crc32: part.crc32,
-      md5: "",
-      sha1: part.sha1
-    }));
-    const fsName = parts.length === 1 && first ? clientFileName(slug, stored.title, first.rom) : setFileName(stored.title);
-    return {
-      id: stored.id,
-      platformSlug: slug,
-      title: stored.title,
-      fsName,
-      ...stored.setName === void 0 || stored.setName === "" ? {} : { setName: stored.setName },
-      region,
-      revision,
-      parts,
-      ...stored.kind === void 0 ? {} : { kind: stored.kind },
-      ...stamp === null ? {} : stamp
-    };
-  }
-  var PNG_CART_PLATFORMS = /* @__PURE__ */ new Set(["pico-8", "pico"]);
-  function clientFileName(slug, title, rom2) {
-    if (PNG_CART_PLATFORMS.has(slug) && /\.p8$/i.test(rom2)) return fileSafe2(`${rom2}.png`);
-    const extensions = resolvePlatform(slug)?.extensions ?? [];
-    const dot = rom2.lastIndexOf(".");
-    const extension = dot > 0 ? rom2.slice(dot + 1).toLowerCase() : "";
-    const stem2 = dot > 0 ? rom2.slice(0, dot) : rom2;
-    const named2 = saysNoGame(stem2, title) ? `${title.trim()}${rom2.slice(stem2.length)}` : rom2;
-    if (extensions.length === 0 || extensions.includes(extension)) return fileSafe2(argosySafe(named2, void 0, false));
-    return fileSafe2(argosySafe(`${title.trim()}.${extensions[0]}`, void 0, false));
-  }
-  var DISK_PART = /^(?:[a-d]|\d|(?:(?:main|boot|dis[ck]|sys|system|omake|program|data)[\s_-]*\d{0,2}[\s_-]*)+)$/i;
-  function saysNoGame(stem2, title) {
-    return DISK_PART.test(stem2) && !title.toLowerCase().startsWith(stem2.toLowerCase());
-  }
-  function setFileName(title) {
-    return fileSafe2(argosySafe(title, void 0, false));
-  }
-  var recordMemo = /* @__PURE__ */ new Map();
-  var setMemo = /* @__PURE__ */ new WeakMap();
-  var withheldMemo = /* @__PURE__ */ new WeakMap();
-  var ruledMemo = /* @__PURE__ */ new WeakMap();
-  var positionsMemo = /* @__PURE__ */ new WeakMap();
-  function rememberedRecords(kv, key, revKey) {
-    return async (slug) => {
-      const rev = revKey === void 0 ? null : await kv.get(revKey(slug));
-      const held2 = recordMemo.get(slug);
-      if (rev !== null && held2 !== void 0 && held2.rev === rev) return held2.view;
-      const raw = await kv.get(key(slug));
-      if (raw === null) {
-        recordMemo.delete(slug);
-        return null;
-      }
-      if (held2 !== void 0 && held2.raw === raw) {
-        held2.rev = rev;
-        return held2.view;
-      }
-      let view = null;
-      try {
-        const parsed2 = JSON.parse(raw);
-        if (Array.isArray(parsed2.ids)) {
-          view = {
-            ids: parsed2.ids.filter((id) => typeof id === "string"),
-            at: typeof parsed2.at === "string" ? parsed2.at : "",
-            ...parsed2.leaving === void 0 ? {} : { leaving: true }
-          };
-        }
-      } catch {
-        view = null;
-      }
-      recordMemo.set(slug, { raw, view, rev });
-      return view;
-    };
-  }
-  var IndexCatalogue = class {
-    /**
-     * `archiveAccount` says whether an archive.org account is saved: without one, the games only
-     * En-ROMs supplies (`PlatformMeta.accountOnly`, ADR-0091) are not answered by any lookup, as the
-     * publish leaves them out, so nothing offers a game no source could download.
-     */
-    constructor(store, published, visibility, leftOutPlatforms2, archiveAccount) {
-      /** Every listed platform's metadata, read once per instance; it changes only on ingest. */
-      this.counts = null;
-      /** The metadata of the platforms asked for by name ({@link entryOf}); null for one not listed. */
-      this.entries = /* @__PURE__ */ new Map();
-      /** One published-id set per platform per request. A browse walks a platform or two. */
-      this.publishedSets = /* @__PURE__ */ new Map();
-      /** The published records as read, before the viewer's Rules take anything out. */
-      this.records = /* @__PURE__ */ new Map();
-      /** The platforms read as having no published record: not one whose record could not be read. */
-      this.neverPublished = /* @__PURE__ */ new Set();
-      /** Each platform's times (ADR-0074), worked out once per instance. */
-      this.stamps = /* @__PURE__ */ new Map();
-      /** How many of each platform's published ids the viewer's Rules hid, for `platforms()`. */
-      this.hiddenCounts = /* @__PURE__ */ new Map();
-      /** Whether each platform's index blob is marked lost, read once per instance. */
-      this.lostFlags = /* @__PURE__ */ new Map();
-      /** The answer of {@link archiveAccount}, read once per instance. */
-      this.accountSaved = null;
-      /** Each platform's games that only an account could download, while none is saved, by id. */
-      this.withheldIds = /* @__PURE__ */ new Map();
-      this.store = store;
-      this.published = published;
-      this.visibility = visibility ?? null;
-      this.leftOut_ = leftOutPlatforms2 ?? null;
-      this.archiveAccount = archiveAccount ?? null;
-    }
-    /**
-     * The platform's games that only an archive.org account could download, while none is saved: empty
-     * with an account, or when the platform has none. Read once per platform per instance.
-     */
-    async withheld(slug) {
-      const held2 = this.withheldIds.get(slug);
-      if (held2 !== void 0) return held2;
-      let withheld = { ids: /* @__PURE__ */ new Set(), revision: "" };
-      if (this.archiveAccount !== null) {
-        const meta = await this.store.platform(slug).catch(() => null);
-        const only = meta?.accountOnly ?? [];
-        if (only.length > 0) {
-          this.accountSaved ??= await this.archiveAccount().catch(() => false);
-          if (!this.accountSaved) withheld = { ids: new Set(only), revision: `${meta.builtAt}:${meta.blob.ref}` };
-        }
-      }
-      this.withheldIds.set(slug, withheld);
-      return withheld;
-    }
-    /** The published record, read once per instance; `null` for never published or unreadable. */
-    async record(slug) {
-      if (this.published === void 0) return null;
-      if (this.records.has(slug)) return this.records.get(slug) ?? null;
-      let view = null;
-      try {
-        view = await this.published(slug);
-        if (view === null) this.neverPublished.add(slug);
-      } catch {
-        view = null;
-      }
-      this.records.set(slug, view);
-      return view;
-    }
-    /**
-     * When this platform's games last changed for a client (ADR-0074): created at its last import,
-     * updated at that or its last finished publish, whichever is later. `null` when neither is known.
-     *
-     * **A platform's time, not a game's.** What a client is shown of a game changes by an import
-     * (titles, files) or a publish (which games 1G1R keeps, the clone list, the covers' host), and both
-     * happen a platform at a time. Both times are read for a browse anyway: the import's from the
-     * platform metadata, the publish's from the record the published set comes from.
-     */
-    async stamp(slug) {
-      if (this.stamps.has(slug)) return this.stamps.get(slug) ?? null;
-      const builtAt = this.counts !== null ? this.counts.get(slug)?.builtAt ?? "" : (await this.store.platform(slug).catch(() => null))?.builtAt ?? "";
-      const publishedAt = (await this.record(slug))?.at ?? "";
-      const built = Date.parse(builtAt);
-      const published = Date.parse(publishedAt);
-      let stamp = null;
-      if (!Number.isNaN(built) || !Number.isNaN(published)) {
-        const updatedAt = Number.isNaN(published) || !Number.isNaN(built) && built >= published ? builtAt : publishedAt;
-        stamp = { createdAt: Number.isNaN(built) ? updatedAt : builtAt, updatedAt };
-      }
-      this.stamps.set(slug, stamp);
-      return stamp;
-    }
-    /**
-     * Whether this platform's games changed after `after` (epoch ms). A platform with no time counts
-     * as changed: answering it again costs a client a page, and leaving it out could lose its games.
-     */
-    async changedAfter(slug, after) {
-      const stamp = await this.stamp(slug);
-      return stamp === null || Date.parse(stamp.updatedAt) > after;
-    }
-    /**
-     * What publish surfaced for this platform, or `null` for "unknown, show everything".
-     *
-     * Cached per instance because one browse reads the same platform several times (count,
-     * then page), and because a failure to read the record must not fail the browse: an
-     * unreadable published set is a platform whose selection we cannot state, which is the
-     * same answer as never having published.
-     */
-    async publishedSet(slug) {
-      if (this.publishedSets.has(slug)) return this.publishedSets.get(slug) ?? null;
-      const record = (await this.record(slug))?.ids ?? null;
-      let ids = record;
-      const { ids: withheld, revision } = await this.withheld(slug);
-      if (withheld.size > 0 && ids === null) {
-        const all = await this.store.ids(slug);
-        if (all.length > 0) ids = all.filter((id) => !withheld.has(id)).map((id) => gameExternalId(slug, id));
-      } else if (withheld.size > 0 && ids !== null) {
-        let held2 = withheldMemo.get(ids);
-        if (held2?.revision !== revision) {
-          const external = new Set([...withheld].map((id) => gameExternalId(slug, id)));
-          held2 = { revision, ids: ids.filter((id) => !external.has(id)) };
-          withheldMemo.set(ids, held2);
-        }
-        ids = held2.ids;
-      }
-      let set = null;
-      if (ids !== null) {
-        const hidden = this.visibility === null || record === null ? /* @__PURE__ */ new Set() : await this.visibility.hiddenAmong(slug, ids);
-        if (hidden.size === 0) {
-          set = setMemo.get(ids) ?? new Set(ids);
-          setMemo.set(ids, set);
-        } else {
-          const held2 = ruledMemo.get(ids);
-          if (held2 !== void 0 && held2.hidden.size === hidden.size && [...hidden].every((id) => held2.hidden.has(id))) set = held2.set;
-          else ruledMemo.set(ids, { hidden, set: set = new Set(ids.filter((id) => !hidden.has(id))) });
-        }
-        this.hiddenCounts.set(slug, hidden.size);
-      }
-      this.publishedSets.set(slug, set);
-      return set;
-    }
-    /**
-     * The game, or `null` when the viewer's Rules hide it or it is withheld for want of an account ({@link withheld}).
-     *
-     * By id a game is looked up in the index, which keeps every record so a 1G1R variant stays
-     * resolvable (by hash only a published one answers, {@link byHashHit}). A Rule is not 1G1R: a game the owner hid must answer 404 here, as
-     * RomM does for a ROM it does not have, or a client that cached its id keeps opening it.
-     */
-    async unlessHidden(game) {
-      if ((await this.withheld(game.platformSlug)).ids.has(game.id)) return null;
-      if (this.visibility === null) return game;
-      const externalId = gameExternalId(game.platformSlug, game.id);
-      const hidden = await this.visibility.isHidden(
-        game.platformSlug,
-        externalId,
-        async () => ((await this.record(game.platformSlug))?.ids ?? []).includes(externalId)
-      );
-      return hidden ? null : game;
-    }
-    /**
-     * How many games of this platform the library holds.
-     *
-     * The published set can name an id the index no longer has, so it is clamped to the
-     * index count; over-reporting is the direction that makes a client ask for a page that
-     * does not exist.
-     */
-    kept(published, indexCount) {
-      return published === null ? indexCount : Math.min(published.size, indexCount);
-    }
-    async platformName(slug) {
-      const entry2 = await this.entryOf(slug);
-      return entry2 === null ? null : entry2.label || displayName(slug);
-    }
-    /**
-     * The platforms the owner took out: not listed, their games not paged, while their index stays for a
-     * return (`leftOutPlatforms`). Ether's library drops them at the next maintenance run.
-     */
-    async leftOut() {
-      return this.leftOut_ === null ? null : await this.leftOut_().catch(() => null);
-    }
-    /** One platform's metadata, null for one not listed: one read, where {@link platformCounts} is one a platform. */
-    async entryOf(slug) {
-      if (this.counts !== null) return this.counts.get(slug) ?? null;
-      const held2 = this.entries.get(slug);
-      if (held2 !== void 0) return held2;
-      let entry2 = null;
-      if (!(await this.leftOut())?.has(slug) && slug in (await this.store.meta()).platforms) {
-        const meta = await this.store.platform(slug);
-        if (meta !== null) entry2 = { label: meta.label, games: meta.games, builtAt: meta.builtAt ?? "" };
-      }
-      this.entries.set(slug, entry2);
-      return entry2;
-    }
-    async platformCounts() {
-      if (this.counts) return this.counts;
-      const out = /* @__PURE__ */ new Map();
-      const leftOut = await this.leftOut();
-      for (const meta of await this.store.platforms()) {
-        if (leftOut?.has(meta.slug)) continue;
-        out.set(meta.slug, { label: meta.label, games: meta.games, builtAt: meta.builtAt ?? "" });
-      }
-      this.counts = out;
-      return out;
-    }
-    /** Called after an ingest so the next request sees the new platforms. */
-    invalidate() {
-      this.counts = null;
-      this.entries.clear();
-      this.stamps.clear();
-      this.lostFlags.clear();
-    }
-    /**
-     * Whether this platform's games cannot be listed now: its index blob is known to be gone
-     * (`idx:v1:<slug>:lost`), or it was put back after a removal cut off part-way and is not written again
-     * yet. The second read as a platform that published nothing, and `roms/identifiers` told a device to
-     * delete all of it; listed whole instead, it would show what a Rule hides.
-     *
-     * **Nor one never published.** Imported and not yet written to Ether, only its index can be listed: every
-     * hack, demo and cracked copy the settings and 1G1R leave out. Seen on a clean install of 1.0.0, where the
-     * Commodore 64 listed 91,742 games until its publish ended and about 13,000 after. A record that could not
-     * be *read* is not this: that platform is listed whole, as {@link publishedSet} says.
-     *
-     * Read from the flag, one KV read, not by probing the blob: a read that finds the blob gone sets
-     * the flag itself (`IndexStore.readSpan`), and {@link page} looks again after its walk for exactly
-     * that case. `fresh` re-reads a flag this instance already holds.
-     */
-    async isLost(slug, fresh = false) {
-      if (!fresh && this.lostFlags.has(slug)) return this.lostFlags.get(slug);
-      let lost = false;
-      try {
-        lost = await this.store.lost(slug);
-      } catch {
-        lost = false;
-      }
-      lost ||= (await this.record(slug))?.leaving === true || await this.unpublished(slug);
-      this.lostFlags.set(slug, lost);
-      return lost;
-    }
-    /** A platform of the catalogue Ether holds nothing of yet: it was imported and never published ({@link isLost}). */
-    async unpublished(slug) {
-      await this.record(slug);
-      return this.neverPublished.has(slug) && await this.entryOf(slug) !== null;
-    }
-    /** {@link Catalogue.unavailable}: every platform {@link isLost} answers true for, sorted. */
-    async unavailable() {
-      const out = [];
-      for (const slug of await this.slugs()) if (await this.isLost(slug)) out.push(slug);
-      return out;
-    }
-    async platforms() {
-      const counts = await this.platformCounts();
-      const out = [];
-      for (const [slug, entry2] of counts.entries()) {
-        if (await this.isLost(slug)) continue;
-        const records = this.kept(await this.publishedSet(slug), entry2.games);
-        if (records === 0 && (this.hiddenCounts.get(slug) ?? 0) > 0) continue;
-        out.push({ slug, name: await this.platformName(slug), records });
-      }
-      return out.sort((a, b) => a.slug.localeCompare(b.slug));
-    }
-    /**
-     * A page, with every platform whose index is lost left out of **both** `items` and `total`.
-     *
-     * Without a search this slices across platforms in order, reading only the shards the window
-     * needs. With one it walks the matches in batches and stops once the window is filled.
-     *
-     * **Why out, and not 503** (ADR-0028). Before this a lost platform still counted in `total` and
-     * contributed no items, so a page answered `total: 4000, items: []`, which no client reads
-     * correctly. A 503 for the whole listing would stop every client's sync while one of 73 platforms
-     * is rebuilt. Left out, the answer is consistent: Grout pages until a short page and stops;
-     * Argosy treats a short page as the end and deletes nothing on it, reconciling deletions only
-     * from `/api/roms/identifiers` — which answers 503 while any platform is lost (ADR-0073), so no
-     * client is told to delete a lost platform's games.
-     *
-     * A blob found gone *during* the walk (evicted since anything last read it) is marked lost by the
-     * read itself, so the walk is checked afterwards and run once more without it.
-     *
-     * **A page asked of a lost platform by name throws {@link CatalogueUnavailable}** (ADR-0073), which
-     * the router answers 503: the platform is no longer listed, and an empty page would read as "this
-     * platform has no games", which Argosy turns into deleting its rows. A failed fetch it reads as a
-     * failed sync of that platform and deletes nothing.
-     */
-    async page(options) {
-      const requested = options.platformSlugs !== void 0 ? [...new Set(options.platformSlugs)].sort((a, b) => a.localeCompare(b)) : options.platformSlug !== void 0 ? [options.platformSlug] : await this.slugs();
-      const named2 = options.platformSlugs !== void 0 || options.platformSlug !== void 0;
-      if (named2) {
-        const lost = [];
-        for (const slug of requested) if (await this.isLost(slug)) lost.push(slug);
-        if (lost.length > 0) throw new CatalogueUnavailable(lost);
-      }
-      const after = options.updatedAfter;
-      const wanted = [];
-      for (const slug of requested) if (after === void 0 || await this.changedAfter(slug, after)) wanted.push(slug);
-      const answer = await this.checkedPage(wanted, named2, options);
-      if (options.search === void 0 || answer.total > 0) return answer;
-      const words = searchWords(options.search);
-      if (words.length === 0 || words.length === 1 && words[0] === options.search.toLowerCase()) return answer;
-      return await this.checkedPage(wanted, named2, { ...options, words });
-    }
-    /** {@link pageOf} over the platforms still in Ether, read again if one was lost meanwhile. */
-    async checkedPage(wanted, named2, options) {
-      let answer = { items: [], total: 0 };
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        const slugs = [];
-        const lost = [];
-        for (const slug of wanted) (await this.isLost(slug) ? lost : slugs).push(slug);
-        if (named2 && lost.length > 0) throw new CatalogueUnavailable(lost);
-        const read2 = /* @__PURE__ */ new Set();
-        answer = await this.pageOf(slugs, options, read2);
-        let changed = false;
-        for (const slug of read2) if (await this.isLost(slug, true)) changed = true;
-        if (!changed) break;
-      }
-      return answer;
-    }
-    async pageOf(slugs, options, read2) {
-      const needle = options.search?.toLowerCase();
-      const items = [];
-      let total = 0;
-      let skip = options.offset;
-      for (const slug of slugs) {
-        const indexCount = (await this.entryOf(slug))?.games ?? 0;
-        const matched = needle === void 0 ? null : await this.store.matches(slug, needle, options.words);
-        if (matched !== null && matched.length === 0) {
-          read2.add(slug);
-          continue;
-        }
-        const published = await this.publishedSet(slug);
-        if (needle === void 0) {
-          const kept3 = this.kept(published, indexCount);
-          total += kept3;
-          if (skip >= kept3) {
-            skip -= kept3;
-            continue;
-          }
-          if (items.length >= options.limit) continue;
-          read2.add(slug);
-          const stamp2 = await this.stamp(slug);
-          if (published === null) {
-            const take = options.limit - items.length;
-            const stored = await this.store.games(slug, skip, take);
-            for (const game of stored) items.push(toGame(slug, game, stamp2));
-            skip = 0;
-            continue;
-          }
-          await this.collect(slug, published, skip, options.limit, items, stamp2);
-          skip = 0;
-          continue;
-        }
-        read2.add(slug);
-        if (matched !== null) {
-          const kept3 = published === null ? matched : matched.filter((id) => published.has(gameExternalId(slug, id)));
-          total += kept3.length;
-          if (skip < kept3.length && items.length < options.limit) {
-            const window = kept3.slice(skip, skip + (options.limit - items.length));
-            const stamp2 = await this.stamp(slug);
-            for (const game of await this.store.gamesByIds(slug, window)) {
-              if (game !== null) items.push(toGame(slug, game, stamp2));
-            }
-          }
-          skip = Math.max(0, skip - kept3.length);
-          continue;
-        }
-        let seen = 0;
-        let offset = 0;
-        const stamp = await this.stamp(slug);
-        while (offset < indexCount) {
-          const batch = await this.store.games(slug, offset, 500);
-          if (batch.length === 0) break;
-          for (const game of batch) {
-            if (published !== null && !published.has(gameExternalId(slug, game.id))) continue;
-            const title = game.title.toLowerCase();
-            if (options.words === void 0 ? !title.includes(needle) : !options.words.every((word) => title.includes(word))) continue;
-            seen += 1;
-            if (seen > skip && items.length < options.limit) items.push(toGame(slug, game, stamp));
-          }
-          offset += batch.length;
-        }
-        total += seen;
-        skip = Math.max(0, skip - seen);
-      }
-      return { items, total };
-    }
-    /**
-     * Fill `items` with the kept games of one platform, starting at position `skip`.
-     *
-     * Reads from the start because a published set is a membership test, not a position:
-     * there is no way to ask the index for "the 40th game that is also in this set". Only
-     * reached for a platform this page actually lands in, and it stops as soon as the page is
-     * full, so a deep offset costs one pass over that platform and never over the others.
-     */
-    async collect(slug, published, skip, limit, items, stamp) {
-      const positions = await this.publishedPositions(slug, published);
-      const window = positions.slice(skip, skip + (limit - items.length));
-      for (const game of await this.store.gamesAtPositions(slug, Array.from(window))) {
-        if (game !== null) items.push(toGame(slug, game, stamp));
-      }
-    }
-    /**
-     * Where a platform's published games sit in its index, in index order: worked out once from the
-     * ids (numbers, no game decoded) and kept for as long as the same published set and index are.
-     */
-    async publishedPositions(slug, published) {
-      const meta = await this.store.platform(slug);
-      const ref2 = meta?.blob?.ref ?? "";
-      const held2 = positionsMemo.get(published);
-      if (held2 !== void 0 && held2.slug === slug && held2.ref === ref2) return held2.positions;
-      const ids = await this.store.ids(slug);
-      const out = new Int32Array(ids.length);
-      let kept3 = 0;
-      for (let at = 0; at < ids.length; at += 1) if (published.has(gameExternalId(slug, ids[at]))) out[kept3++] = at;
-      const positions = out.slice(0, kept3);
-      positionsMemo.set(published, { slug, ref: ref2, positions });
-      return positions;
-    }
-    /** {@link publishedSet} for a list made elsewhere, such as a series: the ids it may name, or null for any. */
-    async listedIds(slug) {
-      if (await this.isLost(slug)) return /* @__PURE__ */ new Set();
-      return await this.publishedSet(slug);
-    }
-    /**
-     * Every external id a client should hold for this platform.
-     *
-     * The published set when there is one. A platform never published throws, as a lost one does
-     * ({@link isLost}): omitting it from `/api/roms/identifiers` is how a client is told to **delete all of
-     * it**, and a device may hold its games (`snes`, live, had 3,677 items and no record after a deadline
-     * killed its publish). A record that could not be read answers the whole index, as `page` does.
-     */
-    async externalIds(slug) {
-      if ((await this.record(slug))?.leaving === true || await this.unpublished(slug)) throw new CatalogueUnavailable([slug]);
-      const published = await this.publishedSet(slug);
-      if (published !== null) return [...published];
-      const ids = await this.store.ids(slug);
-      if (ids.length === 0 && (((await this.entryOf(slug))?.games ?? 0) > 0 || await this.isLost(slug))) {
-        throw new CatalogueUnavailable([slug]);
-      }
-      return ids.map((id) => gameExternalId(slug, id));
-    }
-    /**
-     * The game with this id, `null` when no platform holds it or a Rule hides it.
-     *
-     * Throws {@link CatalogueUnavailable} when the id is known (`idx:v1:taken` places it) but its
-     * platform's index blob is gone: a 404 would read as "this ROM no longer exists".
-     */
-    async item(id) {
-      const location = await this.store.locate(id);
-      if (!location) return null;
-      const stored = await this.store.game(location.slug, location.gameId);
-      if (stored === null && await this.isLost(location.slug, true)) throw new CatalogueUnavailable([location.slug]);
-      return stored ? this.unlessHidden(toGame(location.slug, stored, await this.stamp(location.slug))) : null;
-    }
-    async bySha1(sha1) {
-      return await this.byHashHit(await this.store.bySha1(sha1));
-    }
-    async byCrc32(crc323, size) {
-      return await this.byHashHit(await this.store.byCrc32(crc323, size));
-    }
-    /**
-     * The game a checksum names, or `null` when a Rule hides it or publish left it out.
-     *
-     * **Unlike a lookup by id, a lookup by hash answers only a published game.** A hash names one dump,
-     * and a client asking it holds that file and will download what it is told: a 1G1R variant publish
-     * left out has no Ether item, so its content route has nothing to stream. Nor has any game of a
-     * platform never published.
-     */
-    async byHashHit(hit) {
-      if (!hit) return null;
-      const stored = await this.store.game(hit.slug, hit.gameId);
-      if (!stored) return null;
-      const game = toGame(hit.slug, stored, await this.stamp(hit.slug));
-      return await this.isPublished(game) ? this.unlessHidden(game) : null;
-    }
-    /**
-     * Whether publish made this game an Ether item, so its download has something behind it: `false`
-     * for a 1G1R variant its platform's published record leaves out and for a platform never published,
-     * `true` when the record could not be read.
-     */
-    async isPublished(game) {
-      const published = (await this.record(game.platformSlug))?.ids;
-      if (published === void 0) return !this.neverPublished.has(game.platformSlug);
-      return published.includes(gameExternalId(game.platformSlug, game.id));
-    }
-    /** {@link Catalogue.slugOf}: only the metadata of the platform with that id is read. */
-    async slugOf(id) {
-      const slug = Object.keys((await this.store.meta()).platforms).find((held2) => platformId(held2) === id);
-      return slug !== void 0 && await this.entryOf(slug) !== null ? slug : null;
-    }
-    /** Every platform the index holds, whatever the viewer may see, in the order a listing walks them. */
-    async slugs() {
-      return [...(await this.platformCounts()).keys()].sort((a, b) => a.localeCompare(b));
-    }
-  };
-
-  // src/intake/clone-list.ts
-  var CLONELIST_RETRY_MS = 60 * 60 * 1e3;
-  var FILE_TIMEOUT_MS = 1e4;
-  async function blobExists(host, ref2) {
-    try {
-      return (await host.cache.read(ref2, { offset: 0, length: 1 })).byteLength !== 0;
-    } catch {
-      return false;
-    }
-  }
-  async function refreshCloneList(host, slug, now) {
-    if (CLONE_LISTS[slug] === void 0) return "none";
-    const commit = await cloneListRef(host.kv);
-    const version = cloneListVersion(slug, commit);
-    const ref2 = await host.kv.get(cloneListKey(slug));
-    if (ref2 !== null && ref2 !== "") {
-      if (!await blobExists(host, ref2)) await host.kv.delete(cloneListKey(slug));
-      else if (await host.kv.get(cloneListFetchedKey(slug)) === version) return "fresh";
-    }
-    if (now() < Number(await host.kv.get(cloneListDueKey(slug)) ?? "0")) return "waiting";
-    try {
-      const urls = cloneListFiles(slug).map((file) => cloneListUrl(file, commit));
-      const answers = await host.http.fetchMany(urls.map((url) => ({ url, headers: { accept: "application/json" }, timeoutMs: FILE_TIMEOUT_MS })));
-      const list = readCloneLists(slug, (file) => {
-        const url = cloneListUrl(file, commit);
-        const answer = answers[urls.indexOf(url)];
-        if ("error" in answer) throw new Error(`${url}: ${answer.error.message}`);
-        if (answer.status === 404) return null;
-        if (answer.status !== 200) throw new Error(`${url} answered ${answer.status}`);
-        return JSON.parse(answer.body);
-      });
-      await saveCloneList(host.kv, new BlobStore(host, LIBRARY_KEY), slug, list);
-      await host.kv.put(cloneListFetchedKey(slug), version);
-      for (const key of await host.kv.list(FORMER_CLONE_LISTS)) await host.kv.delete(key);
-      return "fetched";
-    } catch (caught) {
-      console.log(`[clone-list] ${slug}: not fetched: ${caught instanceof Error ? caught.message : String(caught)}`);
-      await host.kv.put(cloneListDueKey(slug), String(now() + CLONELIST_RETRY_MS));
-      return "failed";
-    }
-  }
-
-  // src/intake/published-hashes.ts
-  function publishedHashesKey(slug) {
-    return `pubhash:v1:${slug}`;
-  }
-  function publishOpenKey(slug) {
-    return `pubopen:v1:${slug}`;
-  }
-  var PublishedHashes = class {
-    constructor(host) {
-      /** Ids changed since the hashes were last stored. */
-      this.unsaved = /* @__PURE__ */ new Set();
-      this.host = host;
-    }
-    blobs() {
-      return new BlobStore(this.host, LIBRARY_KEY);
-    }
-    /** Whether a pointer is recorded, without reading the blob behind it. */
-    async has(slug) {
-      const ref2 = await this.host.kv.get(publishedHashesKey(slug));
-      return ref2 !== null && ref2 !== "";
-    }
-    /** Whether a publish began changing this platform's items and none has finished since. */
-    async open(slug) {
-      return await this.host.kv.get(publishOpenKey(slug)) !== null;
-    }
-    /** Note items about to be changed, before the call that changes them. */
-    async changing(slug, ids) {
-      for (const id of ids) this.unsaved.add(id);
-      await this.host.kv.put(publishOpenKey(slug), JSON.stringify([...this.unsaved]));
-    }
-    /** The platform's record of published ids is written: what Ether holds is known. */
-    async finish(slug) {
-      await this.host.kv.delete(publishOpenKey(slug));
-    }
-    /**
-     * The hashes, or `null` when there is no usable record (which means "publish everything"). An item a
-     * destroyed call may have changed has the hash "", which no item has: held by Ether, and written again.
-     */
-    async read(slug) {
-      const saved = await this.readSaved(slug);
-      let unsaved = [];
-      try {
-        unsaved = JSON.parse(await this.host.kv.get(publishOpenKey(slug)) ?? "[]");
-      } catch {
-      }
-      if (!Array.isArray(unsaved) || unsaved.length === 0) return saved;
-      const out = saved ?? /* @__PURE__ */ new Map();
-      for (const id of unsaved) if (typeof id === "string") out.set(id, "");
-      for (const id of unsaved) if (typeof id === "string") this.unsaved.add(id);
-      return out;
-    }
-    async readSaved(slug) {
-      const blobs = this.blobs();
-      const ref2 = await this.host.kv.get(publishedHashesKey(slug));
-      if (ref2 === null || ref2 === "") return null;
-      try {
-        const parsed2 = JSON.parse(utf8Decode(await blobs.read(ref2)));
-        if (parsed2.v !== 3 || parsed2.slug !== slug || parsed2.hashes === null || typeof parsed2.hashes !== "object") {
-          return null;
-        }
-        const out = /* @__PURE__ */ new Map();
-        for (const [id, hash] of Object.entries(parsed2.hashes)) {
-          if (typeof hash === "string") out.set(id, hash);
-        }
-        return out;
-      } catch {
-        return null;
-      }
-    }
-    /**
-     * Store the hashes and point KV at them. Does nothing on a host with no blob cache, which then
-     * publishes in full every time, as it did before this record existed. `ahead`: noted ids still to be
-     * changed, which stay noted.
-     */
-    async write(slug, hashes, ahead = []) {
-      const blobs = this.blobs();
-      const document = { v: 3, slug, hashes: Object.fromEntries(hashes) };
-      const ref2 = await blobs.putText(`published-hashes-${slug}.json`, JSON.stringify(document));
-      await this.host.kv.put(publishedHashesKey(slug), ref2);
-      if (this.unsaved.size === 0) return;
-      this.unsaved.clear();
-      await this.changing(slug, ahead);
-    }
-    /** Forget the record, for a platform whose items were all deleted. */
-    async clear(slug) {
-      await this.host.kv.delete(publishedHashesKey(slug));
-      await this.finish(slug);
-    }
-  };
-
   // src/sources/minerva-page.ts
   var RATE_LIMIT_RETRIES = 2;
   var RATE_LIMIT_WAIT_MS = 2e3;
@@ -14736,6 +13333,105 @@ ${zip}`;
     const named2 = romPageTorrent(page.body);
     if (named2 === null) throw new Error(`${pageUrl2} names no torrent`);
     return named2;
+  }
+
+  // src/sources/extras-sources.ts
+  var MINERVA_SITE = "https://minerva-archive.org";
+  function setTorrentUrl(setPath) {
+    const name = `Minerva_Myrient - ${setPath.replace(/\/+$/, "").split("/").join(" - ")}.torrent`;
+    return `${MINERVA_SITE}/assets/Minerva_Myrient_v0.3/${encodeURIComponent(name)}`;
+  }
+  function setListingUrl(setPath) {
+    return `${MINERVA_SITE}/browse/${setPath.replace(/\/+$/, "").split("/").map(encodeURIComponent).join("/")}/`;
+  }
+  function torrentFiles(bytes) {
+    const text4 = latin12(bytes);
+    if (!text4.startsWith("d")) throw new Error("not a torrent: it does not start with a dictionary");
+    let end = 0;
+    const out = [];
+    let at = text4.indexOf("6:lengthi");
+    while (at >= 0) {
+      const lengthEnd = text4.indexOf("e", at + 9);
+      const length2 = Number(text4.slice(at + 9, lengthEnd));
+      if (lengthEnd < 0 || !Number.isInteger(length2)) break;
+      const path = text4.indexOf("4:pathl", lengthEnd);
+      if (path < 0 || path > lengthEnd + 128) {
+        at = text4.indexOf("6:lengthi", lengthEnd);
+        continue;
+      }
+      const pieces = [];
+      let cursor = path + 7;
+      while (cursor < text4.length && text4.charCodeAt(cursor) !== 101) {
+        const colon2 = text4.indexOf(":", cursor);
+        const size = Number(text4.slice(cursor, colon2));
+        if (colon2 < 0 || !Number.isInteger(size)) break;
+        pieces.push(fromLatin1Utf8(text4.slice(colon2 + 1, colon2 + 1 + size)));
+        cursor = colon2 + 1 + size;
+      }
+      if (pieces.length > 0) out.push({ path: pieces.join("/"), size: length2 });
+      end = cursor;
+      at = text4.indexOf("6:lengthi", cursor);
+    }
+    if (out.length === 0) throw new Error("the torrent lists no files");
+    const hashes = text4.indexOf("6:pieces", end);
+    const colon = hashes < 0 ? -1 : text4.indexOf(":", hashes + 8);
+    const length = colon < 0 ? Number.NaN : Number(text4.slice(hashes + 8, colon));
+    if (!Number.isInteger(length) || colon + 1 + length > text4.length) throw new Error("the torrent ends before its piece hashes do");
+    return out;
+  }
+  function latin12(bytes) {
+    const parts = [];
+    for (let at = 0; at < bytes.length; at += 8192) {
+      parts.push(String.fromCharCode.apply(null, bytes.subarray(at, at + 8192)));
+    }
+    return parts.join("");
+  }
+  function fromLatin1Utf8(raw) {
+    if (!/[\x80-\xff]/.test(raw)) return raw;
+    try {
+      return decodeURIComponent(escape(raw));
+    } catch {
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+      return utf8Decode(bytes);
+    }
+  }
+
+  // src/sources/debrid-whole.ts
+  var ARCHIVE_MIRROR = "Internet Archive/";
+  function torrentFile(file) {
+    return file.set.startsWith(ARCHIVE_MIRROR) ? `${file.set}${file.name}` : file.name;
+  }
+  function debridWholeSource(copy, id, label) {
+    const archive = /\.([^./\\]+)$/.exec(copy.name)?.[1]?.toLowerCase() ?? "";
+    return {
+      id,
+      // Only a one-file game's listed archive is served this way (`intake/listed-copy.ts`, ADR-0071).
+      origin: "listed",
+      pattern: "release",
+      mime: archive === "7z" ? "application/x-7z-compressed" : archive === "rar" ? "application/vnd.rar" : archive === "zip" ? "application/zip" : "application/octet-stream",
+      size: copy.size,
+      label,
+      ...copy.sha1 === void 0 ? {} : { sha1s: [copy.sha1] },
+      release: {
+        magnet: copy.magnet,
+        infoHash: copy.infoHash,
+        file: torrentFile(copy),
+        ...copy.fileCount > 0 ? { fileCount: copy.fileCount } : {},
+        cachedOnly: true
+      }
+    };
+  }
+  async function withFileDigest(host, copy, timeoutMs) {
+    if (copy.id === void 0 || copy.sha1 !== void 0) return copy;
+    let digests;
+    try {
+      digests = await readFileDigests(host, MINERVA_SITE, copy.id, timeoutMs);
+    } catch {
+      return copy;
+    }
+    if (digests.name !== copy.name || digests.size !== copy.size) return null;
+    return { ...copy, sha1: digests.sha1 };
   }
 
   // src/sources/torrent.ts
@@ -15476,12 +14172,8 @@ ${zip}`;
   function torrentAssetUrl(origin, torrent) {
     return `${origin}/assets/${torrent.split("/").map(encodeURIComponent).join("/")}`;
   }
-  function originOf2(baseUrl) {
+  function originOf(baseUrl) {
     return /^[a-z][a-z0-9+.-]*:\/\/[^/?#]+/i.exec(baseUrl)?.[0] ?? baseUrl.replace(/\/+$/, "");
-  }
-  var ARCHIVE_MIRROR = "Internet Archive/";
-  function torrentFile(file) {
-    return file.set.startsWith(ARCHIVE_MIRROR) ? `${file.set}${file.name}` : file.name;
   }
   var LOOSE_WHOLE = { wiiu: ["wua"], wii: ["wbfs"] };
   var LOOSE_FIRST = /* @__PURE__ */ new Set(["wiiu"]);
@@ -15529,37 +14221,6 @@ ${zip}`;
   }
   function withoutRevision(text4) {
     return text4.replace(/\s*\(Rev [^)]*\)/gi, "");
-  }
-  function debridWholeSource(copy, id, label) {
-    const archive = /\.([^./\\]+)$/.exec(copy.name)?.[1]?.toLowerCase() ?? "";
-    return {
-      id,
-      // Only a one-file game's listed archive is served this way (`intake/listed-copy.ts`, ADR-0071).
-      origin: "listed",
-      pattern: "release",
-      mime: archive === "7z" ? "application/x-7z-compressed" : archive === "rar" ? "application/vnd.rar" : archive === "zip" ? "application/zip" : "application/octet-stream",
-      size: copy.size,
-      label,
-      ...copy.sha1 === void 0 ? {} : { sha1s: [copy.sha1] },
-      release: {
-        magnet: copy.magnet,
-        infoHash: copy.infoHash,
-        file: torrentFile(copy),
-        ...copy.fileCount > 0 ? { fileCount: copy.fileCount } : {},
-        cachedOnly: true
-      }
-    };
-  }
-  async function withFileDigest(host, copy, timeoutMs) {
-    if (copy.id === void 0 || copy.sha1 !== void 0) return copy;
-    let digests;
-    try {
-      digests = await readFileDigests(host, originOf2(DEFAULT_BASE), copy.id, timeoutMs);
-    } catch {
-      return copy;
-    }
-    if (digests.name !== copy.name || digests.size !== copy.size) return null;
-    return { ...copy, sha1: digests.sha1 };
   }
   var wholeLookups = /* @__PURE__ */ new WeakMap();
   function lookupsOf(index) {
@@ -15775,7 +14436,7 @@ ${zip}`;
         );
       }
       if (parsed2.magnet === null && parsed2.romId !== null) {
-        const named2 = await readFilePage(this.host, originOf2(this.descriptor.baseUrl), parsed2.romId);
+        const named2 = await readFilePage(this.host, originOf(this.descriptor.baseUrl), parsed2.romId);
         const infoHash = infoHashOf(named2.magnet);
         if (infoHash !== "") parsed2 = { ...parsed2, magnet: named2.magnet, infoHashes: [infoHash] };
       }
@@ -16167,7 +14828,7 @@ ${zip}`;
       }
       if (!fetch) throw new ListingNotFetched(path);
       if (parsed2.romId === null) throw new Error("the listing links no file page, which is where the set's torrent is named");
-      const origin = originOf2(this.descriptor.baseUrl);
+      const origin = originOf(this.descriptor.baseUrl);
       const pageUrl2 = `${origin}/rom?id=${parsed2.romId}`;
       const named2 = await readFilePage(this.host, origin, parsed2.romId);
       if (infoHashOf(named2.magnet) !== infoHash.toUpperCase()) {
@@ -16384,7 +15045,7 @@ ${zip}`;
       for (const file of candidates) {
         const left = deadlineAt === void 0 ? PAGE_READ_MS : deadlineAt - Date.now() - 500;
         if (left < 1e3) break;
-        const digests = await readFileDigests(this.host, originOf2(this.descriptor.baseUrl), file.id, Math.min(PAGE_READ_MS, left)).catch(() => null);
+        const digests = await readFileDigests(this.host, originOf(this.descriptor.baseUrl), file.id, Math.min(PAGE_READ_MS, left)).catch(() => null);
         if (digests !== null && digests.name === file.name && accepted.includes(digests.sha1)) verified.push(file);
       }
       return verified;
@@ -16483,16 +15144,16 @@ ${zip}`;
         }
       }
       const other = found.filter((file) => datMatch(file, request.expected) === null);
-      const elsewhere = found.filter((file) => datMatch(file, request.expected) !== null && foreignRegions(catalogue, file.name).length > 0);
-      const unknown = found.filter((file) => datMatch(file, request.expected) !== null && !elsewhere.includes(file));
+      const elsewhere2 = found.filter((file) => datMatch(file, request.expected) !== null && foreignRegions(catalogue, file.name).length > 0);
+      const unknown = found.filter((file) => datMatch(file, request.expected) !== null && !elsewhere2.includes(file));
       if (other.length > 0) {
         reasons.push(
           `${KEY2}: ${other.map((file) => file.name).join(", ")} ${other.length === 1 ? "is" : "are"} a different dump by the set's DAT, so not offered`
         );
       }
-      if (elsewhere.length > 0) {
+      if (elsewhere2.length > 0) {
         reasons.push(
-          `${KEY2}: ${elsewhere.map((file) => file.name).join(", ")} ${elsewhere.length === 1 ? "names" : "name"} another region than the catalogue's, so not offered`
+          `${KEY2}: ${elsewhere2.map((file) => file.name).join(", ")} ${elsewhere2.length === 1 ? "names" : "name"} another region than the catalogue's, so not offered`
         );
       }
       if (unknown.length === 0) {
@@ -16535,72 +15196,313 @@ ${zip}`;
     };
   }
 
-  // src/intake/sourced.ts
-  async function sourcesBuiltAt(host, slug) {
-    const { enabled } = await providerOptions(host);
-    if (enabled !== void 0 && !enabled.includes("archive_org")) return null;
-    return await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(slug);
+  // src/providers/listing-cache.ts
+  var LISTING_TTL_MS2 = 12 * 60 * 60 * 1e3;
+  var ListingCache = class {
+    constructor(options = {}) {
+      this.cached = null;
+      this.ttl = options.ttlMs ?? LISTING_TTL_MS2;
+      this.now = options.now ?? (() => Date.now());
+    }
+    /** The listing kept, while it is fresh; else `read`'s, kept from now. A failed read keeps nothing. */
+    async get(read2) {
+      if (this.cached !== null && (this.ttl <= 0 || this.now() - this.cached.at < this.ttl)) return this.cached.value;
+      const value = await read2();
+      this.cached = { at: this.now(), value };
+      return value;
+    }
+  };
+
+  // src/providers/tic80.ts
+  var KEY3 = "tic80";
+  var SLUG = "tic-80";
+  function tic80DatUrl() {
+    const pinned = PINNED_PLATFORMS.find((platform2) => platform2.slug === SLUG);
+    if (pinned === void 0 || pinned.url === null) throw new Error("no TIC-80 DAT is pinned");
+    return pinned.url;
   }
-  function sourcedGame(game) {
-    const [part] = game.parts;
-    if (part === void 0 || game.parts.length !== 1) return null;
+  var GAME = /\bgame \(([\s\S]*?)\n\)/g;
+  var DOWNLOAD = /\bdownload "([^"]+)"/;
+  var ROM = /\brom \( name "([^"]+)" size "(\d+)"(?: md5 "([0-9a-fA-F]{32})")?(?: crc "([0-9a-fA-F]{8})")?/;
+  function parseCarts(dat) {
+    const carts = [];
+    for (const [, block] of dat.matchAll(GAME)) {
+      const url = DOWNLOAD.exec(block ?? "")?.[1];
+      const rom2 = ROM.exec(block ?? "");
+      if (url === void 0 || rom2 === null || !/^https:\/\/tic80\.com\//.test(url)) continue;
+      carts.push({ name: rom2[1], size: Number(rom2[2]), md5: (rom2[3] ?? "").toLowerCase(), crc32: (rom2[4] ?? "").toLowerCase(), url });
+    }
+    return carts;
+  }
+  var Tic80Provider = class {
+    constructor(host, options = {}) {
+      this.key = KEY3;
+      this.label = "TIC-80 website";
+      this.host = host;
+      this.listing = new ListingCache(options);
+    }
+    covers(platformSlug) {
+      return platformSlug === SLUG;
+    }
+    /**
+     * **Every TIC-80 cart, which only a job reaches**: the DAT is read and the cart downloaded there, so a
+     * play answers pending rather than 409 `no_source` (as PICOwesome's did, measured live). A cart the
+     * website lacks is found missing by the job, which then gives the refusal.
+     */
+    holds(platformSlug, part) {
+      return platformSlug === SLUG && /\.tic$/i.test(part.rom);
+    }
+    /** The DAT's carts, read when first asked and again when stale. */
+    async carts() {
+      return await this.listing.get(async () => {
+        const url = tic80DatUrl();
+        return parseCarts(catalogueBody(await this.host.http.fetch({ method: "GET", url }), url));
+      });
+    }
+    /**
+     * The cart of a `.tic` file, by the catalogue's CRC-32 and size: its download, with the DAT's digests.
+     * Any other file asks nothing, so no other platform's play reads the DAT.
+     */
+    async verified(_title, expected, options = {}) {
+      const crc323 = expected.crc32.trim().toLowerCase();
+      if (!/\.tic$/i.test(options.wanted ?? "") || crc323 === "") return null;
+      const cart = (await this.carts()).find((each) => each.crc32 === crc323 && (expected.size === null || each.size === expected.size));
+      if (cart === void 0) return null;
+      return { identifier: `${KEY3}:${cart.md5}`, name: cart.name, url: cart.url, size: cart.size, sha1: "", md5: cart.md5, crc32: cart.crc32 };
+    }
+  };
+
+  // src/providers/enroms.ts
+  var KEY4 = "enroms";
+  var TAG2 = /[[(]T-En\b/;
+  var ASCII = /^[\x20-\x7e]*$/;
+  var EnRomsProvider = class {
+    constructor(options = {}) {
+      this.key = KEY4;
+      this.label = "En-ROMs (archive.org)";
+      this.discFiles = options.discFiles ?? ENROMS_DISC_FILES;
+    }
+    /**
+     * A disc platform's file, by its SHA-1: the pinned file of that SHA-1 (`enroms-disc-files.ts`), with
+     * its own size and checksums, when it is a loose file. The resolver downloads it signed and checks the
+     * SHA-1. One in a ZIP is offered as that ZIP instead (`wrappers`).
+     */
+    async verified(_title, expected, _options = {}) {
+      for (const sha1 of [expected.sha1, ...expected.alt ?? []]) {
+        const found = enRomsDiscFileUrl(sha1, this.discFiles);
+        if (found === null || enRomsHoldingZip(found.entry, found.file) !== null) continue;
+        return { identifier: ENROMS_ITEM, name: found.file.name, url: found.url, size: found.file.size, sha1: found.file.sha1, md5: "", crc32: found.file.crc32 };
+      }
+      return null;
+    }
+    /** A platform with an enabled En-ROMs collection. */
+    covers(platformSlug) {
+      return enRomsOf(platformSlug).length > 0;
+    }
+    /**
+     * **A file the collection holds, which only a download reaches**: a disc platform's pinned file (by
+     * name and CRC-32), or any fan translation on a platform of per-game ZIPs (a name cannot say which
+     * games the collection holds, so the catalogue's kind does). Neither is in the set index a play reads,
+     * and a play cannot download, so it answers pending and the job fetches the file (`play.ts`).
+     * Measured live before: once Minerva's Xbox listings were fetched, nothing else was pending, and a
+     * play of a translation's XISO answered 409 `no_source`.
+     */
+    holds(platformSlug, part) {
+      for (const entry2 of enRomsOf(platformSlug)) {
+        if (entry2.layout === "zipped") {
+          if (part.kind === "translation") return true;
+          continue;
+        }
+        const file = this.discFiles[entry2.dat]?.find((each) => each.name === part.rom);
+        if (file !== void 0 && (part.crc32 === "" || file.crc32.toLowerCase() === part.crc32.toLowerCase())) return true;
+      }
+      return false;
+    }
+    /** The per-game ZIPs that may hold `wanted`, when the platform has an En-ROMs collection. */
+    async wrappers(title, options = {}) {
+      const { wanted, platformSlug } = options;
+      if (wanted === void 0 || platformSlug === void 0) return [];
+      const machines = new Set([...TAG2.test(title) ? [title.trim()] : [], wanted.replace(/\.[^.]+$/, "").trim()].filter((name) => name !== ""));
+      const candidates = [];
+      for (const entry2 of enRomsOf(platformSlug)) {
+        if (entry2.layout !== "discs") continue;
+        const file = this.discFiles[entry2.dat]?.find((each) => each.name === wanted);
+        const zip = file === void 0 ? null : enRomsHoldingZip(entry2, file);
+        if (file === void 0 || zip === null) continue;
+        candidates.push({
+          identifier: ENROMS_ITEM,
+          name: file.name,
+          url: enRomsFileUrl(entry2, file.at === "" ? file.name : file.at),
+          size: file.size,
+          sha1: file.sha1,
+          md5: "",
+          crc32: file.crc32,
+          zipMember: { zip: zip.url, member: zip.member }
+        });
+      }
+      for (const machine of machines) {
+        const name = `${machine}.zip`;
+        for (const entry2 of enRomsOf(platformSlug)) {
+          if (entry2.layout !== "zipped") continue;
+          const url = enRomsMemberUrl(entry2, name);
+          candidates.push({ identifier: ENROMS_ITEM, name, url, size: null, sha1: "", md5: "", crc32: "" });
+          if (!ASCII.test(name)) {
+            const zip = enRomsCollectionUrl(entry2);
+            candidates.push({ identifier: ENROMS_ITEM, name, url: `${url}#by-range`, size: null, sha1: "", md5: "", crc32: "", inZip: { zip, member: name } });
+          }
+        }
+      }
+      return candidates;
+    }
+  };
+
+  // src/providers/nopaystation.ts
+  var KEY5 = "nopaystation";
+  var NoPayStationProvider = class {
+    constructor(host, options = {}) {
+      this.key = KEY5;
+      this.label = "NoPayStation catalogue";
+      this.cached = /* @__PURE__ */ new Map();
+      this.host = host;
+      this.ttl = options.ttlMs ?? DEFAULT_TTL_MS;
+      this.now = options.now ?? (() => Date.now());
+    }
+    /** Only PlayStation 3 lists PSN games. */
+    covers(platformSlug) {
+      return platformSlug === PSN_PLATFORM;
+    }
+    /** A PlayStation 3 catalogue's rows (games by default), re-read when stale. */
+    async rows(name = PS3_CATALOGUE) {
+      const cached = this.cached.get(name);
+      if (cached !== void 0 && (this.ttl <= 0 || this.now() - cached.at < this.ttl)) return cached.rows;
+      const url = CATALOGUE_URL.replace("{name}", name);
+      const rows = parseCatalogue(catalogueBody(await this.host.http.fetch({ method: "GET", url }), url));
+      this.cached.set(name, { at: this.now(), rows });
+      return rows;
+    }
+    /** The first row, games then add-ons, that `matches`; the add-ons are read only when the games hold none. */
+    async find(matches2) {
+      return (await this.rows()).find(matches2) ?? (await this.rows(PS3_ADD_ONS)).find(matches2);
+    }
+    /**
+     * The package a catalogue file names, by its file name: none for any other file.
+     *
+     * No digest is passed on: the catalogue's SHA-256 (rare on PS3) is not the DAT's vocabulary, so the
+     * resolver has the host hash the package and compares the catalogue's SHA-1.
+     */
+    async candidates(_title, wanted) {
+      if (!/\.pkg$/i.test(wanted)) return [];
+      const row = await this.find((candidate) => candidate.packageName === wanted);
+      if (row === void 0) return [];
+      return [{ identifier: `${this.key}:${row.titleId}`, name: row.packageName, url: row.url, size: row.size, sha1: "", md5: "", crc32: "" }];
+    }
+    /** A licence file's bytes, from the catalogue's key for its content id; null when it has none. */
+    async licence(rom2) {
+      const contentId = licenceContentId(rom2);
+      if (contentId === null) return null;
+      const row = await this.find((candidate) => candidate.contentId.toUpperCase() === contentId && candidate.rap !== null);
+      return row === void 0 ? null : rapBytes(row.rap);
+    }
+  };
+
+  // src/providers/picowesome.ts
+  var KEY6 = "picowesome";
+  var PICOWESOME_ITEM = "picowesome-v-1.5-apr-12-2024";
+  var PICOWESOME_ZIP = "PICOwesome v1.5 (apr-12-2024).zip";
+  var CARTS_KEY = "picowesome:v1:carts";
+  function cartsByName(members) {
+    const out = /* @__PURE__ */ new Map();
+    for (const member of members) {
+      const base2 = member.name.slice(member.name.lastIndexOf("/") + 1);
+      if (!/\.p8\.png$/i.test(base2)) continue;
+      const name = base2.slice(0, -".png".length);
+      if (!out.has(name)) out.set(name, member);
+    }
+    return out;
+  }
+  var PicowesomeProvider = class {
+    constructor(host, options = {}) {
+      this.key = KEY6;
+      this.label = "PICOwesome (archive.org)";
+      this.host = host;
+      this.listing = new ListingCache(options);
+    }
+    covers(platformSlug) {
+      return platformSlug === "pico-8";
+    }
+    /**
+     * **Every PICO-8 cart, which only a job's download reaches.** No set index lists the collection's
+     * carts and a play cannot download, so a play answers pending and the job fetches the cart; measured
+     * live without this, a play of such a cart answered 409 `no_source`. A cart the collection lacks is
+     * found missing by the job, which then gives the refusal (`noSourceVerdict`).
+     */
+    holds(platformSlug, part) {
+      return platformSlug === "pico-8" && /\.p8$/i.test(part.rom);
+    }
+    /**
+     * The collection's carts by the catalogue's name, listed when first asked and again when stale. Kept for every
+     * instance of the plugin: archive.org's listing is 1.8 MB and took a search 4 to 10 s of the 10 it has.
+     */
+    async carts() {
+      return await this.listing.get(async () => {
+        const kept3 = await this.kept();
+        if (kept3 !== null && Date.now() - kept3.at < LISTING_TTL_MS2) return cartsByName(kept3.members);
+        const listed = cartsByName(await new ArchiveOrgProvider(this.host).members(PICOWESOME_ITEM, PICOWESOME_ZIP, { checksums: false }));
+        if (listed.size > 0) await this.host.kv.put(CARTS_KEY, JSON.stringify({ at: Date.now(), members: [...listed.values()].map(({ name, size }) => ({ name, size })) }));
+        return listed;
+      });
+    }
+    async kept() {
+      try {
+        const kept3 = JSON.parse(await this.host.kv.get(CARTS_KEY) ?? "null");
+        return Array.isArray(kept3?.members) ? kept3 : null;
+      } catch {
+        return null;
+      }
+    }
+    /** The cart of a `.p8` file, by name: none for any other file, so no other platform's play lists the ZIP. */
+    async candidates(_title, wanted) {
+      if (!/\.p8$/i.test(wanted)) return [];
+      const member = (await this.carts()).get(wanted);
+      if (member === void 0) return [];
+      const url = downloadUrl(PICOWESOME_ITEM, `${PICOWESOME_ZIP}/${member.name}`);
+      return [{ identifier: PICOWESOME_ITEM, name: member.name, url, size: member.size, sha1: "", md5: "", crc32: "" }];
+    }
+  };
+
+  // src/sources/minerva-digests.ts
+  var MINERVA_PAGE_SETS = {
+    ngc: ["Internet Archive/kodi_amp_spmc_canada/EuropeanGamecubeCollectionByGhostware/", "Internet Archive/kodi_amp_spmc_canada/AsiaGamecubeCollectionByGhostware/"],
+    // FinalBurn Neo's full non-merged set (ADR-0099): each ZIP is an arcade game whole. archive.org serves
+    // it to a signed-in account; Minerva's mirror is a further copy. Its SHA-1s come in one read of the
+    // mirrored item; 9 sampled pages named the item's SHA-1 (2026-12-19).
+    arcade: ["Internet Archive/chadmaster/fbnarcade-fullnonmerged/arcade/"]
+  };
+  function prebuiltMinervaName(slug) {
+    return `${slug}.minerva.json`;
+  }
+  function prebuiltMinervaDigests(host, base2, format) {
     return {
-      title: game.title,
-      ...game.kind === void 0 ? {} : { kind: game.kind },
-      ...game.setName === void 0 ? {} : { setName: game.setName },
-      ...game.cloneOf === void 0 ? {} : { cloneOf: game.cloneOf },
-      parts: [{ rom: part.rom, size: part.size, crc32: part.crc32, sha1: part.sha1 }]
+      async digests(slug) {
+        if (MINERVA_PAGE_SETS[slug] === void 0) return null;
+        const entry2 = (await prebuiltIndex(host, base2, format)).platforms[slug]?.minerva;
+        if (entry2 === void 0) throw new NotPrebuilt(`the built catalogue has no ${prebuiltMinervaName(slug)}`);
+        const ref2 = await prebuiltFile(host, base2, prebuiltMinervaName(slug), entry2, `minerva-${slug}.json`);
+        const blobs = new BlobStore(host, LIBRARY_KEY);
+        try {
+          return minervaDigests(utf8Decode(await blobs.read(ref2)));
+        } finally {
+          await Promise.resolve(host.cache.delete(ref2)).catch(() => void 0);
+        }
+      }
     };
   }
-  async function heldExactly(host, slug, games, at, late) {
-    const bySha1 = /* @__PURE__ */ new Map();
-    const byPacked = /* @__PURE__ */ new Map();
-    const file = (map, key, game) => void (map.get(key)?.push(game) ?? map.set(key, [game]));
-    for (const [key, { parts: [part] }] of games) {
-      const sha1 = part.sha1.trim().toLowerCase();
-      if (/^[0-9a-f]{40}$/.test(sha1)) file(bySha1, sha1, key);
-      const packed = part.size !== null && part.size > 0 ? packedKey(part.crc32 ?? "", part.size) : "";
-      if (packed !== "") file(byPacked, packed, key);
-    }
-    const blobs = new BlobStore(host, LIBRARY_KEY);
-    const wanted = { sha1: new Set(bySha1.keys()), packed: new Set(byPacked.keys()) };
-    const matches2 = await new CollectionIndexer(host.kv, { blobs }).exactMatches(slug, blobs, wanted, at, late);
-    if (matches2 === null) return null;
-    const held2 = [...matches2.sha1.flatMap((sha1) => bySha1.get(sha1)), ...matches2.packed.flatMap((key) => byPacked.get(key))];
-    if (at === 0) {
-      const { enabled } = await providerOptions(host);
-      const minerva = enabled !== void 0 && !minervaOn(enabled) ? null : await storedIndex(host, slug).catch(() => null);
-      for (const { sha1 } of minerva?.files ?? []) for (const key of bySha1.get(sha1 ?? "") ?? []) held2.push(key);
-    }
-    return { next: matches2.next, held: held2 };
-  }
-  async function heldNamed(host, slug, games, found, at, late) {
-    const listed = readsSoftwareList(slug);
-    const asked = /* @__PURE__ */ new Map();
-    for (const [key, game] of games) asked.set(key, { title: game.title, wanted: game.parts[0].rom, kind: game.kind ?? null, short: listed ? softwareListNames(game) : [] });
-    const blobs = new BlobStore(host, LIBRARY_KEY);
-    return await new CollectionIndexer(host.kv, { blobs }).namedMatches(
-      slug,
-      blobs,
-      asked,
-      at,
-      late,
-      (key, place) => (found.get(key)?.place ?? Infinity) > place,
-      (key, place, archive, short) => {
-        const game = games.get(key);
-        found.set(key, { place, held: short || confidentName(slug, game, game.parts[0], archive) });
-      }
+  function minervaDigests(text4) {
+    const parsed2 = JSON.parse(text4);
+    if (!Array.isArray(parsed2)) throw new Error("a Minerva digest file is a list");
+    return parsed2.filter(
+      (entry2) => Array.isArray(entry2) && typeof entry2[0] === "string" && typeof entry2[1] === "string" && typeof entry2[2] === "number" && Number.isSafeInteger(entry2[2]) && entry2[2] > 0 && typeof entry2[3] === "string" && /^[0-9a-f]{40}$/.test(entry2[3])
     );
-  }
-  function heldByName(holdings, slug, game, part, skip) {
-    const listed = readsSoftwareList(slug) ? holdings.softwareList(softwareListNames(game), skip) : null;
-    if (listed !== null) return listed;
-    const named2 = holdings.named(game.title, part.rom, game.kind ?? null, skip);
-    if (named2 === null) return null;
-    return confidentName(slug, game, part, named2) ? named2 : null;
-  }
-  function confidentName(slug, game, part, named2) {
-    return confidentArchive({ title: game.title, rom: part.rom, platformSlug: slug }, memberBase(named2.name)) === null;
   }
 
   // src/sources/merge.ts
@@ -16691,11 +15593,11 @@ ${zip}`;
       held2.add(dumpKey(record));
       if (record.crc32) held2.add(`${record.crc32.toLowerCase()}:${record.size ?? ""}`);
     }
-    const elsewhere = /* @__PURE__ */ new Set();
+    const elsewhere2 = /* @__PURE__ */ new Set();
     for (const record of records) {
-      if (held2.has(dumpKey(record)) || record.crc32 !== "" && held2.has(`${record.crc32.toLowerCase()}:${record.size ?? ""}`)) elsewhere.add(record.gameName);
+      if (held2.has(dumpKey(record)) || record.crc32 !== "" && held2.has(`${record.crc32.toLowerCase()}:${record.size ?? ""}`)) elsewhere2.add(record.gameName);
     }
-    return elsewhere.size === 0 ? [...records] : records.filter((record) => !elsewhere.has(record.gameName));
+    return elsewhere2.size === 0 ? [...records] : records.filter((record) => !elsewhere2.has(record.gameName));
   }
   var AUTHORITY_NAMES = { nointro: "No-Intro", redump: "Redump", mame: "MAME", tosec: "TOSEC", libretro: "libretro", enroms: "En-ROMs", rapatches: "RetroAchievements", romhacking: "Romhacking.net" };
   function mergedHeader(header, report) {
@@ -17850,6 +16752,2985 @@ ${zip}`;
   function dumpHeader(gamesBySource) {
     const parts = [...gamesBySource].map(([source, games]) => `${source} ${games}`);
     return { name: `Hasheous - ${parts.length > 0 ? parts.join(", ") : "unknown"}`, version: "", date: "" };
+  }
+
+  // src/sources/dump-pile.ts
+  var DUMP_READ_FORMAT = 7;
+  var KEPT_READ_PREFIX = "ingest:v1:read:";
+  function keptReadKey(slug) {
+    return `${KEPT_READ_PREFIX}${slug}`;
+  }
+  function parseKeptRead(raw) {
+    if (!raw) return null;
+    try {
+      const value = JSON.parse(raw);
+      if (typeof value.readFormat !== "number" || typeof value.dump !== "string" || typeof value.pieces !== "string" || typeof value.members !== "number") {
+        return null;
+      }
+      const kept3 = {
+        readFormat: value.readFormat,
+        dump: value.dump,
+        size: typeof value.size === "number" ? value.size : 0,
+        members: value.members,
+        unreadable: typeof value.unreadable === "number" ? value.unreadable : 0,
+        signatures: typeof value.signatures === "number" ? value.signatures : 0,
+        chunkBytes: typeof value.chunkBytes === "number" ? value.chunkBytes : 0,
+        pieces: value.pieces
+      };
+      if (typeof value.msPerMember === "number") kept3.msPerMember = value.msPerMember;
+      if (typeof value.convertMs === "number") kept3.convertMs = value.convertMs;
+      return kept3;
+    } catch {
+      return null;
+    }
+  }
+  var PILE_PIECE_BYTES = 256 * 1024;
+  function pileTexts(signatures, limit = PILE_PIECE_BYTES) {
+    const pieces = [];
+    let current = [];
+    let bytes = 0;
+    for (const signature of signatures) {
+      const text4 = JSON.stringify(signature);
+      if (current.length > 0 && bytes + text4.length + 1 > limit) {
+        pieces.push(`[${current.join(",")}]`);
+        current = [];
+        bytes = 0;
+      }
+      current.push(text4);
+      bytes += text4.length + 1;
+    }
+    if (current.length > 0) pieces.push(`[${current.join(",")}]`);
+    return pieces;
+  }
+  var CONVERT_MS_PER_SIGNATURE = 5;
+  function unreadableNote(kept3) {
+    if (!(kept3.unreadable > 0)) return void 0;
+    const of = `${grouped(kept3.unreadable)} of ${grouped(kept3.members)} members could not be read`;
+    return { count: kept3.unreadable, reason: `${of} (not valid JSON, or the host failed to return them)` };
+  }
+
+  // src/sources/ids.ts
+  function platformId(slug) {
+    let crc = 4294967295;
+    for (let i = 0; i < slug.length; i += 1) {
+      const code = slug.charCodeAt(i);
+      if (code < 256) {
+        crc = CRC_TABLE2[(crc ^ code) & 255] ^ crc >>> 8;
+      } else {
+        crc ^= code;
+        for (let bit = 0; bit < 8; bit += 1) crc = crc & 1 ? crc >>> 1 ^ 3988292384 : crc >>> 1;
+      }
+    }
+    return (crc ^ 4294967295) >>> 0 & 2147483647;
+  }
+  var CRC_TABLE2 = (() => {
+    const table2 = new Int32Array(256);
+    for (let n = 0; n < 256; n += 1) {
+      let c = n;
+      for (let k = 0; k < 8; k += 1) c = c & 1 ? c >>> 1 ^ 3988292384 : c >>> 1;
+      table2[n] = c;
+    }
+    return table2;
+  })();
+  function identityKey(title) {
+    return (ASCII_ONLY2.test(title) ? title : title.normalize("NFKD").replace(/\p{M}/gu, "")).toLowerCase().replace(/[^0-9a-z]+/g, " ").trim();
+  }
+  var ASCII_ONLY2 = /^[\x00-\x7f]*$/;
+  function gameDigest(parts) {
+    return parts.map((part) => part.sha1 ? part.sha1.toLowerCase() : `${part.crc32.toLowerCase()}:${part.size ?? ""}`).sort().join(",");
+  }
+  function assignIds(platformSlug, games, reserved = /* @__PURE__ */ new Set()) {
+    const keys = games.map((game) => identityKey(game.title) || game.title.toLowerCase());
+    const bases = keys.map((key) => platformId(`${platformSlug}|${key}`));
+    const order = games.map((_, index) => index).sort((a, b) => compare2(keys[a], keys[b]) || compare2(games[a].digest, games[b].digest));
+    const taken = new Set(bases);
+    const claimed = /* @__PURE__ */ new Set();
+    const ids = new Array(games.length).fill(0);
+    const losers = [];
+    for (const index of order) {
+      const base2 = bases[index];
+      if (!claimed.has(base2) && !reserved.has(base2)) {
+        claimed.add(base2);
+        ids[index] = base2;
+      } else {
+        losers.push(index);
+      }
+    }
+    for (const index of losers) {
+      const seed = `${platformSlug}|${keys[index]}#${games[index].digest}`;
+      let id = platformId(seed);
+      for (let attempt = 2; taken.has(id) || reserved.has(id); attempt += 1) id = platformId(`${seed}#${attempt}`);
+      taken.add(id);
+      ids[index] = id;
+    }
+    return ids;
+  }
+  function compare2(a, b) {
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+
+  // src/sources/item-files.ts
+  var IMAGE_FORM = /\.(?:img|ima|jrc|vhd)$/i;
+  var LAST_BRACKET = /\s*\[([^\]]*)\]$/;
+  var FLAG = /^(?:!|[abfhopt][0-9]*|cr[0-9]*|tr\b.*|T[+-].*|SWR?|FW|DC)$/;
+  function itemGameName(fileName) {
+    const stem2 = fileName.replace(/\.zip$/i, "").replace(IMAGE_FORM, "");
+    const last = LAST_BRACKET.exec(stem2);
+    if (last === null || FLAG.test((last[1] ?? "").trim())) return stem2.trim();
+    return stem2.slice(0, last.index).trim() || stem2.trim();
+  }
+  function itemFileRecord(record, prefix) {
+    const path = record.romName;
+    if (!path.startsWith(prefix) || !/\.zip$/i.test(path)) return null;
+    const fileName = path.slice(path.lastIndexOf("/") + 1);
+    if (fileName === "") return null;
+    return { ...record, gameName: itemGameName(fileName), romName: fileName };
+  }
+  async function readSetTitles(text4) {
+    const titles = /* @__PURE__ */ new Map();
+    let current = null;
+    let capturing = false;
+    let description = "";
+    const scanner = new XmlScanner((event) => {
+      if (event.kind === "text") {
+        if (capturing) description += event.text;
+      } else if (event.kind === "start" && (event.name === "game" || event.name === "machine")) {
+        current = { name: (event.attrs.name ?? "").trim(), cloneOf: (event.attrs.cloneof ?? "").trim(), romOf: (event.attrs.romof ?? "").trim(), bios: (event.attrs.isbios ?? "").trim() === "yes" };
+        description = "";
+      } else if (event.kind === "start" && event.name === "description" && current !== null && !event.selfClosing) {
+        capturing = true;
+      } else if (event.kind === "end" && event.name === "description") {
+        capturing = false;
+      } else if (event.kind === "end" && (event.name === "game" || event.name === "machine") && current !== null) {
+        const set = current;
+        if (set.name !== "") titles.set(set.name, { title: description.trim() || set.name, cloneOf: set.cloneOf, romOf: set.romOf, bios: set.bios });
+        current = null;
+      }
+    });
+    for await (const chunk of toChunks(text4)) scanner.push(chunk);
+    scanner.finish();
+    return titles;
+  }
+  function itemSetRecord(record, prefix, titles, alternates = /* @__PURE__ */ new Map()) {
+    const path = record.romName;
+    if (!path.startsWith(prefix) || !/\.zip$/i.test(path)) return null;
+    const fileName = path.slice(prefix.length);
+    if (fileName === "" || fileName.includes("/")) return null;
+    const setName = fileName.replace(/\.zip$/i, "");
+    const set = titles.get(setName);
+    if (set === void 0 || set.bios) return null;
+    const other = alternates.get(setName);
+    const alternate = other !== void 0 && other !== record.sha1 && usesBios(set, titles) ? other : null;
+    return {
+      ...record,
+      gameName: set.title,
+      romName: fileName,
+      setName,
+      ...set.cloneOf === "" ? {} : { cloneOf: set.cloneOf },
+      ...alternate === null ? {} : { altSha1: [alternate] }
+    };
+  }
+  function usesBios(set, titles) {
+    let at = set;
+    for (let depth = 0; at !== void 0 && at.romOf !== "" && depth < 4; depth += 1) {
+      at = titles.get(at.romOf);
+      if (at?.bios === true) return true;
+    }
+    return false;
+  }
+  function alternateZips(records, prefix) {
+    const out = /* @__PURE__ */ new Map();
+    for (const record of records) {
+      const path = record.romName;
+      if (!path.startsWith(prefix) || !/\.zip$/i.test(path) || record.sha1 === "") continue;
+      const fileName = path.slice(prefix.length);
+      if (fileName === "" || fileName.includes("/")) continue;
+      out.set(fileName.replace(/\.zip$/i, ""), record.sha1);
+    }
+    return out;
+  }
+
+  // src/sources/rapatches.ts
+  var RAPATCHES_REPO = "RetroAchievements/RAPatches";
+  var RA_PATCH_PLATFORMS = {
+    snes: "SNES",
+    gba: "GBA",
+    genesis: "MD",
+    gb: "Game Boy",
+    gbc: "GBC",
+    sms: "Master System",
+    gamegear: "Game Gear"
+  };
+  function prebuiltRaPatchesName(slug) {
+    return `${slug}.rapatches.json`;
+  }
+  function raPatchUrl(commit, path) {
+    return `https://raw.githubusercontent.com/${RAPATCHES_REPO}/${commit}/${path.split("/").map(encodeURIComponent).join("/")}`;
+  }
+  function patchedKey(crc323, size) {
+    return `${crc323.toLowerCase()}:${size}`;
+  }
+  function raPatchRecords(patches, records) {
+    const bases = /* @__PURE__ */ new Map();
+    for (const record of records) {
+      if (record.kind !== void 0 || record.sha1 === "" || record.size === null || record.crc32 === "") continue;
+      const key = patchedKey(record.crc32, record.size);
+      if (!bases.has(key)) bases.set(key, record);
+    }
+    const out = [];
+    const made = /* @__PURE__ */ new Set();
+    for (const patch of patches) {
+      const base2 = bases.get(patchedKey(patch.sourceCrc32, patch.sourceSize));
+      const key = patchedKey(patch.targetCrc32, patch.targetSize);
+      if (base2 === void 0 || made.has(key) || bases.has(key)) continue;
+      made.add(key);
+      out.push({
+        gameName: patch.name,
+        romName: `${patch.name}${extensionSuffix(base2.romName)}`,
+        size: patch.targetSize,
+        crc32: patch.targetCrc32.toLowerCase(),
+        md5: patch.md5.toLowerCase(),
+        sha1: "",
+        status: "",
+        acceptable: true,
+        authority: "rapatches",
+        kind: patch.kind
+      });
+    }
+    return out;
+  }
+  function raPatchFile(text4) {
+    const parsed2 = JSON.parse(text4);
+    const commit = typeof parsed2?.commit === "string" && /^[0-9a-f]{40}$/.test(parsed2.commit) ? parsed2.commit : null;
+    if (commit === null || !Array.isArray(parsed2?.patches)) throw new Error("not a RetroAchievements patch list");
+    const hex3 = (value, length) => typeof value === "string" && value.length === length && /^[0-9a-f]+$/.test(value);
+    const size = (value) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+    const patches = parsed2.patches.filter(
+      (entry2) => typeof entry2 === "object" && entry2 !== null && hex3(entry2.crc32, 8) && size(entry2.size) && typeof entry2.path === "string" && typeof entry2.member === "string" && typeof entry2.base === "object" && entry2.base !== null && hex3(entry2.base.sha1, 40) && hex3(entry2.base.crc32, 8) && size(entry2.base.size) && typeof entry2.base.rom === "string" && typeof entry2.base.title === "string"
+    );
+    return { commit, patches };
+  }
+  async function prebuiltRaPatches(host, base2, format, slug) {
+    if (RA_PATCH_PLATFORMS[slug] === void 0) return null;
+    const entry2 = (await prebuiltIndex(host, base2, format)).platforms[slug]?.rapatches;
+    if (entry2 === void 0) return null;
+    const ref2 = await prebuiltFile(host, base2, prebuiltRaPatchesName(slug), entry2, `rapatches-${slug}.json`);
+    try {
+      return raPatchFile(utf8Decode(await new BlobStore(host, LIBRARY_KEY).read(ref2)));
+    } finally {
+      await Promise.resolve(host.cache.delete(ref2)).catch(() => void 0);
+    }
+  }
+
+  // src/sources/ingest.ts
+  var PLAYSTATION_PLATFORMS = /* @__PURE__ */ new Set(["psx", "ps2", "ps3", "ps4", "psvita"]);
+  var ONE_FILE_PER_GAME = /* @__PURE__ */ new Map([
+    ["nes", null],
+    ["snes", null],
+    ["genesis", null],
+    ["n64", ["z64", "n64", "v64"]],
+    ["gb", null],
+    ["gbc", null],
+    ["gba", null],
+    ["sms", null],
+    ["gamegear", null],
+    ["sega32", null],
+    ["sg1000", null],
+    ["tg16", null],
+    ["supergrafx", null],
+    ["lynx", ["lnx", "lyx", "o"]],
+    ["jaguar", null],
+    ["atari5200", null],
+    ["atari7800", ["a78", "bin"]],
+    ["intellivision", null],
+    ["virtualboy", null],
+    ["wonderswan", null],
+    ["neo-geo-pocket", null],
+    ["neo-geo-pocket-color", null],
+    ["pokemon-mini", null],
+    ["mega-duck-slash-cougar-boy", ["bin"]],
+    ["64dd", ["ndd", "d64"]]
+  ]);
+  var SIGNATURE_PINNED = /* @__PURE__ */ new Map([
+    // Atari ST was pinned to No-Intro here (433 of its 31,223 games) until every provider was merged
+    // and junk left out (DAT study, 2026-12-09): it now lists TOSEC's games as well.
+    // Also one file per game (above); pinned here as well so its earlier mixed import is replaced: the
+    // pin is what `reimportWork` compares. Measured 2026-11-23: the mixed import listed the drive's
+    // firmware and picked, for F-Zero X - Expansion Kit, the one of No-Intro's two dumps that no
+    // archive.org or Minerva set holds.
+    ["64dd", "NoIntros"]
+  ]);
+  function pinnedSignature(slug) {
+    return SIGNATURE_PINNED.get(slug) ?? "";
+  }
+  var PROGRESS_KEY = "ingest:v1:progress";
+  var PLATFORM_PROGRESS_PREFIX = "ingest:v1:platform:";
+  function platformProgressKey(slug) {
+    return `${PLATFORM_PROGRESS_PREFIX}${slug}`;
+  }
+  var INGEST_FORMAT = 45;
+  var FORMAT_PLATFORMS = /* @__PURE__ */ new Map([
+    [11, /* @__PURE__ */ new Set(["3ds"])],
+    [12, /* @__PURE__ */ new Set(["3ds"])],
+    [13, /* @__PURE__ */ new Set(["psp", "wii", "ngc", "3do"])],
+    [14, /* @__PURE__ */ new Set(["psp", "amiga"])],
+    [16, /* @__PURE__ */ new Set(["arcade", "msx", "c16", "c64", "videopac"])],
+    [27, /* @__PURE__ */ new Set(["ps3"])],
+    // The platforms with an enabled En-ROMs collection ZIP, from the table itself. Enabling another row
+    // later is a new format for its platform, not this one; the table's test lists the slugs, so a change shows.
+    [28, new Set(ENROMS_ZIPPED_SLUGS)],
+    // Where a translation borrowed its original's metadata, measured on local builds of the En-ROMs platforms
+    // and on catalogue-27's other platforms (2026-12-17); DS's 74 translations found no original.
+    [
+      29,
+      /* @__PURE__ */ new Set([
+        ...[...ENROMS_ZIPPED_SLUGS].filter((slug) => slug !== "nds"),
+        ...["3do", "amiga", "atari-st", "atari800", "c64", "lynx", "ngc", "psp", "psx", "saturn", "sega32", "segacd", "vic-20"]
+      ])
+    ],
+    // The thirteen disc platforms whose En-ROMs files were first pinned and read.
+    [30, /* @__PURE__ */ new Set(["3do", "3ds", "dc", "neo-geo-cd", "ngc", "pc-fx", "ps2", "psp", "psx", "saturn", "segacd", "turbografx-cd", "wii"])],
+    [32, /* @__PURE__ */ new Set(["ps3", "3ds", "xbox"])],
+    // Measured on catalogue-30 (2026-12-18): 80 Jaguar, 3 Lynx, 6 Atari 7800 and 1 N64 games of one file in two forms.
+    [31, /* @__PURE__ */ new Set(["jaguar", "lynx", "atari7800", "n64"])],
+    // Where a TOSEC disc's sheet and image had been one file, measured by importing each pinned dump
+    // before and after the change (2026-12-18).
+    [33, /* @__PURE__ */ new Set(["3do", "amiga", "dc", "neo-geo-cd", "pc-fx", "philips-cd-i", "ps2", "psp", "psx", "saturn", "segacd", "turbografx-cd"])],
+    // Measured on catalogue-32 (2026-12-18): the cartridge platforms holding a disc, the two holding a cart
+    // named twice in different case, and Videopac.
+    [34, /* @__PURE__ */ new Set(["genesis", "jaguar", "sega32", "snes", "gamegear", "videopac"])],
+    // Measured by importing the NDS and PSP dumps before and after the change (2026-12-18): NDS 17,148
+    // games to 16,856, PSP 6,219 to 5,876.
+    [35, /* @__PURE__ */ new Set(["nds", "psp"])],
+    // Measured by building every platform before and after the change (2026-12-18): those whose games changed.
+    [36, /* @__PURE__ */ new Set(["3do", "3ds", "acpc", "amiga", "arduboy", "atari-st", "atari800", "c128", "c64", "dc", "enterprise", "mac", "nds", "neo-geo-cd", "ngc", "pc-8000", "pc-fx", "philips-cd-i", "ps2", "ps3", "psp", "psx", "saturn", "segacd", "sharp-x68000", "supervision", "turbografx-cd", "vic-20", "wii", "wiiu", "xbox"])],
+    // The one platform whose sets are listed by their short name (`setArchive`).
+    [37, /* @__PURE__ */ new Set(["arcade"])],
+    // The platforms whose Minerva pages the build reads, from the table itself.
+    [38, new Set(Object.keys(MINERVA_PAGE_SETS))],
+    // The one platform read from an archive.org item's file list.
+    [39, /* @__PURE__ */ new Set(["dos"])],
+    // The one platform read from an item of sets named by a DAT.
+    [40, /* @__PURE__ */ new Set(["arcade"])],
+    // The platforms whose RetroAchievements patches the build reads, from the table itself.
+    // With the platforms whose import changed for sheets alone, numbered names and files named twice,
+    // measured by importing every pinned dump before and after the change (2026-12-19).
+    [41, /* @__PURE__ */ new Set([...Object.keys(RA_PATCH_PLATFORMS), "3do", "3ds", "amiga", "c64", "dc", "nds", "philips-cd-i", "psp", "saturn", "segacd", "turbografx-cd", "wiiu"])],
+    // The platforms holding a game whose kind the bootleg and hack tags change, measured on catalogue-41
+    // (2026-12-19) by comparing each game's kind by name before and after.
+    [42, /* @__PURE__ */ new Set(["arcade", "turbografx-cd", "atari2600", "gba", "genesis", "snes", "vectrex"])],
+    // The platforms whose Romhacking.net results the build reads, from the table itself.
+    [43, new Set(RHDN_PLATFORMS)],
+    // The same platforms: their Romhacking.net games' names.
+    [44, new Set(RHDN_PLATFORMS)],
+    // The platforms with a game listing two files of one name, counted on catalogue-44 (2026-12-25).
+    [45, /* @__PURE__ */ new Set(["amiga", "arduboy", "atari-st", "c64", "dc", "enterprise", "mac", "philips-cd-i", "ps2", "ps3", "psp", "tic-80", "wii", "zxs"])],
+    [15, /* @__PURE__ */ new Set(["3do", "amiga", "dc", "mac", "neo-geo-cd", "pc-fx", "philips-cd-i", "psx", "saturn", "segacd", "sharp-x68000", "turbografx-cd"])]
+  ]);
+  function formatWanted(slug) {
+    let format = INGEST_FORMAT;
+    while (FORMAT_PLATFORMS.get(format)?.has(slug) === false) format -= 1;
+    return format;
+  }
+  function emptyStatus() {
+    return {
+      running: false,
+      startedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      updatedAt: "",
+      platforms: {},
+      done: 0,
+      total: PINNED_PLATFORMS.length,
+      games: 0,
+      records: 0
+    };
+  }
+  function playedForms(records, extensions, options = {}) {
+    if (extensions.length === 0) return [...records];
+    const played2 = (record) => {
+      const name = record.romName.toLowerCase();
+      const dot = name.lastIndexOf(".");
+      return dot >= 0 && extensions.includes(name.slice(dot + 1));
+    };
+    if (options.strict === true) return records.filter(played2);
+    const named2 = /* @__PURE__ */ new Set();
+    for (const record of records) if (played2(record)) named2.add(record.gameName);
+    return records.filter((record) => played2(record) || !named2.has(record.gameName));
+  }
+  var KIND_GROUPS = [
+    [null, ...DEFAULT_LISTED],
+    ...LISTED_KINDS.filter((entry2) => !DEFAULT_LISTED.has(entry2.kind)).map((entry2) => [entry2.kind])
+  ];
+  function groupOf(kind) {
+    const at = KIND_GROUPS.findIndex((group) => group.includes(kind ?? null));
+    return at < 0 ? 0 : at;
+  }
+  function convertKinds(signatures, options) {
+    const parts = KIND_GROUPS.map(() => []);
+    for (const signature of signatures) parts[groupOf(signature.kind)].push(signature);
+    if (options.source !== void 0 && !signatures.some((signature) => signature.source === options.source)) {
+      convertDump(signatures, options);
+    }
+    const records = [];
+    const others = [];
+    let header = null;
+    let failure = null;
+    for (const own of parts) {
+      if (own.length === 0) continue;
+      let converted;
+      try {
+        converted = convertDump(own, { ...options, partOfDump: true });
+      } catch (caught) {
+        if (!(caught instanceof HasheousError)) throw caught;
+        failure ??= caught;
+        continue;
+      }
+      appendAll(records, converted.records);
+      appendAll(others, converted.others);
+      header ??= converted.header;
+    }
+    if (header === null) throw failure ?? new HasheousError("the dump has no readable ROM records");
+    return { records, header, others };
+  }
+  function floppyForms(slug) {
+    const platform2 = resolvePlatform(slug);
+    return platform2?.media === "floppy" ? platform2.extensions : [];
+  }
+  function recordKey(rom2, sha1, crc323) {
+    return `${rom2}|${sha1}|${crc323}`;
+  }
+  function byKind(authority, records, providers, options = {}) {
+    const report = { games: /* @__PURE__ */ new Map(), alternates: 0, renamed: 0, folded: 0 };
+    const games = [];
+    const accountOnly = /* @__PURE__ */ new Set();
+    const kept3 = [];
+    let firstGroup = 0;
+    const ofGroup = (list, group) => list.filter((record) => groupOf(record.kind) === group);
+    KIND_GROUPS.forEach((_, group) => {
+      const own = ofGroup(records, group);
+      const theirs = providers.map((provider) => ({ authority: provider.authority, records: ofGroup(provider.records, group) })).filter((provider) => provider.records.length > 0);
+      if (own.length > 0 || theirs.length > 0) {
+        const merged2 = theirs.length > 0 ? mergeProviders({ authority, records: own }, theirs, options) : { records: own, report: { games: /* @__PURE__ */ new Map(), alternates: 0, renamed: 0 } };
+        const folded = foldBuilds(merged2.records);
+        for (const [from, count6] of merged2.report.games) report.games.set(from, (report.games.get(from) ?? 0) + count6);
+        report.alternates += merged2.report.alternates;
+        report.renamed += merged2.report.renamed;
+        report.folded = (report.folded ?? 0) + folded.folded;
+        const kinds = /* @__PURE__ */ new Map();
+        const enRoms = /* @__PURE__ */ new Set();
+        for (const record of folded.records) {
+          const key = recordKey(record.romName, record.sha1, record.crc32);
+          if (!kinds.has(key) || (record.kind ?? null) === null) kinds.set(key, record.kind ?? null);
+          if (record.authority === "enroms") enRoms.add(key);
+        }
+        for (const { game, records: files } of groupRecords(folded.records)) {
+          const keys = files.map((file) => recordKey(file.romName, file.sha1, file.crc32));
+          const own2 = keys.map((key) => kinds.get(key) ?? null);
+          const kind = own2.includes(null) ? null : own2[0];
+          if (kind !== null) game.kind = kind;
+          if (keys.every((key) => enRoms.has(key))) accountOnly.add(game);
+          games.push(game);
+        }
+        appendAll(kept3, folded.records);
+      }
+      if (group === 0) firstGroup = games.length;
+    });
+    return { games, records: kept3, report, firstGroup, accountOnly };
+  }
+  function assignGrouped(slug, subjects, first, held2) {
+    const head = assignIds(slug, subjects.slice(0, first), held2);
+    if (first >= subjects.length) return head;
+    const taken = new Set(head);
+    const tail = assignIds(slug, subjects.slice(first), { has: (id) => taken.has(id) || held2.has(id) });
+    return [...head, ...tail];
+  }
+  function groupRecords(records) {
+    const byKey = /* @__PURE__ */ new Map();
+    let lastName = null;
+    let lastKey = "";
+    for (const record of records) {
+      if (record.gameName !== lastName) {
+        lastName = record.gameName;
+        lastKey = groupName(record.gameName).toLowerCase();
+      }
+      const key = lastKey || record.romName.toLowerCase();
+      const bucket = byKey.get(key);
+      if (bucket) bucket.push(record);
+      else byKey.set(key, [record]);
+    }
+    const games = [];
+    const repaired = /* @__PURE__ */ new Set();
+    for (const bucket of byKey.values()) {
+      const order = partOrder(bucket.map((record) => record.gameName));
+      for (const files of distinctFiles(order.map((index) => bucket[index]))) {
+        const game = gameOf2(files);
+        games.push({ game, records: files.map((file) => file.record) });
+        if (files.length < bucket.length) repaired.add(game);
+      }
+    }
+    if (repaired.size === 0) return games;
+    const identity = (game) => `${identityKey(game.title)}|${gameDigest(game.parts)}`;
+    const whole = new Set(games.filter(({ game }) => !repaired.has(game)).map(({ game }) => identity(game)));
+    return games.filter(({ game }) => !repaired.has(game) || !whole.has(identity(game)));
+  }
+  function distinctFiles(records) {
+    const plain = (record) => ({ record, name: record.romName });
+    if (records.length === 1) return [[plain(records[0])]];
+    const byName = /* @__PURE__ */ new Map();
+    for (const record of records) {
+      const key = record.romName.toLowerCase();
+      const versions = byName.get(key);
+      if (versions === void 0) byName.set(key, [record]);
+      else {
+        const at = versions.findIndex((held2) => sameBytes(held2, record));
+        if (at < 0) versions.push(record);
+        else versions[at] = withCopy(versions[at], record);
+      }
+    }
+    const names2 = [...byName.values()];
+    if (names2.every((versions) => versions.length === 1)) return [names2.map((versions) => plain(versions[0]))];
+    const discs = discGroups(names2.flat(), records);
+    if (discs !== null) return discs.map((disc2) => disc2.map(plain));
+    for (const versions of names2) versions.sort((a, b) => contentKey(a) < contentKey(b) ? -1 : 1);
+    if (names2.length === 1) {
+      const whole = [];
+      for (const record of names2[0]) {
+        const at = record.sha1 === "" || record.size === null ? -1 : whole.findIndex((held2) => held2.sha1 !== "" && held2.size === record.size);
+        if (at < 0) whole.push(record);
+        else whole[at] = withCopy(whole[at], record);
+      }
+      return whole.map((record, at) => [at === 0 ? plain(record) : { record, name: nameWithTail(record) }]);
+    }
+    const images = names2.filter((versions) => !SHEET.test(versions[0].romName));
+    const oneImage = images.length > 0 && images.every((versions) => versions.length === 1);
+    if (oneImage && images.length === 1) {
+      const image = images[0][0].romName;
+      for (const versions of names2) if (SHEET.test(versions[0].romName)) versions.sort((a, b) => Number(namesImage(b, image)) - Number(namesImage(a, image)));
+    }
+    return [
+      names2.flatMap(
+        (versions) => versions.slice(0, oneImage && SHEET.test(versions[0].romName) ? 1 : versions.length).map((record, at) => at === 0 ? plain(record) : { record, name: nameWithTail(record) })
+      )
+    ];
+  }
+  function discGroups(files, listed) {
+    const isSheet = (record) => SHEET.test(record.romName);
+    const folded = (record) => files.find((file) => file.romName.toLowerCase() === record.romName.toLowerCase() && sameBytes(file, record));
+    const sheetFirst = isSheet(listed[0]);
+    if (!sheetFirst && !isSheet(listed[listed.length - 1])) return null;
+    const discs = [];
+    let open2 = false;
+    for (const record of listed) {
+      if (!open2 || sheetFirst && isSheet(record)) discs.push([]);
+      open2 = sheetFirst || !isSheet(record);
+      const disc2 = discs[discs.length - 1];
+      const file = folded(record);
+      if (disc2.includes(file)) continue;
+      if (disc2.some((held2) => held2.romName.toLowerCase() === file.romName.toLowerCase())) return null;
+      disc2.push(file);
+    }
+    const whole = [...new Map(discs.map((disc2) => [gameDigest(disc2), disc2])).values()];
+    if (whole.length < 2 || whole.some((disc2) => disc2.length < 2)) return null;
+    const meet = (a, b) => a.some((file) => b.some((other) => other !== file && other.romName.toLowerCase() === file.romName.toLowerCase()));
+    if (!whole.some((disc2, at) => whole.slice(at + 1).some((other) => meet(disc2.filter((file) => !isSheet(file)), other)))) return null;
+    const games = [];
+    for (const disc2 of [...whole].sort((a, b) => gameDigest(a) < gameDigest(b) ? -1 : 1)) {
+      const room = games.find((game) => !game.some((held2) => meet(held2, disc2)));
+      if (room === void 0) games.push([disc2]);
+      else room.push(disc2);
+    }
+    return games.map((game) => [...new Set(whole.filter((disc2) => game.includes(disc2)).flat())]);
+  }
+  var ONE_TRACK_SHEET_BYTES = /* @__PURE__ */ new Set([
+    ...["CDI/2352", "MODE1/2352", "MODE2/2352"].flatMap(
+      (mode) => [1, 2].map((indexes2) => `FILE "" BINARY\r
+  TRACK 01 ${mode}\r
+`.length + indexes2 * "    INDEX 01 00:00:00\r\n".length)
+    )
+  ]);
+  function namesImage(sheet, image) {
+    return sheet.size !== null && ONE_TRACK_SHEET_BYTES.has(sheet.size - image.length);
+  }
+  function sameBytes(a, b) {
+    if (a.sha1 !== "" && b.sha1 !== "") return a.sha1.toLowerCase() === b.sha1.toLowerCase();
+    return a.crc32.toLowerCase() === b.crc32.toLowerCase() && a.size === b.size;
+  }
+  function withCopy(kept3, other) {
+    const accepted = new Set([other.sha1, ...kept3.altSha1 ?? [], ...other.altSha1 ?? []].filter((sha1) => sha1 !== "").map((sha1) => sha1.toLowerCase()));
+    accepted.delete(kept3.sha1.toLowerCase());
+    return accepted.size === 0 ? kept3 : { ...kept3, altSha1: [...accepted].sort() };
+  }
+  function contentKey(record) {
+    return gameDigest([record]);
+  }
+  function nameWithTail(record) {
+    const tail = (record.sha1 || record.crc32).slice(0, 8).toLowerCase() || String(record.size ?? 0);
+    const name = record.romName;
+    const dot = name.lastIndexOf(".");
+    const cut = dot > Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1 ? dot : name.length;
+    return `${name.slice(0, cut)} [${tail}]${name.slice(cut)}`;
+  }
+  function gameOf2(files) {
+    const first = files[0].record;
+    const title = baseName(first.gameName).trim() || first.romName;
+    const { region, revision } = parseQualifiers(first.gameName);
+    const cloneOf = first.cloneOf ?? "";
+    const setName = first.setName ?? "";
+    const status = first.status;
+    const game = { id: 0, title };
+    if (cloneOf !== "") game.cloneOf = cloneOf;
+    if (setName !== "") game.setName = setName;
+    if (status !== "") game.status = status;
+    game.parts = files.map(({ record, name }) => {
+      const part = {
+        rom: name,
+        size: record.size,
+        sha1: record.sha1,
+        crc32: record.crc32,
+        region,
+        revision
+      };
+      if (record.status !== "") part.status = record.status;
+      if (record.altSha1 !== void 0 && record.altSha1.length > 0) part.altSha1 = record.altSha1;
+      return part;
+    });
+    return game;
+  }
+  var Ingest = class {
+    constructor(options) {
+      this.options = options;
+    }
+    /**
+     * The platform from the built catalogue (ADR-0076), or null when it cannot be had: the import then
+     * reads the sources itself, and says why in the log.
+     */
+    async adopt(slug) {
+      const prebuilt = this.options.prebuilt;
+      if (prebuilt === void 0) return null;
+      try {
+        const meta = await adoptPrebuilt(prebuilt.host, this.options.store, prebuilt.base, INGEST_FORMAT, slug);
+        console.log(`[prebuilt] ${slug}: ${meta.games} games from the built catalogue (${meta.builtAt})`);
+        return meta;
+      } catch (caught) {
+        console.log(`[prebuilt] ${slug}: building it here; the built catalogue could not be used (${caught instanceof Error ? caught.message : String(caught)})`);
+        return null;
+      }
+    }
+    /** PlayStation 3's PSN games in a dump's signatures (`psn.ts`), or none when the catalogue cannot be read. */
+    async psnRecords(signatures) {
+      try {
+        const rows = parseCatalogue(await this.npsCatalogue(PS3_CATALOGUE));
+        let addOns = [];
+        try {
+          addOns = parseCatalogue(await this.npsCatalogue(PS3_ADD_ONS));
+        } catch (caught) {
+          console.log(`[ingest] ${PSN_PLATFORM}: trials listed as they are; NoPayStation's add-ons could not be read (${caught instanceof Error ? caught.message : String(caught)})`);
+        }
+        const games = psnGames(signatures, rows, addOns);
+        const unlocked = new Set(games.filter((record) => /\.rap$/i.test(record.romName)).map((record) => record.gameName)).size;
+        console.log(`[ingest] ${PSN_PLATFORM}: ${grouped(new Set(games.map((record) => record.gameName)).size)} PSN games from NoPayStation's catalogue, ${grouped(unlocked)} with a licence`);
+        return games;
+      } catch (caught) {
+        console.log(`[ingest] ${PSN_PLATFORM}: no PSN games; NoPayStation's catalogue could not be read (${caught instanceof Error ? caught.message : String(caught)})`);
+        return [];
+      }
+    }
+    /**
+     * The platform's En-ROMs fan translations (`enroms.ts`), or null when it has none or they cannot be
+     * read. `"no account"` when it has some and no archive.org account could sign their fetch: archive.org
+     * serves none of En-ROMs anonymously, so the platform is built without them, the log says why, and
+     * its metadata says so (`PlatformMeta.withoutEnRoms`) for the import to run again once an account is
+     * saved. A platform may have several DATs (MSX, MSX2, MSX Turbo-R), and one that fails leaves only
+     * itself out, like a further source.
+     */
+    async enRomsRecords(platform2) {
+      const entries = enRomsOf(platform2.slug);
+      if (entries.length === 0) return null;
+      if (!await this.options.signedIn?.()) {
+        console.log(`[merge] ${platform2.slug}: built without En-ROMs' fan translations; reading them needs an archive.org account`);
+        return "no account";
+      }
+      const records = [];
+      let readAny = false;
+      for (const entry2 of entries) {
+        const read2 = [];
+        try {
+          await this.readDat(platform2, read2, () => void 0, { url: enRomsDatUrl(entry2), format: "dat", zipped: true, onlyPlayed: true, disks: entry2.layout === "discs" });
+          readAny = true;
+          if (entry2.layout === "discs") {
+            const game = (record) => record.gameName.replace(/\s*\(Disc \d+\)/i, "");
+            const joined3 = enRomsDiscGames(entry2, read2).map((record) => [record, pinnedDiscRecord(entry2, record)]);
+            const short = new Set(joined3.filter(([, pinned2]) => pinned2 === null).map(([record]) => game(record)));
+            const pinned = joined3.flatMap(([record, file]) => file === null || short.has(game(record)) ? [] : [file]);
+            if (pinned.length < joined3.length) console.log(`[merge] ${platform2.slug}: ${joined3.length - pinned.length} of En-ROMs' ${joined3.length} files are not pinned in its collection, or belong to a game with one that is not, left out`);
+            read2.length = 0;
+            appendAll(read2, pinned);
+          }
+          for (const record of read2) {
+            record.kind = asTranslation(record.kind ?? null);
+            records.push(record);
+          }
+        } catch (caught) {
+          const why = `En-ROMs' ${entry2.dat} was not read (${caught instanceof Error ? caught.message : String(caught)})`;
+          if (this.options.enRomsRequired === true) throw new Error(why);
+          console.log(`[merge] ${platform2.slug}: ${why}`);
+        }
+      }
+      return readAny ? records : null;
+    }
+    /** One NoPayStation catalogue's text, through the blob cache. */
+    async npsCatalogue(name) {
+      const file = await this.options.blobs.text(CATALOGUE_URL.replace("{name}", name), `nopaystation-${name}.tsv`);
+      let body = "";
+      for await (const chunk of file.text()) body += chunk;
+      return body;
+    }
+    async status() {
+      const raw = await Promise.resolve(this.options.kv.get(PROGRESS_KEY));
+      return raw ? JSON.parse(raw) : emptyStatus();
+    }
+    /**
+     * One platform's progress, from its own record when it has one.
+     *
+     * The shared record can briefly miss an entry when two platforms finish together (see `platform`),
+     * so a caller deciding whether a platform still needs work asks here.
+     */
+    async platformProgress(slug) {
+      return await this.ownProgress(slug) ?? (await this.status()).platforms[slug];
+    }
+    async ownProgress(slug) {
+      const raw = await Promise.resolve(this.options.kv.get(platformProgressKey(slug)));
+      if (!raw) return void 0;
+      try {
+        const parsed2 = JSON.parse(raw);
+        return typeof parsed2.state === "string" ? parsed2 : void 0;
+      } catch {
+        return void 0;
+      }
+    }
+    /**
+     * Ingest one named platform, whatever the plan says about the others.
+     *
+     * Used by the step loop, by a setup step that adds one console, and by tests
+     * that should not depend on the alphabetical order of the pin.
+     */
+    async platform(slug) {
+      const spec = PINNED_PLATFORMS.find((platform2) => platform2.slug === slug);
+      if (!spec) throw new Error(`no pinned source for ${slug}`);
+      const status = await this.status();
+      status.running = true;
+      status.startedAt = status.startedAt || (/* @__PURE__ */ new Date()).toISOString();
+      const result = await this.ingestPlatform(spec, status);
+      const entry2 = status.platforms[slug];
+      if (entry2 !== void 0 && result.state !== "partial") {
+        await Promise.resolve(this.options.kv.put(platformProgressKey(slug), JSON.stringify(entry2)));
+      }
+      let merged2 = status;
+      for (let round = 0; round < 4; round += 1) {
+        const fresh = await this.status();
+        let differs = false;
+        for (const pinned of PINNED_PLATFORMS) {
+          const own = pinned.slug === slug && result.state !== "partial" ? entry2 : await this.ownProgress(pinned.slug);
+          if (own === void 0 || JSON.stringify(fresh.platforms[pinned.slug]) === JSON.stringify(own)) continue;
+          fresh.platforms[pinned.slug] = own;
+          differs = true;
+        }
+        merged2 = fresh;
+        if (round > 0 && !differs) break;
+        merged2.startedAt = merged2.startedAt || status.startedAt;
+        merged2.running = false;
+        merged2.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        this.recount(merged2);
+        await Promise.resolve(this.options.kv.put(PROGRESS_KEY, JSON.stringify(merged2)));
+      }
+      const step = { ...result, remaining: this.remaining(merged2) };
+      this.options.onStep?.(step);
+      return step;
+    }
+    remaining(status) {
+      return PINNED_PLATFORMS.filter((platform2) => {
+        const state2 = status.platforms[platform2.slug]?.state ?? "pending";
+        return state2 === "pending" || state2 === "partial";
+      }).length;
+    }
+    recount(status) {
+      status.done = 0;
+      status.games = 0;
+      status.records = 0;
+      for (const progress of Object.values(status.platforms)) {
+        if (progress.state !== "pending" && progress.state !== "partial") status.done += 1;
+        if (progress.state === "ingested") {
+          status.games += progress.games ?? 0;
+          status.records += progress.records ?? 0;
+        }
+      }
+      status.total = PINNED_PLATFORMS.length;
+    }
+    /**
+     * Ingest one platform, recording why when it cannot be read.
+     *
+     * Everything here is written through to KV in `step`, so an exception leaves
+     * the platform `pending` and the next call tries again. A parse failure is
+     * recorded as `failed` with the reason instead — retrying a malformed file
+     * forever is not progress.
+     */
+    async ingestPlatform(platform2, status) {
+      if (platform2.url === null || platform2.format === "none") {
+        status.platforms[platform2.slug] = {
+          state: "unavailable",
+          detail: platform2.reason ?? "no game list exists for this platform",
+          at: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        return { slug: platform2.slug, state: "unavailable", games: 0, records: 0, detail: status.platforms[platform2.slug].detail };
+      }
+      const adopted = await this.adopt(platform2.slug);
+      if (adopted !== null) {
+        status.platforms[platform2.slug] = { state: "ingested", records: adopted.records, games: adopted.games, at: (/* @__PURE__ */ new Date()).toISOString() };
+        return { slug: platform2.slug, state: "ingested", games: adopted.games, records: adopted.records };
+      }
+      const records = [];
+      let rejected = 0;
+      try {
+        const parsed2 = platform2.format === "zip" ? await this.readDump(platform2, records) : await this.readDat(platform2, records, (count6) => {
+          rejected += count6;
+        });
+        if ("partial" in parsed2) {
+          return { slug: platform2.slug, state: "partial", games: 0, records: 0, detail: parsed2.partial };
+        }
+        const providers = [...parsed2.others ?? []];
+        for (const further of platform2.also ?? []) {
+          const read2 = [];
+          try {
+            await this.readDat(platform2, read2, () => void 0, further);
+            providers.push({ authority: further.names, records: read2 });
+          } catch (caught) {
+            console.log(`[merge] ${platform2.slug}: ${further.url} was not read (${caught instanceof Error ? caught.message : String(caught)})`);
+          }
+        }
+        const enRoms = await this.enRomsRecords(platform2);
+        if (Array.isArray(enRoms)) providers.push({ authority: "enroms", records: enRoms });
+        if ((platform2.except ?? []).length > 0) {
+          const others = [];
+          for (const other of platform2.except ?? []) await this.readDat(platform2, others, () => void 0, other);
+          const own = withoutOthers(records, others);
+          records.length = 0;
+          appendAll(records, own);
+          for (const [at, provider] of providers.entries()) providers[at] = { ...provider, records: withoutOthers(provider.records, others) };
+        }
+        if (resolvePlatform(platform2.slug)?.media === "cart") {
+          const own = cartridgesOnly(records);
+          records.length = 0;
+          appendAll(records, own);
+          for (const [at, provider] of providers.entries()) providers[at] = { ...provider, records: cartridgesOnly(provider.records) };
+        }
+        if (ONE_FILE_PER_GAME.has(platform2.slug)) {
+          const forms = ONE_FILE_PER_GAME.get(platform2.slug) ?? resolvePlatform(platform2.slug)?.extensions ?? [];
+          const own = oneFormPerFile(records, forms);
+          records.length = 0;
+          appendAll(records, own);
+          for (const [at, provider] of providers.entries()) providers[at] = { ...provider, records: oneFormPerFile(provider.records, forms) };
+        }
+        const patches = this.options.raPatches?.(platform2.slug) ?? [];
+        if (patches.length > 0) {
+          const patched = raPatchRecords(patches, [...records, ...providers.flatMap((provider) => provider.records)]);
+          if (patched.length > 0) providers.push({ authority: "rapatches", records: patched });
+          console.log(`[ingest] ${platform2.slug}: ${grouped(patched.length)} of ${grouped(patches.length)} RetroAchievements patches have their base here`);
+        }
+        const results = this.options.romhacking?.(platform2.slug) ?? [];
+        if (results.length > 0) {
+          const patched = rhdnRecords(results, [...records, ...providers.flatMap((provider) => provider.records)]);
+          if (patched.length > 0) providers.push({ authority: "romhacking", records: patched });
+          console.log(`[ingest] ${platform2.slug}: ${grouped(patched.length)} of ${grouped(results.length)} Romhacking.net patched games have their base here`);
+        }
+        const { games, records: kept3, report, firstGroup, accountOnly } = byKind(platform2.names ?? "nointro", records, providers, { forms: floppyForms(platform2.slug) });
+        records.length = 0;
+        appendAll(records, kept3);
+        const header = mergedHeader(parsed2.name, report);
+        const pinnedSlugs = PINNED_PLATFORMS.map((entry2) => entry2.slug);
+        const visible = (metas) => new Map(metas.filter((other) => other.slug !== platform2.slug).map((other) => [other.slug, other.builtAt]));
+        let seen = visible(await this.options.store.reconcile(pinnedSlugs));
+        const subjects = games.map((game) => ({ title: game.title, digest: gameDigest(game.parts) }));
+        let ids = assignGrouped(platform2.slug, subjects, firstGroup, await this.options.store.idsHeldElsewhere(platform2.slug));
+        games.forEach((game, index) => {
+          game.id = ids[index] ?? 0;
+        });
+        const packed = packRecords(
+          games.flatMap(
+            (game) => game.parts.map((part) => ({ sha1: part.sha1 || "", crc32: part.crc32, size: part.size }))
+          )
+        );
+        const url = platform2.url;
+        const write = () => this.options.store.writePlatform(
+          {
+            slug: platform2.slug,
+            label: platform2.label,
+            format: INGEST_FORMAT,
+            games: games.length,
+            records: records.length,
+            source: {
+              url,
+              authority: platform2.authority,
+              license: platform2.license,
+              header,
+              ...pinnedSignature(platform2.slug) !== "" ? { signature: pinnedSignature(platform2.slug) } : {}
+            },
+            rejected,
+            // Ids read when written: a clash below gives the games new ones.
+            ...accountOnly.size > 0 ? { accountOnly: games.filter((game) => accountOnly.has(game)).map((game) => game.id) } : {},
+            ...enRoms === "no account" ? { withoutEnRoms: true } : {}
+          },
+          packed.sha1,
+          packed.crc32,
+          games,
+          games.map((game) => game.id)
+        );
+        let meta = await write();
+        for (let round = 0; round < 3; round += 1) {
+          const now = await this.options.store.reconcile(pinnedSlugs);
+          if (!now.some((other) => other.slug !== platform2.slug && seen.get(other.slug) !== other.builtAt)) break;
+          seen = visible(now);
+          const held2 = await this.options.store.idsHeldElsewhere(platform2.slug);
+          if (!ids.some((id) => held2.has(id))) break;
+          ids = assignGrouped(platform2.slug, subjects, firstGroup, held2);
+          games.forEach((game, index) => {
+            game.id = ids[index] ?? 0;
+          });
+          meta = await write();
+        }
+        const dump = parsed2;
+        if (dump.kept !== void 0 && dump.chunks !== void 0) {
+          await this.keepRead(platform2.slug, dump.kept, dump.chunks);
+        }
+        if (dump.chunks !== void 0) {
+          await this.clearCursor(platform2.slug, dump.chunks);
+        }
+        if (dump.kept !== void 0) {
+          await this.options.blobs.discard([dump.kept.dump], "dumps read by an import", [dumpCursorKey(platform2.slug)]);
+        }
+        const lost = dump.kept !== void 0 && dump.kept.unreadable > 0 ? unreadableNote(dump.kept) : void 0;
+        if (lost !== void 0) console.log(`[dump] ${platform2.slug}: ${lost.reason}`);
+        status.platforms[platform2.slug] = {
+          state: "ingested",
+          records: meta.records,
+          games: meta.games,
+          rejected,
+          detail: header,
+          ...lost !== void 0 ? { unreadable: lost.count, unreadableReason: lost.reason } : {},
+          at: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        return {
+          slug: platform2.slug,
+          state: "ingested",
+          games: meta.games,
+          records: meta.records,
+          ...lost !== void 0 ? { detail: lost.reason } : {}
+        };
+      } catch (caught) {
+        const detail = caught instanceof DatFormatError ? caught.message : caught instanceof Error ? caught.message : String(caught);
+        status.platforms[platform2.slug] = {
+          state: "failed",
+          detail,
+          at: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        return { slug: platform2.slug, state: "failed", games: 0, records: 0, detail };
+      }
+    }
+    /**
+     * A DAT, parsed as it streams in.
+     *
+     * Records the DAT itself marks as bad are counted and dropped rather than
+     * stored: the parse still succeeded, and the platform should say so.
+     */
+    async readDat(platform2, records, onRejected, further) {
+      const url = further?.url ?? platform2.url;
+      const format = further?.format ?? platform2.format;
+      const name = `${platform2.slug}${further !== void 0 ? "-also" : ""}${extensionOf2(url)}`;
+      let blob;
+      let text4;
+      if (further?.zipped === true) {
+        const archive = await this.options.blobs.archive(url, name);
+        blob = archive.blob;
+        const dats = archive.members.filter((member) => /\.dat$/i.test(member.name));
+        if (dats.length !== 1) {
+          await this.options.blobs.discard([blob], "DATs read by an import");
+          throw new DatFormatError(`the ZIP holds ${dats.length} .dat files, not one`);
+        }
+        text4 = archive.text(dats[0]);
+      } else {
+        const source = await this.options.blobs.text(url, name);
+        blob = source.blob;
+        text4 = source.text();
+      }
+      const read2 = [];
+      let titles = null;
+      if (further === void 0 && format === "files" && platform2.titles !== void 0) {
+        try {
+          const named2 = await this.options.blobs.text(platform2.titles.url, `${platform2.slug}-titles${extensionOf2(platform2.titles.url)}`);
+          try {
+            titles = await readSetTitles(named2.text());
+          } finally {
+            await this.options.blobs.discard([named2.blob], "DATs read by an import");
+          }
+        } catch (caught) {
+          await this.options.blobs.discard([blob], "DATs read by an import");
+          throw caught;
+        }
+        if (titles.size === 0) {
+          await this.options.blobs.discard([blob], "DATs read by an import");
+          throw new DatFormatError(`${platform2.titles.url} names no set`);
+        }
+      }
+      let alternates = /* @__PURE__ */ new Map();
+      if (titles !== null && platform2.alternates !== void 0) {
+        const { url: url2, prefix } = platform2.alternates;
+        try {
+          const other = await this.options.blobs.text(url2, `${platform2.slug}-alternates${extensionOf2(url2)}`);
+          try {
+            const listed = [];
+            await parseDat(other.text(), { onRecord: (record) => listed.push(record) }, platform2.label);
+            alternates = alternateZips(listed, prefix);
+          } finally {
+            await this.options.blobs.discard([other.blob], "DATs read by an import");
+          }
+        } catch (caught) {
+          console.log(`[ingest] ${platform2.slug}: ${url2} not read, so no alternate copies: ${caught instanceof Error ? caught.message : String(caught)}`);
+        }
+      }
+      let parse5;
+      try {
+        parse5 = await parseDat(
+          text4,
+          {
+            onRecord: (listed) => {
+              const record = format !== "files" ? listed : titles !== null ? itemSetRecord(listed, platform2.prefix ?? "", titles, alternates) : itemFileRecord(listed, platform2.prefix ?? "");
+              if (record === null) return;
+              if (!record.acceptable || FLUX_TRACK.test(record.romName)) {
+                onRejected(1);
+                return;
+              }
+              const kind = releaseKind([record.romName, record.gameName]);
+              if (!isKept(kind)) {
+                onRejected(1);
+                return;
+              }
+              if (kind !== null) record.kind = kind;
+              read2.push(record);
+            },
+            ...further?.disks === true ? { disks: true } : {}
+          },
+          platform2.label
+        );
+      } finally {
+        await this.options.blobs.discard([blob], "DATs read by an import");
+      }
+      appendAll(records, format === "dat" && further?.disks !== true ? playedForms(read2, resolvePlatform(platform2.slug)?.extensions ?? [], { strict: further?.onlyPlayed === true }) : read2);
+      return { name: parse5.header.name };
+    }
+    /**
+     * How long this slice aims to fill: the shorter of the target and what the call actually has.
+     *
+     * Half the budget is left for the write, the publish that follows and the reply, because a
+     * slice that fills its deadline exactly is a slice that gets killed before it can record
+     * where it got to — and a cursor that never lands is a dump that restarts for ever.
+     */
+    sliceTarget() {
+      const budget = this.options.budgetMs ?? 0;
+      if (budget <= 0) return SLICE_TARGET_MS;
+      return Math.max(1e3, Math.min(SLICE_TARGET_MS, Math.floor(budget / 2)));
+    }
+    /**
+     * How many members to read in this call: enough to fill {@link sliceTarget} at the **measured** cost
+     * per member, never more than the caller's number. A constant went stale: 600 was sized from 1.48 ms a
+     * member measured locally, the guest took 0.86 s, and one slice ran 516 s.
+     */
+    sliceSize(cursor, remaining, seedMs) {
+      const configured = this.options.membersPerSlice ?? 0;
+      if (configured <= 0) return 0;
+      const target = this.sliceTarget();
+      const measured = cursor?.msPerMember ?? seedMs ?? FIRST_SLICE_MS_PER_MEMBER;
+      if (measured <= 0) return Math.min(configured, remaining);
+      const wanted = Math.floor(target / measured);
+      return Math.max(1, Math.min(wanted, configured, SLICE_MAX_MEMBERS, remaining));
+    }
+    /**
+     * Blend a new measurement into the running cost, so one slow member cannot swing the slice.
+     *
+     * A quarter of the new figure: enough to correct within a few slices, little enough that a
+     * single slow host call does not shrink the next slice to one member.
+     */
+    updateCost(previous, members, elapsed) {
+      if (members <= 0) return previous ?? 0;
+      const observed = elapsed / members;
+      if (previous === void 0 || previous <= 0) return observed;
+      return previous * 0.75 + observed * 0.25;
+    }
+    /**
+     * The dump's archive, reusing the cached download when this is a resumed read.
+     *
+     * `fetchToCache` always performs the GET (see `BlobStore.reopen`), so a resumed slice
+     * that went through `archive()` paid for the whole download again.
+     *
+     * Measured, and deliberately recorded because it contradicts the obvious guess:
+     * reusing the blob moved a 600-member slice from 533 s to 516 s. The download is not
+     * the cost. **Every `archive.open` re-sniffs and re-lists the entire archive**
+     * (`internal/plugins/host_data.go`: `openDataArchive` runs before the member is
+     * opened), so reading n members from an m-member archive costs n × O(m) — quadratic in
+     * the archive, and untouchable from this side of the host boundary. The only levers
+     * here are the member count per slice and asking upstream for a batch read.
+     *
+     * The blob ref is not a promise: the namespace has a quota and may evict it between
+     * slices. Any failure here falls back to a fresh download rather than failing the
+     * platform, because paying twice is much better than a dump that never finishes.
+     */
+    async openDump(url, name, cursor) {
+      if (cursor?.blob && cursor.size !== void 0 && cursor.nextMember > 0) {
+        try {
+          return await this.options.blobs.reopen(cursor.blob, cursor.size, url);
+        } catch {
+        }
+      }
+      return this.options.blobs.archive(url, name);
+    }
+    /**
+     * A Hasheous dump: one JSON member per game, converted to DAT records.
+     *
+     * Every member costs a host call, because `archive.open` reads one member at a
+     * time — so the member count, not the byte count, is what a platform's ingest
+     * cost scales with. A bad member is skipped rather than failing the platform:
+     * one truncated JSON file in a dump of thousands should not lose the other
+     * thousands.
+     */
+    async readDump(platform2, records) {
+      const url = platform2.url;
+      const name = `${platform2.slug}.zip`;
+      let cursor = await this.readCursor(platform2.slug);
+      const archive = await this.openDump(url, name, cursor);
+      const members = archive.members.filter((member) => member.name.toLowerCase().endsWith(".json"));
+      let convertMs;
+      let seedMs;
+      if (cursor === null) {
+        const reused = await this.reuseKeptRead(platform2.slug, archive.blob, archive.size, members.length);
+        if (reused !== null && "cursor" in reused) {
+          cursor = reused.cursor;
+          convertMs = reused.convertMs;
+          await this.writeCursor(platform2.slug, cursor);
+        } else if (reused !== null) {
+          seedMs = reused.measuredMs;
+        }
+      } else {
+        convertMs = cursor.convertMs;
+      }
+      const start = cursor?.nextMember ?? 0;
+      const perSlice = this.sliceSize(cursor, members.length - start, seedMs);
+      const end = perSlice > 0 ? Math.min(start + perSlice, members.length) : members.length;
+      const chunk = [];
+      let unreadable = cursor?.unreadable ?? 0;
+      const readStarted = Date.now();
+      const slice = members.slice(start, end);
+      let fetched = null;
+      const readStartedAt = Date.now();
+      try {
+        fetched = await archive.bytesMany(slice);
+      } catch (caught) {
+        console.log(
+          `[dump] ${platform2.slug}: batch read failed, using one-at-a-time (${caught instanceof Error ? caught.message : String(caught)})`
+        );
+        fetched = null;
+      }
+      const readMs = Date.now() - readStartedAt;
+      const parseStartedAt = Date.now();
+      const judged = this.options.judgedKinds?.(platform2.slug);
+      for (const member of slice) {
+        try {
+          const bytes = fetched?.get(member.index) ?? await archive.bytes(member);
+          for (const signature of signaturesInMember(bytes)) {
+            const kind = judged?.get(signature.sha1);
+            if (kind !== void 0 && (signature.kind === void 0 || DEFAULT_LISTED.has(signature.kind))) signature.kind = kind;
+            if (!isKept(signature.kind)) continue;
+            signature.md5 = "";
+            signature.sha256 = "";
+            chunk.push(signature);
+          }
+        } catch {
+          unreadable += 1;
+        }
+      }
+      const parseMs = Date.now() - parseStartedAt;
+      const storeStartedAt = Date.now();
+      const chunks = [...cursor?.chunks ?? []];
+      let chunkBytes = cursor?.chunkBytes ?? 0;
+      if (chunk.length > 0) {
+        const pieces = pileTexts(chunk);
+        let written = 0;
+        try {
+          for (const value of pieces) {
+            const ref2 = await this.options.blobs.putText(`dump-${platform2.slug}-${chunks.length}`, value);
+            chunks.push(ref2);
+            written += value.length;
+          }
+        } catch (caught) {
+          await this.clearCursor(platform2.slug, chunks);
+          throw new HasheousError(
+            `could not store this dump's signatures (${caught instanceof Error ? caught.message : String(caught)}); its partial read was discarded so the next attempt starts clean`
+          );
+        }
+        chunkBytes += written;
+        if (chunkBytes > DUMP_CACHE_BUDGET_BYTES) {
+          await this.clearCursor(platform2.slug, chunks);
+          throw new HasheousError(
+            `this dump needs more than ${Math.round(DUMP_CACHE_BUDGET_BYTES / 1024 / 1024)} MB of cached signatures, which is more than this plugin will read through the guest in one ingest`
+          );
+        }
+      }
+      const storeMs = Date.now() - storeStartedAt;
+      const signatureCount = (cursor?.signatures ?? 0) + chunk.length;
+      const elapsed = Date.now() - readStarted;
+      const readCount = end - start;
+      if (readCount > 0) {
+        console.log(
+          `[dump] ${platform2.slug}: ${readCount} members in ${elapsed} ms (read ${readMs}, parse ${parseMs}, store ${storeMs}, ${fetched === null ? "one at a time" : "batched"})`
+        );
+      }
+      if (end < members.length) {
+        await this.writeCursor(platform2.slug, {
+          nextMember: end,
+          chunks,
+          unreadable,
+          blob: archive.blob,
+          size: archive.size,
+          chunkBytes,
+          signatures: signatureCount,
+          msPerMember: this.updateCost(cursor?.msPerMember ?? seedMs, end - start, Date.now() - readStarted)
+        });
+        return {
+          partial: `read ${grouped(end)} of ${grouped(members.length)} members; the next slice continues from here`
+        };
+      }
+      const atEnd = {
+        nextMember: members.length,
+        chunks,
+        unreadable,
+        blob: archive.blob,
+        size: archive.size,
+        chunkBytes,
+        signatures: signatureCount,
+        // Falls back to the pessimistic estimate, not to 0. A dump small enough to read in one call
+        // has no measurement, and 0 would estimate the conversion at zero seconds — the wrong
+        // direction for a guard whose failure mode is a killed call.
+        msPerMember: cursor?.msPerMember ?? seedMs ?? FIRST_SLICE_MS_PER_MEMBER,
+        ...convertMs !== void 0 ? { convertMs } : {}
+      };
+      await this.writeCursor(platform2.slug, atEnd);
+      const assemblyMs = convertMs !== void 0 ? Math.ceil(convertMs * 1.5) : Math.max(
+        Math.ceil(atEnd.msPerMember * members.length),
+        signatureCount * CONVERT_MS_PER_SIGNATURE
+      );
+      const budgetMs = this.options.callBudgetMs ?? this.options.budgetMs ?? 0;
+      if (budgetMs > 0 && assemblyMs > budgetMs * 0.8) {
+        return {
+          partial: `read all ${grouped(members.length)} members; converting them to records needs about ${Math.round(assemblyMs / 1e3)} s and this call has ${Math.round(budgetMs / 1e3)} s, so it is left for a build with a longer deadline rather than killed half way`
+        };
+      }
+      await this.options.keepAlive?.(assemblyMs * 2);
+      const convertStartedAt = Date.now();
+      const signatures = [];
+      try {
+        for (const key of chunks) {
+          const raw = utf8Decode(await this.options.blobs.read(key));
+          if (raw) appendAll(signatures, JSON.parse(raw));
+        }
+      } catch (caught) {
+        await this.clearCursor(platform2.slug, chunks);
+        await this.forgetKeptRead(platform2.slug);
+        return {
+          partial: `the signatures read from this dump are no longer in the cache (${caught instanceof Error ? caught.message : String(caught)}); it is read again from the start`
+        };
+      }
+      if (signatures.length === 0) {
+        await this.clearCursor(platform2.slug, chunks);
+        await this.forgetKeptRead(platform2.slug);
+        throw new HasheousError(
+          `the dump has no readable ROM records (${unreadable} unreadable of ${members.length} members)`
+        );
+      }
+      const { records: converted, header, others } = convertKinds(signatures, {
+        disc: isDiscPlatform(platform2.slug),
+        notPlayStation: !PLAYSTATION_PLATFORMS.has(platform2.slug),
+        played: resolvePlatform(platform2.slug)?.extensions ?? [],
+        forms: floppyForms(platform2.slug),
+        ...ONE_FILE_PER_GAME.has(platform2.slug) ? { extensions: ONE_FILE_PER_GAME.get(platform2.slug) ?? resolvePlatform(platform2.slug)?.extensions ?? [], oneFilePerGame: true, source: "NoIntros" } : pinnedSignature(platform2.slug) !== "" ? { source: pinnedSignature(platform2.slug) } : {}
+      });
+      appendAll(records, converted);
+      if (platform2.slug === PSN_PLATFORM) appendAll(records, await this.psnRecords(signatures));
+      const kept3 = {
+        readFormat: DUMP_READ_FORMAT,
+        dump: archive.blob,
+        size: archive.size,
+        members: members.length,
+        unreadable,
+        signatures: signatures.length,
+        chunkBytes,
+        // Filled by `keepRead`, which writes the list once the platform is in the index.
+        pieces: "",
+        ...atEnd.msPerMember !== void 0 ? { msPerMember: atEnd.msPerMember } : {},
+        convertMs: Date.now() - convertStartedAt
+      };
+      return { name: header.name, chunks, kept: kept3, others };
+    }
+    /**
+     * The finished-read cursor for a dump already read in full, or null when it must be read.
+     *
+     * Reusable only when the read format matches and the dump's content hash is the one the kept
+     * read came from. A ref that is not content-addressed (`blob:` plus a SHA-256) proves nothing
+     * about the bytes, so it is never reused. The piece list is a cache blob and can be evicted; a
+     * missing list is a read, said once in the log.
+     */
+    async reuseKeptRead(slug, dump, size, members) {
+      const kept3 = parseKeptRead(await this.options.kv.get(keptReadKey(slug)));
+      if (kept3 === null) return null;
+      const why = kept3.readFormat !== DUMP_READ_FORMAT ? `it was read in format ${kept3.readFormat}, and this build reads format ${DUMP_READ_FORMAT}` : !CONTENT_REF.test(dump) || kept3.dump !== dump || kept3.size !== size || kept3.members !== members ? "the dump's bytes have changed since" : null;
+      let chunks = null;
+      let missing = "";
+      if (why === null) {
+        try {
+          const list = JSON.parse(utf8Decode(await this.options.blobs.read(kept3.pieces)));
+          if (Array.isArray(list) && list.every((ref2) => typeof ref2 === "string" && ref2.startsWith("blob:"))) {
+            chunks = list;
+          } else {
+            missing = "its list of pieces is not one";
+          }
+        } catch (caught) {
+          missing = `its list of pieces is no longer in the cache (${caught instanceof Error ? caught.message : String(caught)})`;
+        }
+      }
+      if (chunks === null) {
+        console.log(`[dump] ${slug}: reading the dump again; the earlier read cannot be reused: ${why ?? missing}`);
+        await this.forgetKeptRead(slug);
+        return kept3.msPerMember !== void 0 && kept3.msPerMember > 0 ? { measuredMs: kept3.msPerMember } : {};
+      }
+      console.log(
+        `[dump] ${slug}: the dump is unchanged, so its ${grouped(kept3.signatures)} signatures from an earlier read are converted again without reading its ${grouped(members)} members`
+      );
+      const cursor = {
+        nextMember: members,
+        chunks,
+        unreadable: kept3.unreadable,
+        blob: dump,
+        size,
+        chunkBytes: kept3.chunkBytes,
+        signatures: kept3.signatures,
+        ...kept3.msPerMember !== void 0 ? { msPerMember: kept3.msPerMember } : {},
+        ...kept3.convertMs !== void 0 ? { convertMs: kept3.convertMs } : {}
+      };
+      return { cursor, ...kept3.convertMs !== void 0 ? { convertMs: kept3.convertMs } : {} };
+    }
+    /**
+     * Keep a finished read for the next import of the same bytes. Best effort: losing it costs a
+     * re-read, never a platform, so a failure here (a full KV, a cache refusing a put) is logged.
+     */
+    async keepRead(slug, kept3, chunks) {
+      try {
+        if (chunks.length === 0 || chunks.some((ref2) => !ref2.startsWith("blob:"))) return;
+        const pieces = await this.options.blobs.putText(`dump-${slug}-pieces`, JSON.stringify(chunks));
+        await this.options.kv.put(keptReadKey(slug), JSON.stringify({ ...kept3, pieces }));
+      } catch (caught) {
+        console.log(
+          `[dump] ${slug}: could not keep this read for the next import (${caught instanceof Error ? caught.message : String(caught)}); a re-import reads the dump again`
+        );
+      }
+    }
+    async forgetKeptRead(slug) {
+      try {
+        await this.options.kv.delete(keptReadKey(slug));
+      } catch {
+      }
+    }
+    async readCursor(slug) {
+      const raw = await this.options.kv.get(dumpCursorKey(slug));
+      if (!raw) return null;
+      try {
+        const parsed2 = JSON.parse(raw);
+        if (typeof parsed2.nextMember !== "number") return null;
+        const cursor = {
+          nextMember: parsed2.nextMember,
+          chunks: Array.isArray(parsed2.chunks) ? parsed2.chunks.map(String) : [],
+          unreadable: typeof parsed2.unreadable === "number" ? parsed2.unreadable : 0
+        };
+        if (typeof parsed2.blob === "string" && parsed2.blob !== "") cursor.blob = parsed2.blob;
+        if (typeof parsed2.size === "number") cursor.size = parsed2.size;
+        if (typeof parsed2.chunkBytes === "number") cursor.chunkBytes = parsed2.chunkBytes;
+        if (typeof parsed2.msPerMember === "number") cursor.msPerMember = parsed2.msPerMember;
+        if (typeof parsed2.signatures === "number") cursor.signatures = parsed2.signatures;
+        if (typeof parsed2.convertMs === "number") cursor.convertMs = parsed2.convertMs;
+        return cursor;
+      } catch {
+        return null;
+      }
+    }
+    async writeCursor(slug, cursor) {
+      await this.options.kv.put(dumpCursorKey(slug), JSON.stringify(cursor));
+    }
+    async clearCursor(slug, _chunks) {
+      await this.options.kv.delete(dumpCursorKey(slug));
+    }
+  };
+  var CONTENT_REF = /^blob:[0-9a-f]{64}$/;
+  var DUMP_CACHE_BUDGET_BYTES = 256 * 1024 * 1024;
+  var SLICE_TARGET_MS = 18e4;
+  var SLICE_MAX_MEMBERS = 2e3;
+  var FIRST_SLICE_MS_PER_MEMBER = 20;
+  function dumpCursorKey(slug) {
+    return `${PROGRESS_KEY}:dump:${slug}`;
+  }
+  function extensionOf2(url) {
+    const withoutQuery = url.split(/[?#]/)[0] ?? "";
+    const match = /\.[a-z0-9]{1,5}$/i.exec(withoutQuery);
+    return match ? match[0].toLowerCase() : "";
+  }
+
+  // src/providers/registry.ts
+  var BUILTIN = {
+    archive_org: (host) => new ArchiveOrgProvider(host)
+  };
+  var OPTIONAL = {
+    nopaystation: (host) => new NoPayStationProvider(host),
+    tic80: (host) => new Tic80Provider(host),
+    minerva: (host, settings) => new MinervaProvider(host, settings.rroms === false ? async () => [] : minervaSetsFromRRoms(host), {
+      // The catalogue build's harvested page SHA-1s (`minerva-digests.ts`), read when an index is built.
+      digests: prebuiltMinervaDigests(host, prebuiltBase(INGEST_FORMAT), INGEST_FORMAT),
+      discSets: async () => settings.rroms === false ? [] : ((await new RRomsIndexer(host).load())?.sets ?? []).filter((set) => set.host === "minerva" && isDiscPlatform(set.slug)).map((set) => set.id)
+    })
+  };
+  function minervaSetsFromRRoms(host) {
+    const indexer = new RRomsIndexer(host);
+    return async (platformSlug) => {
+      const sets = await indexer.setsFor(platformSlug, "minerva");
+      if (sets.length === 0 && indexer.problem !== null) throw new Error(indexer.problem);
+      return sets.map((set) => set.id);
+    };
+  }
+  function loadProviders(host, options = {}) {
+    const enabled = options.enabled ?? null;
+    const all = options.settings ?? {};
+    const wanted = enabled === null ? ["archive_org"] : enabled;
+    const providers = [];
+    const errors = [];
+    for (const key of wanted) {
+      if (key === KEY) continue;
+      const factory = BUILTIN[key] ?? OPTIONAL[key];
+      if (factory === void 0) {
+        errors.push(`no provider named ${key}`);
+        continue;
+      }
+      const configured = all[key];
+      const settings = {
+        ...typeof configured === "object" && configured !== null ? configured : {},
+        rroms: enabled === null || enabled.includes(KEY)
+      };
+      try {
+        providers.push(factory(host, settings));
+        if (key === "archive_org") providers.push(new EnRomsProvider(), new PicowesomeProvider(host));
+      } catch (caught) {
+        errors.push(`${key}: ${caught instanceof Error ? caught.message : String(caught)}`);
+      }
+    }
+    return { providers, errors };
+  }
+  function orderProviders(providers) {
+    const rank = (key) => {
+      if (key === "enroms" || key === "picowesome") return -1;
+      if (key === "archive_org") return 0;
+      if (key === "nopaystation") return 1;
+      if (key === "minerva") return 8;
+      return 5;
+    };
+    return [...providers].sort((a, b) => rank(a.key) - rank(b.key));
+  }
+
+  // src/intake/provider-options.ts
+  async function providerOptions(host) {
+    if (host.settings === void 0) return { settings: {} };
+    let all;
+    try {
+      const raw = await host.settings.get();
+      all = typeof raw === "object" && raw !== null ? raw : {};
+    } catch {
+      return { settings: {} };
+    }
+    return { enabled: enabledSources(all), settings: {} };
+  }
+
+  // src/intake/indexed-copies.ts
+  async function setsOn(host) {
+    const { enabled } = await providerOptions(host);
+    return enabled === void 0 || enabled === null || enabled.includes("archive_org");
+  }
+  var indexerOf = (host, blobs) => new CollectionIndexer(host.kv, { blobs });
+  async function indexBuiltAt(host, platformSlug) {
+    return await indexerOf(host, new BlobStore(host, LIBRARY_KEY)).builtAt(platformSlug).catch(() => null);
+  }
+  async function indexedChd(host, disc2) {
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    const indexer = indexerOf(host, blobs);
+    let trusted = null;
+    let chosen = null;
+    for (const key of wantedKeys(disc2.title, disc2.file)) {
+      for (const image of await indexer.discImages(disc2.platformSlug, key, blobs).catch(() => [])) {
+        if (baseOf(image.name).replace(/\.chd$/i, "").toLowerCase() !== disc2.stem || !(image.size > 0)) continue;
+        trusted ??= await trustedSets(host, disc2.platformSlug);
+        if (!trusted.has(image.identifier)) continue;
+        if (await beyondAccount(host, image.identifier)) continue;
+        if (chosen === null || image.published > chosen.published) chosen = image;
+      }
+      if (chosen !== null) break;
+    }
+    return chosen;
+  }
+  var stemsOf = /* @__PURE__ */ new WeakMap();
+  function chdsByStem(images) {
+    const made = stemsOf.get(images);
+    if (made !== void 0) return made;
+    const byStem = /* @__PURE__ */ new Map();
+    for (const image of images) {
+      if (!/\.chd$/i.test(image.name)) continue;
+      const stem2 = baseOf(image.name).slice(0, -".chd".length).toLowerCase();
+      const same = byStem.get(stem2);
+      if (same === void 0) byStem.set(stem2, [image]);
+      else same.push(image);
+    }
+    stemsOf.set(images, byStem);
+    return byStem;
+  }
+  async function indexedChds(host, platformSlug) {
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    const byStem = chdsByStem(await indexerOf(host, blobs).allDiscImages(platformSlug, blobs).catch(() => []));
+    return { byStem, trusted: byStem.size === 0 ? /* @__PURE__ */ new Set() : await trustedSets(host, platformSlug) };
+  }
+  async function debridDisc(host, disc2, deadlineAt) {
+    const minerva = loadProviders(host, await providerOptions(host)).providers.find(isMinerva);
+    return minerva === void 0 ? null : await minerva.discArchive(disc2, { deadlineAt, fetch: false });
+  }
+
+  // src/intake/request.ts
+  function safeJson(text4) {
+    try {
+      return JSON.parse(text4);
+    } catch {
+      return {};
+    }
+  }
+  function firstString(...values) {
+    for (const value of values) {
+      if (typeof value === "string" && value.trim() !== "") return value;
+    }
+    return "";
+  }
+  function itemIdOf(body) {
+    return String(body?.item?.id ?? "");
+  }
+  function gameIdOf(body) {
+    const match = /^game\.[^.]+\.(\d+)$/.exec(itemIdOf(body));
+    return match === null ? null : Number(match[1]);
+  }
+  function requestTitle(body) {
+    const parsed2 = body;
+    return firstString(parsed2?.item?.title, parsed2?.title, parsed2?.item?.sortTitle, parsed2?.sortTitle);
+  }
+  var JOB_LABEL_BYTES = 1024;
+  function jobLabel(text4) {
+    let label = text4.trim().replace(/\s+/g, " ");
+    if (utf8Encode(label).length <= JOB_LABEL_BYTES) return label;
+    const chars = Array.from(label);
+    while (chars.length > 0 && utf8Encode(`${chars.join("")}\u2026`).length > JOB_LABEL_BYTES) chars.pop();
+    label = `${chars.join("")}\u2026`;
+    return label;
+  }
+
+  // src/intake/disc-chd.ts
+  var CHD_PLATFORMS = /* @__PURE__ */ new Set(["psx", "saturn", "dc", "turbografx-cd", "neo-geo-cd", "3do", "psp"]);
+  var IMAGE_CHD_PLATFORMS = /* @__PURE__ */ new Set(["psp"]);
+  function chdStandIn(platformSlug, files) {
+    if (IMAGE_CHD_PLATFORMS.has(platformSlug)) return files.length === 1 && /\.iso$/i.test(files[0].rom) ? files[0] : null;
+    const sheet = wholeSheet(platformSlug, files.map((file) => file.rom));
+    return files.find((file) => file.rom === sheet) ?? null;
+  }
+  var CHD_TAG = "MComprHD";
+  async function discChd(host, game) {
+    const chosen = await chooseChd(host, game);
+    return chosen === null || "why" in chosen ? null : chosen;
+  }
+  async function chooseChd(host, game) {
+    if (!CHD_PLATFORMS.has(game.platformSlug)) return null;
+    const standIn = chdStandIn(game.platformSlug, game.files);
+    const sheet = standIn?.rom ?? null;
+    const sheetSha1 = standIn?.sha1.trim().toLowerCase() ?? "";
+    if (sheet === null || !/^[0-9a-f]{40}$/.test(sheetSha1)) return null;
+    if (!await setsOn(host)) return null;
+    const stem2 = (IMAGE_CHD_PLATFORMS.has(game.platformSlug) ? sheet.replace(/\.iso$/i, "") : sheetStem(sheet)).toLowerCase();
+    const chosen = await indexedChd(host, { platformSlug: game.platformSlug, title: game.title, file: sheet, stem: stem2 });
+    if (chosen === null) return null;
+    const url = itemFileUrl(chosen.identifier, chosen.name);
+    const passed = await passedBy(host.kv, sheetSha1, url);
+    if (passed !== null) return { why: `${originOf2(chosen)}: ${passed}` };
+    if (!await jobFetches(host, chosen.size)) return null;
+    return { identifier: chosen.identifier, name: chosen.name, url, size: chosen.size };
+  }
+  function listedChd(chd) {
+    return { name: baseOf(chd.name), size: chd.size, chd: true };
+  }
+  function chdKey(sheetSha1) {
+    return `${trustedKey("")}chd:${sheetSha1.trim().toLowerCase()}`;
+  }
+  async function heldChd(host, sheetSha1, chosen) {
+    let copy = null;
+    try {
+      const raw = await host.kv.get(chdKey(sheetSha1));
+      copy = raw === null ? null : JSON.parse(raw);
+    } catch {
+      copy = null;
+    }
+    if (copy === null || typeof copy.blob !== "string" || typeof copy.size !== "number") return null;
+    if (copy.origin !== originOf2(chosen) || copy.size !== chosen.size) return null;
+    try {
+      if (toBytes(await host.cache.read(copy.blob, { offset: 0, length: 1 })).length > 0) return copy;
+    } catch {
+    }
+    await host.kv.delete(chdKey(sheetSha1));
+    return null;
+  }
+  async function chdSource(host, game, id = CHD_SOURCE) {
+    const chosen = await chooseChd(host, game);
+    if (chosen === null || "why" in chosen) {
+      const why = chosen === null ? "no trusted set's CHD is this disc now" : chosen.why;
+      return { sources: [], reasons: [`${game.title}: ${why}, so it is listed as its files again; sync the library to download it`] };
+    }
+    const held2 = await heldChd(host, sheetSha1Of(game), chosen);
+    if (held2 !== null) {
+      return {
+        sources: [
+          {
+            id,
+            origin: "listed",
+            pattern: "download",
+            mime: "application/octet-stream",
+            size: held2.size,
+            blobRef: held2.blob,
+            label: `from a trusted set, ${held2.origin}, whole: the disc as one CHD, matched by name, not by the catalogue's checksums`
+          }
+        ],
+        reasons: [`${held2.origin} is served whole as listed: its set is trusted and its name is the disc's (ADR-0070)`]
+      };
+    }
+    return {
+      sources: [],
+      pending: true,
+      retryInMs: 5e3,
+      job: "/ether/job/prepare-item",
+      label: jobLabel(`Downloading ${baseOf(chosen.name)}, the listed copy of ${game.title}`),
+      platformSlug: game.platformSlug,
+      item: baseOf(chosen.name),
+      reasons: [`${originOf2(chosen)} (${chosen.size} bytes) is being fetched to serve whole`]
+    };
+  }
+  async function prepareChd(host, game) {
+    const chosen = await chooseChd(host, game);
+    if (chosen === null) return { ready: false, note: `${game.title}: no trusted set's CHD is this disc now`, passed: true };
+    if ("why" in chosen) return { ready: false, note: chosen.why, passed: true };
+    const { note: note2, held: held2 } = await fetchChd(host, game.title, sheetSha1Of(game), chosen);
+    return { ready: held2, note: note2, passed: await passedBy(host.kv, sheetSha1Of(game), chosen.url) !== null };
+  }
+  async function fetchChd(host, title, sheetSha1, chosen) {
+    const origin = originOf2(chosen);
+    if (await heldChd(host, sheetSha1, chosen) !== null) return { note: `${origin}: already held`, held: true, absent: false };
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    let fetched;
+    let header;
+    try {
+      fetched = await blobs.fetch(chosen.url, baseOf(chosen.name));
+      header = toBytes(await host.cache.read(fetched.blob, { offset: 0, length: 32 }));
+    } catch (caught) {
+      await noteRefusal(host.kv, chosen.url, caught);
+      const gone = await noteUnfetched(host.kv, sheetSha1, chosen.url, caught);
+      const note3 = `${origin}: ${caught instanceof Error ? caught.message : String(caught)}`;
+      console.log(`[chd] ${title}: ${note3}`);
+      return { note: note3, held: false, absent: gone || await givenUp(host.kv, sheetSha1, chosen.url) };
+    }
+    const why = fetched.size !== chosen.size ? `its ${fetched.size} bytes are not the ${chosen.size} the index lists` : utf8Decode(header.subarray(0, 8)) !== CHD_TAG ? "it does not begin with a CHD's tag" : null;
+    if (why !== null) {
+      await noteAbsent(host.kv, sheetSha1, chosen.url);
+      await blobs.discard([fetched.blob], "a trusted set's CHD that is not one").catch(() => []);
+      const note3 = `${origin}: ${why}; noted absent, so ${title} is listed as its files again`;
+      console.log(`[chd] ${title}: ${note3}`);
+      return { note: note3, held: false, absent: true };
+    }
+    const copy = { blob: fetched.blob, size: fetched.size, name: baseOf(chosen.name), mime: "application/octet-stream", origin, at: (/* @__PURE__ */ new Date()).toISOString() };
+    await host.kv.put(chdKey(sheetSha1), JSON.stringify(copy));
+    await forgetUnfetched(host.kv, sheetSha1, chosen.url);
+    noteKept(copy.blob);
+    const note2 = `${origin}: ${fetched.size} bytes, a CHD${codecsOf(header)}, served whole as listed`;
+    console.log(`[chd] ${title}: ${note2}`);
+    return { note: note2, held: true, absent: false };
+  }
+  function codecsOf(header) {
+    if (header.length < 32 || new DataView(header.buffer, header.byteOffset, header.byteLength).getUint32(12) !== 5) return "";
+    const tags = [];
+    for (let at = 16; at < 32; at += 4) {
+      const tag = utf8Decode(header.subarray(at, at + 4));
+      if (/^[a-z0-9]{4}$/.test(tag)) tags.push(tag);
+    }
+    return tags.length === 0 ? "" : ` (v5, ${tags.join(", ")})`;
+  }
+  function sheetSha1Of(game) {
+    return chdStandIn(game.platformSlug, game.files)?.sha1.trim().toLowerCase() ?? "";
+  }
+  function originOf2(chd) {
+    return `${chd.identifier}/${chd.name}`;
+  }
+
+  // src/intake/chd-set.ts
+  var CHD_SET_PLATFORMS = new Set([...CHD_PLATFORMS].filter((slug) => !IMAGE_CHD_PLATFORMS.has(slug)));
+  async function chdSetSource(host, platformSlug) {
+    if (!CHD_SET_PLATFORMS.has(platformSlug)) return null;
+    if (!await setsOn(host)) return null;
+    const { byStem, trusted } = await indexedChds(host, platformSlug);
+    return byStem.size === 0 ? null : { platformSlug, byStem, trusted, host };
+  }
+  async function chdSetPlan(source, game) {
+    const discs = numberedDiscs(game.parts);
+    if (discs.length < 2) return null;
+    let files = 0;
+    for (const [at, disc2] of discs.entries()) {
+      if (disc2.disc !== at + 1 || disc2.title === null) return null;
+      files += disc2.files.length;
+    }
+    if (files !== game.parts.length) return null;
+    const plan = [];
+    for (const disc2 of discs) {
+      const sheetName = wholeSheet(source.platformSlug, disc2.files.map((file) => file.rom));
+      const sheet = disc2.files.find((file) => file.rom === sheetName);
+      const sheetSha1 = sheet?.sha1.trim().toLowerCase() ?? "";
+      if (sheet === void 0 || !/^[0-9a-f]{40}$/.test(sheetSha1)) return null;
+      let chosen = null;
+      for (const image of source.byStem.get(sheetStem(sheet.rom).toLowerCase()) ?? []) {
+        if (!(image.size > 0) || image.crc32 === void 0 || !/^[0-9a-f]{8}$/.test(image.crc32) || !source.trusted.has(image.identifier)) continue;
+        if (chosen === null || image.published > chosen.published) chosen = image;
+      }
+      if (chosen === null || !await jobFetches(source.host, chosen.size)) return null;
+      if (await givenUp(source.host.kv, sheetSha1, itemFileUrl(chosen.identifier, chosen.name))) return null;
+      plan.push({ disc: disc2.disc, sheet: sheet.rom, sheetSha1, identifier: chosen.identifier, path: chosen.name, size: chosen.size, crc32: chosen.crc32 });
+    }
+    return plan;
+  }
+  function chdFileName(disc2) {
+    return baseOf(disc2.path);
+  }
+  function chdSetKey(platformSlug, gameId) {
+    return `chd-set:v1:game:${platformSlug}:${gameId}`;
+  }
+  async function recordChdSet(host, platformSlug, gameId, record) {
+    const key = chdSetKey(platformSlug, gameId);
+    const before = await host.kv.get(key);
+    const after = record === null ? null : JSON.stringify(record);
+    if (before === after) return;
+    if (after === null) await host.kv.delete(key);
+    else await host.kv.put(key, after);
+  }
+  async function publishedChdSet(host, platformSlug, gameId) {
+    if (!CHD_SET_PLATFORMS.has(platformSlug)) return null;
+    try {
+      const record = JSON.parse(await host.kv.get(chdSetKey(platformSlug, gameId)) ?? "null");
+      return record !== null && typeof record.size === "number" && record.size > 0 ? { size: record.size } : null;
+    } catch {
+      return null;
+    }
+  }
+  function chdSetAbsentKey(platformSlug) {
+    return `chd-set:v1:absent:${platformSlug}`;
+  }
+  async function noteChdSetAbsent(host, platformSlug) {
+    const count6 = Number(await host.kv.get(chdSetAbsentKey(platformSlug)) ?? "0");
+    await host.kv.put(chdSetAbsentKey(platformSlug), String((Number.isFinite(count6) ? count6 : 0) + 1));
+  }
+  async function chdSetsToken(host, platformSlug) {
+    if (!CHD_SET_PLATFORMS.has(platformSlug)) return null;
+    if (!await setsOn(host)) return "off";
+    const builtAt = await indexBuiltAt(host, platformSlug);
+    const absent = await host.kv.get(chdSetAbsentKey(platformSlug)) ?? "0";
+    return `${builtAt ?? "none"}/${absent}/${(await ownerLimits(host)).download}`;
+  }
+  function chosenOf(request, at) {
+    const disc2 = request.discs[at];
+    return { identifier: disc2.identifier, name: disc2.path, size: request.chds[at].size, url: itemFileUrl(disc2.identifier, disc2.path) };
+  }
+  async function noFetch(host, request, at) {
+    if (!await setsOn(host)) return "the source that holds these CHDs is turned off";
+    const chosen = chosenOf(request, at);
+    const passed = await passedBy(host.kv, request.discs[at].sheetSha1, chosen.url);
+    if (passed !== null) return `${chosen.name}: ${passed}`;
+    if (!await jobFetches(host, chosen.size)) return `${chosen.name}: ${chosen.size} bytes is over the owner's download limit`;
+    return null;
+  }
+  async function chdSetAnswer(host, request) {
+    const unfetchable = async (at2) => {
+      const why = await noFetch(host, request, at2);
+      return why === null ? null : { sources: [], reasons: [`${request.zipName}: ${why}`] };
+    };
+    const held2 = async (at2) => await heldChd(host, request.discs[at2].sheetSha1, chosenOf(request, at2));
+    const pending = (reason) => ({
+      sources: [],
+      pending: true,
+      retryInMs: 5e3,
+      job: "/ether/job/prepare-item",
+      label: jobLabel(`Downloading the discs of ${request.title} as CHDs`),
+      platformSlug: request.platformSlug,
+      item: request.zipName,
+      reasons: [reason]
+    });
+    if ("zipRun" in request.part) {
+      if (request.part.zipRun === 0) {
+        for (let at2 = 0; at2 < request.discs.length; at2 += 1) {
+          if (await held2(at2) === null) return await unfetchable(at2) ?? pending(`${request.zipName}: its discs' CHDs are being downloaded before the ZIP of them is streamed`);
+        }
+      }
+      const bytes = zipBytes(request.zipName, request.chds.map((chd) => ({ rom: chd.rom, sha1: "", crc32: chd.crc32, size: chd.size })), request.part.zipRun, true);
+      if (bytes === null) return { sources: [], reasons: [`${request.zipName}: no run ${request.part.zipRun} in the ZIP of its CHDs`] };
+      const blobRef = await new BlobStore(host, LIBRARY_KEY).put(`zip-run:${request.zipName}:chd:${request.part.zipRun}`, bytes);
+      return { sources: [{ id: `zip:${request.part.zipRun}`, origin: "structure", pattern: "download", mime: "application/zip", size: bytes.length, blobRef, label: "ZIP structure" }], reasons: [] };
+    }
+    const at = request.part.disc;
+    if (request.discs[at] === void 0 || request.chds[at] === void 0) return { sources: [], reasons: [`${request.zipName}: no disc ${at + 1} among its CHDs`] };
+    const copy = await held2(at);
+    if (copy === null) return await unfetchable(at) ?? pending(`${chosenOf(request, at).name} is being downloaded`);
+    return {
+      sources: [
+        {
+          id: `chd-set:${request.discs[at].disc}`,
+          origin: "listed",
+          pattern: "download",
+          mime: "application/octet-stream",
+          size: copy.size,
+          blobRef: copy.blob,
+          label: `from a trusted set, ${copy.origin}: disc ${request.discs[at].disc} as one CHD, matched by name, not by the catalogue's checksums`
+        }
+      ],
+      reasons: []
+    };
+  }
+  async function prepareChdSet(host, request, next) {
+    for (let at = Math.max(0, next); at < request.discs.length; at += 1) {
+      const chosen = chosenOf(request, at);
+      if (await heldChd(host, request.discs[at].sheetSha1, chosen) !== null) continue;
+      const why = await noFetch(host, request, at);
+      if (why !== null) return { done: true, progress: jobLine("unusable", `${request.title}: ${why}`) };
+      const fetched = await fetchChd(host, request.title, request.discs[at].sheetSha1, chosen);
+      if (fetched.absent) {
+        await noteChdSetAbsent(host, request.platformSlug);
+        return { done: true, progress: jobLine("unusable", fetched.note) };
+      }
+      if (!fetched.held) return { done: true, progress: jobLine("unusable", `disc ${at + 1} of ${request.discs.length} \xB7 ${fetched.note}`) };
+      if (at + 1 === request.discs.length) return { done: true, progress: jobLine("ready", fetched.note) };
+      return { continueInMs: 0, continuation: { next: at + 1 }, progress: `Disc ${at + 1} of ${request.discs.length} is ready. ${fetched.note}` };
+    }
+    return { done: true, progress: jobLine("ready", `${request.title}: every disc's CHD is held`) };
+  }
+
+  // src/intake/items.ts
+  var ID_SEPARATOR = ".";
+  function gameItemId(slug, game) {
+    return gameExternalId(slug, game.id);
+  }
+  function gameExternalId(slug, id) {
+    return `game${ID_SEPARATOR}${slug}${ID_SEPARATOR}${id}`;
+  }
+  var ITEM_FIELDS = ["achievements", "art", "contentRating", "developer", "format", "genre", "language", "modes", "perspectives", "platform", "platformSlug", "playable", "players", "publisher", "region", "series", "size", "summary", "themes", "zip"].join(",");
+  var ITEM_VALUES_REVISION = 7;
+  var ITEM_SHAPE = `${ITEM_FIELDS}|values${ITEM_VALUES_REVISION}`;
+  function itemMetadata(found) {
+    const lb = found?.launchbox;
+    const igdb = found?.igdb;
+    const released = releasedOf(lb?.releaseDate) ?? (igdb?.releaseDate !== void 0 && igdb.releaseDate > 0 ? igdb.releaseDate : void 0);
+    const yearOfReleased = released === void 0 ? void 0 : new Date(released * 1e3).getUTCFullYear();
+    const year = found?.openvgdb?.year ?? (lb?.releaseYear !== void 0 && lb.releaseYear > 0 ? lb.releaseYear : void 0) ?? yearOfReleased;
+    const genres = firstList(found?.openvgdb?.genres, lb?.genres, igdb?.genres);
+    const rating = lb?.rating !== void 0 && lb.rating > 0 ? Math.round(lb.rating * 20) / 10 : igdb?.rating !== void 0 && igdb.rating > 0 ? Math.round(igdb.rating) / 10 : void 0;
+    const modes = firstList(igdb?.gameModes, modesOf(lb));
+    const contentRating = contentRatingOf(lb?.esrb, igdb?.ageRatings);
+    const developer = nonEmpty(lb?.developer) ?? igdb?.developers?.[0];
+    const publisher = nonEmpty(lb?.publisher) ?? igdb?.publishers?.[0];
+    return {
+      ...year !== void 0 && year > 0 ? { year } : {},
+      ...released !== void 0 ? { released } : {},
+      ...rating !== void 0 ? { rating } : {},
+      ...genres !== void 0 ? { genres } : {},
+      ...developer !== void 0 ? { developer } : {},
+      ...publisher !== void 0 ? { publisher } : {},
+      ...lb?.players !== void 0 && lb.players > 0 ? { players: lb.players } : {},
+      ...found?.franchises !== void 0 && found.franchises.length > 0 ? { series: [...found.franchises] } : {},
+      ...modes !== void 0 ? { modes } : {},
+      ...igdb?.themes !== void 0 && igdb.themes.length > 0 ? { themes: [...igdb.themes] } : {},
+      ...igdb?.perspectives !== void 0 && igdb.perspectives.length > 0 ? { perspectives: [...igdb.perspectives] } : {},
+      ...contentRating !== void 0 ? { contentRating } : {},
+      ...found?.retroachievements !== void 0 && found.retroachievements.achievements > 0 ? { achievements: found.retroachievements.achievements } : {}
+    };
+  }
+  function nonEmpty(value) {
+    return value === void 0 || value.trim() === "" ? void 0 : value.trim();
+  }
+  function firstList(...lists) {
+    const found = lists.find((list) => list !== void 0 && list.length > 0);
+    return found === void 0 ? void 0 : [...found];
+  }
+  function releasedOf(date) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(date ?? "");
+    if (match === null) return void 0;
+    const millis = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    return Number.isFinite(millis) ? Math.floor(millis / 1e3) : void 0;
+  }
+  function modesOf(lb) {
+    if (lb === void 0) return void 0;
+    const modes = [];
+    if (lb.players !== void 0 && lb.players >= 1) modes.push("Single player");
+    if (lb.players !== void 0 && lb.players > 1) modes.push("Multiplayer");
+    if (lb.cooperative === true) modes.push("Co-operative");
+    return modes.length > 0 ? modes : void 0;
+  }
+  function contentRatingOf(esrb, ageRatings) {
+    const film = (label) => {
+      const code = label.trim().toUpperCase().split(/\s+-\s+|\s+/)[0].replace(/^ESRB[:\s]*/, "");
+      switch (code) {
+        case "EC":
+        case "E":
+        case "K-A":
+          return "G";
+        case "E10":
+        case "E10+":
+          return "PG";
+        case "T":
+          return "PG-13";
+        case "M":
+          return "R";
+        case "AO":
+          return "AO";
+        default:
+          return void 0;
+      }
+    };
+    if (esrb !== void 0 && esrb.trim() !== "") {
+      const mapped = film(esrb);
+      if (mapped !== void 0) return mapped;
+    }
+    for (const rating of ageRatings ?? []) {
+      const mapped = film(rating);
+      if (mapped !== void 0) return mapped;
+    }
+    return void 0;
+  }
+  function gameHints(slug, game) {
+    const files = catalogueFiles(game, readsSoftwareList(slug) ? softwareListNames(game) : []);
+    const archive = setArchive(slug, game.title, game.setName);
+    const published = itemParts(archive.name, files, archive.playlist);
+    return { platformSlug: slug, ...published, ...published.zipName !== void 0 && !archive.playlist ? { zipFlat: true } : {} };
+  }
+  function catalogueFiles(game, sets = []) {
+    const files = [];
+    for (const part of game.parts) {
+      const file = { rom: part.rom, sha1: part.sha1, crc32: part.crc32, size: part.size ?? 0 };
+      if (part.altSha1 !== void 0 && part.altSha1.length > 0) file.alt = part.altSha1;
+      if (game.kind !== void 0) file.kind = game.kind;
+      if (sets.length > 0) file.sets = [...sets];
+      files.push(file);
+    }
+    return files;
+  }
+  function chdSetHints(slug, game, plan) {
+    const archive = setArchive(slug, game.title, game.setName);
+    if (!archive.playlist) return null;
+    const chds = plan.map((disc2) => ({ rom: chdFileName(disc2), sha1: "", crc32: disc2.crc32, size: disc2.size }));
+    const published = itemParts(archive.name, chds, true);
+    if (published.zipName === void 0) return null;
+    const hints = {
+      platformSlug: slug,
+      parts: published.parts,
+      zipName: published.zipName,
+      chdSet: plan.map(({ disc: disc2, sheet, sheetSha1, identifier, path }) => ({ disc: disc2, sheet, sheetSha1, identifier, path })),
+      catalogue: catalogueFiles(game)
+    };
+    return utf8Length(JSON.stringify(hints)) <= SET_PARTS_BUDGET_BYTES ? hints : null;
+  }
+  function chdSetSize(hints) {
+    return hints.parts.reduce((sum, part) => sum + Math.max(part.size ?? 0, 0), 0);
+  }
+  function gameItem(slug, game, index, meta = {}, coverUrl, summary, chdSet) {
+    const regions = /* @__PURE__ */ new Map();
+    let size = 0;
+    for (const part of game.parts) {
+      size += part.size ?? 0;
+      if (part.region && part.region.trim().toLowerCase() !== "unknown") {
+        const region2 = part.region.trim();
+        regions.set(region2, (regions.get(region2) ?? 0) + 1);
+      }
+    }
+    let region;
+    let most = 0;
+    for (const [name, count6] of regions) {
+      if (count6 > most) {
+        region = name;
+        most = count6;
+      }
+    }
+    const platform2 = resolvePlatform(slug)?.name ?? slug;
+    const first = game.parts[0]?.rom ?? "";
+    const dot = first.lastIndexOf(".");
+    const format = dot >= 0 ? first.slice(dot + 1).toLowerCase() : "";
+    return {
+      id: gameItemId(slug, game),
+      level: GAME_LEVEL,
+      index,
+      // A game is the playable leaf: Ether opens its bytes directly, and without this it treats
+      // the item as a container with no children and reports "no playable source".
+      playable: true,
+      title: game.title,
+      // **The description belongs on the item, because the console reads items.** It comes from the
+      // LaunchBox database, which is keyed by title rather than by checksum, so the publisher
+      // resolves it and hands it over like `metadata` and the covers. Without it a library showed
+      // titles and boxes and nothing else, while the ACME API had the text all along.
+      ...summary !== void 0 && summary !== "" ? { summary } : {},
+      // **Ether owns the art table, and a published item is the only way to reach the console's
+      // tiles.** `plugin_item_art` is filled from this field (`internal/pluginitems/store.go`
+      // writes `it.Art`), and a role must be one Ether knows: `poster` is built in, so no manifest
+      // change is needed. Without this the console browsed 6,982 games with no cover art at all,
+      // while the RomM API showed boxes for the same titles — art was resolved on that route only.
+      ...coverUrl !== void 0 && coverUrl !== "" ? { art: [{ role: "poster", url: coverUrl }] } : {},
+      // The hints are what the resolver needs to find bytes for this item without
+      // re-reading the packed index: the parts and their digests, in order.
+      hints: chdSet ?? gameHints(slug, game),
+      // **`year` goes on the envelope, not into `fields`.** Ether rejects a *declared* field named
+      // `year` because the envelope already owns that key ("collides with an item envelope key"),
+      // and the envelope is what the console's year facet reads. Same for `rating`, which
+      // OpenVGDB does not publish anyway.
+      ...meta.year !== void 0 && meta.year > 0 ? { year: meta.year } : {},
+      ...meta.released !== void 0 ? { released: meta.released } : {},
+      ...meta.rating !== void 0 ? { rating: meta.rating } : {},
+      fields: {
+        platform: platform2,
+        platformSlug: slug,
+        ...region ? { region } : {},
+        ...format !== "" ? { format } : {},
+        // Both are declared as `strings` in the manifest, so a list is the shape Ether validates.
+        ...meta.genres !== void 0 && meta.genres.length > 0 ? { genre: meta.genres } : {},
+        ...meta.languages !== void 0 && meta.languages.length > 0 ? { language: meta.languages } : {},
+        ...meta.developer !== void 0 ? { developer: meta.developer } : {},
+        ...meta.publisher !== void 0 ? { publisher: meta.publisher } : {},
+        ...meta.players !== void 0 ? { players: meta.players } : {},
+        ...meta.series !== void 0 ? { series: meta.series } : {},
+        ...meta.modes !== void 0 ? { modes: meta.modes } : {},
+        ...meta.themes !== void 0 ? { themes: meta.themes } : {},
+        ...meta.perspectives !== void 0 ? { perspectives: meta.perspectives } : {},
+        ...meta.contentRating !== void 0 ? { contentRating: meta.contentRating } : {},
+        // How many achievements RetroAchievements has for the game, so a Rule or a sort can find them.
+        ...meta.achievements !== void 0 ? { achievements: meta.achievements } : {},
+        size
+      }
+    };
+  }
+  var UPSERT_BATCH_ITEMS = 8;
+  var DELETE_BATCH_ITEMS = 25;
+  function itemHash(item, shape = ITEM_SHAPE) {
+    const { index: _position, ...content2 } = item;
+    const [h1, h2] = prefixLanes(shape);
+    const [w1, w2, length] = absorbWords(h1, h2, utf8Encode(JSON.stringify(content2)));
+    return finalise(w1, w2, length);
+  }
+  function absorbWords(h1, h2, bytes) {
+    const count6 = bytes.length >> 2;
+    const words = bytes.byteOffset % 4 === 0 ? new Int32Array(bytes.buffer, bytes.byteOffset, count6) : new Int32Array(bytes.slice(0, count6 << 2).buffer);
+    const last = count6 - 1;
+    let at = 0;
+    for (; at < last; at += 2) {
+      h1 = imul(h1 ^ words[at], LANE1);
+      h2 = imul(h2 ^ words[at + 1], LANE2);
+    }
+    if (at < count6) h1 = imul(h1 ^ words[at], LANE1);
+    for (let tail = count6 << 2; tail < bytes.length; tail += 1) h2 = imul(h2 ^ bytes[tail], LANE2);
+    return [h1, h2, bytes.length];
+  }
+  function finalise(h1, h2, length) {
+    h1 = imul(h1 ^ length, LANE1);
+    h1 = imul(h1 ^ h1 >>> 16, 2246822507);
+    h1 ^= imul(h2 ^ h2 >>> 13, 3266489909);
+    h2 = imul(h2 ^ h2 >>> 16, 2246822507);
+    h2 ^= imul(h1 ^ h1 >>> 13, 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  }
+  var imul = Math.imul;
+  var LANE1 = 2654435761 | 0;
+  var LANE2 = 1597334677 | 0;
+  var SEED1 = 3735928559 | 0;
+  var SEED2 = 1103547991 | 0;
+  var prefixShape = null;
+  var prefixState = [SEED1, SEED2];
+  function prefixLanes(shape) {
+    if (prefixShape !== shape) {
+      prefixState = absorb(SEED1, SEED2, `${shape}
+`);
+      prefixShape = shape;
+    }
+    return prefixState;
+  }
+  function absorb(h1, h2, text4) {
+    const length = text4.length;
+    const whole = length - (length & 3);
+    let at = 0;
+    for (; at < whole; at += 4) {
+      h1 = imul(h1 ^ text4.charCodeAt(at), LANE1);
+      h2 = imul(h2 ^ text4.charCodeAt(at + 1), LANE2);
+      h1 = imul(h1 ^ text4.charCodeAt(at + 2), LANE1);
+      h2 = imul(h2 ^ text4.charCodeAt(at + 3), LANE2);
+    }
+    for (; at < length; at += 1) {
+      if ((at & 1) === 0) h1 = imul(h1 ^ text4.charCodeAt(at), LANE1);
+      else h2 = imul(h2 ^ text4.charCodeAt(at), LANE2);
+    }
+    return [h1, h2];
+  }
+  var UPSERT_BATCH_BYTES = 512 * 1024;
+  function batchEnd(items, from, maxCount, maxBytes = UPSERT_BATCH_BYTES) {
+    let size = 0;
+    let at = from;
+    while (at < items.length) {
+      const weight = utf8Length(JSON.stringify(items[at]));
+      if (at > from && (size + weight > maxBytes || at - from >= maxCount)) break;
+      size += weight;
+      at += 1;
+    }
+    return at;
+  }
+
+  // src/romm/names.ts
+  function wantsFullTitles(headers) {
+    const agent = Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === "user-agent")?.[1] ?? "";
+    return /go-http-client|grout/i.test(agent);
+  }
+  var TRAILING_GROUPS = /(?:\s*(?:\([^)]*\)|\[[^\]]*\]))+\s*$/;
+  function withoutTags(name, extension = false) {
+    const stem2 = extension ? name.replace(/\.(([a-z]+\.)*\w+)$/i, "").trim() : name;
+    return stem2.replace(TRAILING_GROUPS, "").trim() || stem2;
+  }
+  var ARGOSY_KEYWORDS = ["beta", "proto", "debug", "demo", "sample", "pirate", "unl", "aftermarket"];
+  var MARKERS = /* @__PURE__ */ new Set([
+    "beta",
+    "proto",
+    "prototype",
+    "debug",
+    "debugged",
+    "demo",
+    "demonstration",
+    "sample",
+    "sampler",
+    "pirate",
+    "unl",
+    "unlicensed",
+    "aftermarket"
+  ]);
+  var COMPANY = /\b(?:Ltd|Limited|Inc|Corp|Co|GmbH|plc|Software|Soft|Games|Publishing|Entertainment)\.?$/i;
+  function misreadAsRelease(tag) {
+    const lower = tag.trim().toLowerCase();
+    if (!ARGOSY_KEYWORDS.some((keyword) => lower.startsWith(keyword))) return false;
+    const first = /^[a-z]+/.exec(lower)?.[0] ?? "";
+    return !MARKERS.has(first) || COMPANY.test(tag.trim());
+  }
+  function misreadAsHack(group, kind) {
+    if (kind === "hack") return false;
+    const lower = group.trim().toLowerCase();
+    return /^h[0-9a-z ]*$/.test(lower) && !/^h\d*(?:\s.*)?$/.test(lower);
+  }
+  function argosySafe(name, kind, hacks) {
+    return name.replace(/\(([^()]*)\)|\[([^[\]]*)\]/g, (whole, paren, bracket) => {
+      if (paren !== void 0) return paren.split(",").some(misreadAsRelease) ? `[${paren}]` : whole;
+      return hacks && bracket !== void 0 && misreadAsHack(bracket, kind) ? `(${bracket})` : whole;
+    });
+  }
+  function fileSafe2(name) {
+    const safe = name.replace(/\s*:\s+/g, " - ").replace(/[:/\\|]+/g, "-").replace(/[*?"<>%\x00-\x1f]/g, "").replace(/\s+/g, " ").replace(/[. ]+$/, "").trim();
+    return safe === "" ? "file" : safe;
+  }
+  function sameFileName(asked, listed) {
+    if (asked === listed) return true;
+    const key = nameKey2(asked);
+    return key !== "" && key === nameKey2(listed);
+  }
+  function nameKey2(name) {
+    return name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
+  }
+
+  // src/index-catalogue.ts
+  function toGame(slug, stored, stamp) {
+    const first = stored.parts[0];
+    const { region, revision } = first ? { region: first.region, revision: first.revision } : parseQualifiers(stored.title);
+    const parts = stored.parts.map((part) => ({
+      romName: part.rom,
+      size: part.size ?? 0,
+      crc32: part.crc32,
+      md5: "",
+      sha1: part.sha1
+    }));
+    const fsName = parts.length === 1 && first ? clientFileName(slug, stored.title, first.rom) : setFileName(stored.title);
+    return {
+      id: stored.id,
+      platformSlug: slug,
+      title: stored.title,
+      fsName,
+      ...stored.setName === void 0 || stored.setName === "" ? {} : { setName: stored.setName },
+      region,
+      revision,
+      parts,
+      ...stored.kind === void 0 ? {} : { kind: stored.kind },
+      ...stamp === null ? {} : stamp
+    };
+  }
+  var PNG_CART_PLATFORMS = /* @__PURE__ */ new Set(["pico-8", "pico"]);
+  function clientFileName(slug, title, rom2) {
+    if (PNG_CART_PLATFORMS.has(slug) && /\.p8$/i.test(rom2)) return fileSafe2(`${rom2}.png`);
+    const extensions = resolvePlatform(slug)?.extensions ?? [];
+    const dot = rom2.lastIndexOf(".");
+    const extension = dot > 0 ? rom2.slice(dot + 1).toLowerCase() : "";
+    const stem2 = dot > 0 ? rom2.slice(0, dot) : rom2;
+    const named2 = saysNoGame(stem2, title) ? `${title.trim()}${rom2.slice(stem2.length)}` : rom2;
+    if (extensions.length === 0 || extensions.includes(extension)) return fileSafe2(argosySafe(named2, void 0, false));
+    return fileSafe2(argosySafe(`${title.trim()}.${extensions[0]}`, void 0, false));
+  }
+  var DISK_PART = /^(?:[a-d]|\d|(?:(?:main|boot|dis[ck]|sys|system|omake|program|data)[\s_-]*\d{0,2}[\s_-]*)+)$/i;
+  function saysNoGame(stem2, title) {
+    return DISK_PART.test(stem2) && !title.toLowerCase().startsWith(stem2.toLowerCase());
+  }
+  function setFileName(title) {
+    return fileSafe2(argosySafe(title, void 0, false));
+  }
+  var recordMemo = /* @__PURE__ */ new Map();
+  var setMemo = /* @__PURE__ */ new WeakMap();
+  var withheldMemo = /* @__PURE__ */ new WeakMap();
+  var ruledMemo = /* @__PURE__ */ new WeakMap();
+  var positionsMemo = /* @__PURE__ */ new WeakMap();
+  function rememberedRecords(kv, key, revKey) {
+    return async (slug) => {
+      const rev = revKey === void 0 ? null : await kv.get(revKey(slug));
+      const held2 = recordMemo.get(slug);
+      if (rev !== null && held2 !== void 0 && held2.rev === rev) return held2.view;
+      const raw = await kv.get(key(slug));
+      if (raw === null) {
+        recordMemo.delete(slug);
+        return null;
+      }
+      if (held2 !== void 0 && held2.raw === raw) {
+        held2.rev = rev;
+        return held2.view;
+      }
+      let view = null;
+      try {
+        const parsed2 = JSON.parse(raw);
+        if (Array.isArray(parsed2.ids)) {
+          view = {
+            ids: parsed2.ids.filter((id) => typeof id === "string"),
+            at: typeof parsed2.at === "string" ? parsed2.at : "",
+            ...parsed2.leaving === void 0 ? {} : { leaving: true }
+          };
+        }
+      } catch {
+        view = null;
+      }
+      recordMemo.set(slug, { raw, view, rev });
+      return view;
+    };
+  }
+  var IndexCatalogue = class {
+    /**
+     * `signedIn` says whether an archive.org account is saved: without one, the games only
+     * En-ROMs supplies (`PlatformMeta.accountOnly`, ADR-0091) are not answered by any lookup, as the
+     * publish leaves them out, so nothing offers a game no source could download.
+     */
+    constructor(store, published, visibility, leftOutPlatforms2, signedIn) {
+      /** Every listed platform's metadata, read once per instance; it changes only on ingest. */
+      this.counts = null;
+      /** The metadata of the platforms asked for by name ({@link entryOf}); null for one not listed. */
+      this.entries = /* @__PURE__ */ new Map();
+      /** One published-id set per platform per request. A browse walks a platform or two. */
+      this.publishedSets = /* @__PURE__ */ new Map();
+      /** The published records as read, before the viewer's Rules take anything out. */
+      this.records = /* @__PURE__ */ new Map();
+      /** The platforms read as having no published record: not one whose record could not be read. */
+      this.neverPublished = /* @__PURE__ */ new Set();
+      /** Each platform's times (ADR-0074), worked out once per instance. */
+      this.stamps = /* @__PURE__ */ new Map();
+      /** How many of each platform's published ids the viewer's Rules hid, for `platforms()`. */
+      this.hiddenCounts = /* @__PURE__ */ new Map();
+      /** Whether each platform's index blob is marked lost, read once per instance. */
+      this.lostFlags = /* @__PURE__ */ new Map();
+      /** The answer of {@link signedIn}, read once per instance. */
+      this.accountSaved = null;
+      /** Each platform's games that only an account could download, while none is saved, by id. */
+      this.withheldIds = /* @__PURE__ */ new Map();
+      this.store = store;
+      this.published = published;
+      this.visibility = visibility ?? null;
+      this.leftOut_ = leftOutPlatforms2 ?? null;
+      this.signedIn = signedIn ?? null;
+    }
+    /**
+     * The platform's games that only an archive.org account could download, while none is saved: empty
+     * with an account, or when the platform has none. Read once per platform per instance.
+     */
+    async withheld(slug) {
+      const held2 = this.withheldIds.get(slug);
+      if (held2 !== void 0) return held2;
+      let withheld = { ids: /* @__PURE__ */ new Set(), revision: "" };
+      if (this.signedIn !== null) {
+        const meta = await this.store.platform(slug).catch(() => null);
+        const only = meta?.accountOnly ?? [];
+        if (only.length > 0) {
+          this.accountSaved ??= await this.signedIn().catch(() => false);
+          if (!this.accountSaved) withheld = { ids: new Set(only), revision: `${meta.builtAt}:${meta.blob.ref}` };
+        }
+      }
+      this.withheldIds.set(slug, withheld);
+      return withheld;
+    }
+    /** The published record, read once per instance; `null` for never published or unreadable. */
+    async record(slug) {
+      if (this.published === void 0) return null;
+      if (this.records.has(slug)) return this.records.get(slug) ?? null;
+      let view = null;
+      try {
+        view = await this.published(slug);
+        if (view === null) this.neverPublished.add(slug);
+      } catch {
+        view = null;
+      }
+      this.records.set(slug, view);
+      return view;
+    }
+    /**
+     * When this platform's games last changed for a client (ADR-0074): created at its last import,
+     * updated at that or its last finished publish, whichever is later. `null` when neither is known.
+     *
+     * **A platform's time, not a game's.** What a client is shown of a game changes by an import
+     * (titles, files) or a publish (which games 1G1R keeps, the clone list, the covers' host), and both
+     * happen a platform at a time. Both times are read for a browse anyway: the import's from the
+     * platform metadata, the publish's from the record the published set comes from.
+     */
+    async stamp(slug) {
+      if (this.stamps.has(slug)) return this.stamps.get(slug) ?? null;
+      const builtAt = this.counts !== null ? this.counts.get(slug)?.builtAt ?? "" : (await this.store.platform(slug).catch(() => null))?.builtAt ?? "";
+      const publishedAt = (await this.record(slug))?.at ?? "";
+      const built = Date.parse(builtAt);
+      const published = Date.parse(publishedAt);
+      let stamp = null;
+      if (!Number.isNaN(built) || !Number.isNaN(published)) {
+        const updatedAt = Number.isNaN(published) || !Number.isNaN(built) && built >= published ? builtAt : publishedAt;
+        stamp = { createdAt: Number.isNaN(built) ? updatedAt : builtAt, updatedAt };
+      }
+      this.stamps.set(slug, stamp);
+      return stamp;
+    }
+    /**
+     * Whether this platform's games changed after `after` (epoch ms). A platform with no time counts
+     * as changed: answering it again costs a client a page, and leaving it out could lose its games.
+     */
+    async changedAfter(slug, after) {
+      const stamp = await this.stamp(slug);
+      return stamp === null || Date.parse(stamp.updatedAt) > after;
+    }
+    /**
+     * What publish surfaced for this platform, or `null` for "unknown, show everything".
+     *
+     * Cached per instance because one browse reads the same platform several times (count,
+     * then page), and because a failure to read the record must not fail the browse: an
+     * unreadable published set is a platform whose selection we cannot state, which is the
+     * same answer as never having published.
+     */
+    async publishedSet(slug) {
+      if (this.publishedSets.has(slug)) return this.publishedSets.get(slug) ?? null;
+      const record = (await this.record(slug))?.ids ?? null;
+      let ids = record;
+      const { ids: withheld, revision } = await this.withheld(slug);
+      if (withheld.size > 0 && ids === null) {
+        const all = await this.store.ids(slug);
+        if (all.length > 0) ids = all.filter((id) => !withheld.has(id)).map((id) => gameExternalId(slug, id));
+      } else if (withheld.size > 0 && ids !== null) {
+        let held2 = withheldMemo.get(ids);
+        if (held2?.revision !== revision) {
+          const external = new Set([...withheld].map((id) => gameExternalId(slug, id)));
+          held2 = { revision, ids: ids.filter((id) => !external.has(id)) };
+          withheldMemo.set(ids, held2);
+        }
+        ids = held2.ids;
+      }
+      let set = null;
+      if (ids !== null) {
+        const hidden = this.visibility === null || record === null ? /* @__PURE__ */ new Set() : await this.visibility.hiddenAmong(slug, ids);
+        if (hidden.size === 0) {
+          set = setMemo.get(ids) ?? new Set(ids);
+          setMemo.set(ids, set);
+        } else {
+          const held2 = ruledMemo.get(ids);
+          if (held2 !== void 0 && held2.hidden.size === hidden.size && [...hidden].every((id) => held2.hidden.has(id))) set = held2.set;
+          else ruledMemo.set(ids, { hidden, set: set = new Set(ids.filter((id) => !hidden.has(id))) });
+        }
+        this.hiddenCounts.set(slug, hidden.size);
+      }
+      this.publishedSets.set(slug, set);
+      return set;
+    }
+    /**
+     * The game, or `null` when the viewer's Rules hide it or it is withheld for want of an account ({@link withheld}).
+     *
+     * By id a game is looked up in the index, which keeps every record so a 1G1R variant stays
+     * resolvable (by hash only a published one answers, {@link byHashHit}). A Rule is not 1G1R: a game the owner hid must answer 404 here, as
+     * RomM does for a ROM it does not have, or a client that cached its id keeps opening it.
+     */
+    async unlessHidden(game) {
+      if ((await this.withheld(game.platformSlug)).ids.has(game.id)) return null;
+      if (this.visibility === null) return game;
+      const externalId = gameExternalId(game.platformSlug, game.id);
+      const hidden = await this.visibility.isHidden(
+        game.platformSlug,
+        externalId,
+        async () => ((await this.record(game.platformSlug))?.ids ?? []).includes(externalId)
+      );
+      return hidden ? null : game;
+    }
+    /**
+     * How many games of this platform the library holds.
+     *
+     * The published set can name an id the index no longer has, so it is clamped to the
+     * index count; over-reporting is the direction that makes a client ask for a page that
+     * does not exist.
+     */
+    kept(published, indexCount) {
+      return published === null ? indexCount : Math.min(published.size, indexCount);
+    }
+    async platformName(slug) {
+      const entry2 = await this.entryOf(slug);
+      return entry2 === null ? null : entry2.label || displayName(slug);
+    }
+    /**
+     * The platforms the owner took out: not listed, their games not paged, while their index stays for a
+     * return (`leftOutPlatforms`). Ether's library drops them at the next maintenance run.
+     */
+    async leftOut() {
+      return this.leftOut_ === null ? null : await this.leftOut_().catch(() => null);
+    }
+    /** One platform's metadata, null for one not listed: one read, where {@link platformCounts} is one a platform. */
+    async entryOf(slug) {
+      if (this.counts !== null) return this.counts.get(slug) ?? null;
+      const held2 = this.entries.get(slug);
+      if (held2 !== void 0) return held2;
+      let entry2 = null;
+      if (!(await this.leftOut())?.has(slug) && slug in (await this.store.meta()).platforms) {
+        const meta = await this.store.platform(slug);
+        if (meta !== null) entry2 = { label: meta.label, games: meta.games, builtAt: meta.builtAt ?? "" };
+      }
+      this.entries.set(slug, entry2);
+      return entry2;
+    }
+    async platformCounts() {
+      if (this.counts) return this.counts;
+      const out = /* @__PURE__ */ new Map();
+      const leftOut = await this.leftOut();
+      for (const meta of await this.store.platforms()) {
+        if (leftOut?.has(meta.slug)) continue;
+        out.set(meta.slug, { label: meta.label, games: meta.games, builtAt: meta.builtAt ?? "" });
+      }
+      this.counts = out;
+      return out;
+    }
+    /** Called after an ingest so the next request sees the new platforms. */
+    invalidate() {
+      this.counts = null;
+      this.entries.clear();
+      this.stamps.clear();
+      this.lostFlags.clear();
+    }
+    /**
+     * Whether this platform's games cannot be listed now: its index blob is known to be gone
+     * (`idx:v1:<slug>:lost`), or it was put back after a removal cut off part-way and is not written again
+     * yet. The second read as a platform that published nothing, and `roms/identifiers` told a device to
+     * delete all of it; listed whole instead, it would show what a Rule hides.
+     *
+     * **Nor one never published.** Imported and not yet written to Ether, only its index can be listed: every
+     * hack, demo and cracked copy the settings and 1G1R leave out. Seen on a clean install of 1.0.0, where the
+     * Commodore 64 listed 91,742 games until its publish ended and about 13,000 after. A record that could not
+     * be *read* is not this: that platform is listed whole, as {@link publishedSet} says.
+     *
+     * Read from the flag, one KV read, not by probing the blob: a read that finds the blob gone sets
+     * the flag itself (`IndexStore.readSpan`), and {@link page} looks again after its walk for exactly
+     * that case. `fresh` re-reads a flag this instance already holds.
+     */
+    async isLost(slug, fresh = false) {
+      if (!fresh && this.lostFlags.has(slug)) return this.lostFlags.get(slug);
+      let lost = false;
+      try {
+        lost = await this.store.lost(slug);
+      } catch {
+        lost = false;
+      }
+      lost ||= (await this.record(slug))?.leaving === true || await this.unpublished(slug);
+      this.lostFlags.set(slug, lost);
+      return lost;
+    }
+    /** A platform of the catalogue Ether holds nothing of yet: it was imported and never published ({@link isLost}). */
+    async unpublished(slug) {
+      await this.record(slug);
+      return this.neverPublished.has(slug) && await this.entryOf(slug) !== null;
+    }
+    /** {@link Catalogue.unavailable}: every platform {@link isLost} answers true for, sorted. */
+    async unavailable() {
+      const out = [];
+      for (const slug of await this.slugs()) if (await this.isLost(slug)) out.push(slug);
+      return out;
+    }
+    async platforms() {
+      const counts = await this.platformCounts();
+      const out = [];
+      for (const [slug, entry2] of counts.entries()) {
+        if (await this.isLost(slug)) continue;
+        const records = this.kept(await this.publishedSet(slug), entry2.games);
+        if (records === 0 && (this.hiddenCounts.get(slug) ?? 0) > 0) continue;
+        out.push({ slug, name: await this.platformName(slug), records });
+      }
+      return out.sort((a, b) => a.slug.localeCompare(b.slug));
+    }
+    /**
+     * A page, with every platform whose index is lost left out of **both** `items` and `total`.
+     *
+     * Without a search this slices across platforms in order, reading only the shards the window
+     * needs. With one it walks the matches in batches and stops once the window is filled.
+     *
+     * **Why out, and not 503** (ADR-0028). Before this a lost platform still counted in `total` and
+     * contributed no items, so a page answered `total: 4000, items: []`, which no client reads
+     * correctly. A 503 for the whole listing would stop every client's sync while one of 73 platforms
+     * is rebuilt. Left out, the answer is consistent: Grout pages until a short page and stops;
+     * Argosy treats a short page as the end and deletes nothing on it, reconciling deletions only
+     * from `/api/roms/identifiers` — which answers 503 while any platform is lost (ADR-0073), so no
+     * client is told to delete a lost platform's games.
+     *
+     * A blob found gone *during* the walk (evicted since anything last read it) is marked lost by the
+     * read itself, so the walk is checked afterwards and run once more without it.
+     *
+     * **A page asked of a lost platform by name throws {@link CatalogueUnavailable}** (ADR-0073), which
+     * the router answers 503: the platform is no longer listed, and an empty page would read as "this
+     * platform has no games", which Argosy turns into deleting its rows. A failed fetch it reads as a
+     * failed sync of that platform and deletes nothing.
+     */
+    async page(options) {
+      const requested = options.platformSlugs !== void 0 ? [...new Set(options.platformSlugs)].sort((a, b) => a.localeCompare(b)) : options.platformSlug !== void 0 ? [options.platformSlug] : await this.slugs();
+      const named2 = options.platformSlugs !== void 0 || options.platformSlug !== void 0;
+      if (named2) {
+        const lost = [];
+        for (const slug of requested) if (await this.isLost(slug)) lost.push(slug);
+        if (lost.length > 0) throw new CatalogueUnavailable(lost);
+      }
+      const after = options.updatedAfter;
+      const wanted = [];
+      for (const slug of requested) if (after === void 0 || await this.changedAfter(slug, after)) wanted.push(slug);
+      const answer = await this.checkedPage(wanted, named2, options);
+      if (options.search === void 0 || answer.total > 0) return answer;
+      const words = searchWords(options.search);
+      if (words.length === 0 || words.length === 1 && words[0] === options.search.toLowerCase()) return answer;
+      return await this.checkedPage(wanted, named2, { ...options, words });
+    }
+    /** {@link pageOf} over the platforms still in Ether, read again if one was lost meanwhile. */
+    async checkedPage(wanted, named2, options) {
+      let answer = { items: [], total: 0 };
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const slugs = [];
+        const lost = [];
+        for (const slug of wanted) (await this.isLost(slug) ? lost : slugs).push(slug);
+        if (named2 && lost.length > 0) throw new CatalogueUnavailable(lost);
+        const read2 = /* @__PURE__ */ new Set();
+        answer = await this.pageOf(slugs, options, read2);
+        let changed = false;
+        for (const slug of read2) if (await this.isLost(slug, true)) changed = true;
+        if (!changed) break;
+      }
+      return answer;
+    }
+    async pageOf(slugs, options, read2) {
+      const needle = options.search?.toLowerCase();
+      const items = [];
+      let total = 0;
+      let skip = options.offset;
+      for (const slug of slugs) {
+        const indexCount = (await this.entryOf(slug))?.games ?? 0;
+        const matched = needle === void 0 ? null : await this.store.matches(slug, needle, options.words);
+        if (matched !== null && matched.length === 0) {
+          read2.add(slug);
+          continue;
+        }
+        const published = await this.publishedSet(slug);
+        if (needle === void 0) {
+          const kept3 = this.kept(published, indexCount);
+          total += kept3;
+          if (skip >= kept3) {
+            skip -= kept3;
+            continue;
+          }
+          if (items.length >= options.limit) continue;
+          read2.add(slug);
+          const stamp2 = await this.stamp(slug);
+          if (published === null) {
+            const take = options.limit - items.length;
+            const stored = await this.store.games(slug, skip, take);
+            for (const game of stored) items.push(toGame(slug, game, stamp2));
+            skip = 0;
+            continue;
+          }
+          await this.collect(slug, published, skip, options.limit, items, stamp2);
+          skip = 0;
+          continue;
+        }
+        read2.add(slug);
+        if (matched !== null) {
+          const kept3 = published === null ? matched : matched.filter((id) => published.has(gameExternalId(slug, id)));
+          total += kept3.length;
+          if (skip < kept3.length && items.length < options.limit) {
+            const window = kept3.slice(skip, skip + (options.limit - items.length));
+            const stamp2 = await this.stamp(slug);
+            for (const game of await this.store.gamesByIds(slug, window)) {
+              if (game !== null) items.push(toGame(slug, game, stamp2));
+            }
+          }
+          skip = Math.max(0, skip - kept3.length);
+          continue;
+        }
+        let seen = 0;
+        let offset = 0;
+        const stamp = await this.stamp(slug);
+        while (offset < indexCount) {
+          const batch = await this.store.games(slug, offset, 500);
+          if (batch.length === 0) break;
+          for (const game of batch) {
+            if (published !== null && !published.has(gameExternalId(slug, game.id))) continue;
+            const title = game.title.toLowerCase();
+            if (options.words === void 0 ? !title.includes(needle) : !options.words.every((word) => title.includes(word))) continue;
+            seen += 1;
+            if (seen > skip && items.length < options.limit) items.push(toGame(slug, game, stamp));
+          }
+          offset += batch.length;
+        }
+        total += seen;
+        skip = Math.max(0, skip - seen);
+      }
+      return { items, total };
+    }
+    /**
+     * Fill `items` with the kept games of one platform, starting at position `skip`.
+     *
+     * Reads from the start because a published set is a membership test, not a position:
+     * there is no way to ask the index for "the 40th game that is also in this set". Only
+     * reached for a platform this page actually lands in, and it stops as soon as the page is
+     * full, so a deep offset costs one pass over that platform and never over the others.
+     */
+    async collect(slug, published, skip, limit, items, stamp) {
+      const positions = await this.publishedPositions(slug, published);
+      const window = positions.slice(skip, skip + (limit - items.length));
+      for (const game of await this.store.gamesAtPositions(slug, Array.from(window))) {
+        if (game !== null) items.push(toGame(slug, game, stamp));
+      }
+    }
+    /**
+     * Where a platform's published games sit in its index, in index order: worked out once from the
+     * ids (numbers, no game decoded) and kept for as long as the same published set and index are.
+     */
+    async publishedPositions(slug, published) {
+      const meta = await this.store.platform(slug);
+      const ref2 = meta?.blob?.ref ?? "";
+      const held2 = positionsMemo.get(published);
+      if (held2 !== void 0 && held2.slug === slug && held2.ref === ref2) return held2.positions;
+      const ids = await this.store.ids(slug);
+      const out = new Int32Array(ids.length);
+      let kept3 = 0;
+      for (let at = 0; at < ids.length; at += 1) if (published.has(gameExternalId(slug, ids[at]))) out[kept3++] = at;
+      const positions = out.slice(0, kept3);
+      positionsMemo.set(published, { slug, ref: ref2, positions });
+      return positions;
+    }
+    /** {@link publishedSet} for a list made elsewhere, such as a series: the ids it may name, or null for any. */
+    async listedIds(slug) {
+      if (await this.isLost(slug)) return /* @__PURE__ */ new Set();
+      return await this.publishedSet(slug);
+    }
+    /**
+     * Every external id a client should hold for this platform.
+     *
+     * The published set when there is one. A platform never published throws, as a lost one does
+     * ({@link isLost}): omitting it from `/api/roms/identifiers` is how a client is told to **delete all of
+     * it**, and a device may hold its games (`snes`, live, had 3,677 items and no record after a deadline
+     * killed its publish). A record that could not be read answers the whole index, as `page` does.
+     */
+    async externalIds(slug) {
+      if ((await this.record(slug))?.leaving === true || await this.unpublished(slug)) throw new CatalogueUnavailable([slug]);
+      const published = await this.publishedSet(slug);
+      if (published !== null) return [...published];
+      const ids = await this.store.ids(slug);
+      if (ids.length === 0 && (((await this.entryOf(slug))?.games ?? 0) > 0 || await this.isLost(slug))) {
+        throw new CatalogueUnavailable([slug]);
+      }
+      return ids.map((id) => gameExternalId(slug, id));
+    }
+    /**
+     * The game with this id, `null` when no platform holds it or a Rule hides it.
+     *
+     * Throws {@link CatalogueUnavailable} when the id is known (`idx:v1:taken` places it) but its
+     * platform's index blob is gone: a 404 would read as "this ROM no longer exists".
+     */
+    async item(id) {
+      const location = await this.store.locate(id);
+      if (!location) return null;
+      const stored = await this.store.game(location.slug, location.gameId);
+      if (stored === null && await this.isLost(location.slug, true)) throw new CatalogueUnavailable([location.slug]);
+      return stored ? this.unlessHidden(toGame(location.slug, stored, await this.stamp(location.slug))) : null;
+    }
+    async bySha1(sha1) {
+      return await this.byHashHit(await this.store.bySha1(sha1));
+    }
+    async byCrc32(crc323, size) {
+      return await this.byHashHit(await this.store.byCrc32(crc323, size));
+    }
+    /**
+     * The game a checksum names, or `null` when a Rule hides it or publish left it out.
+     *
+     * **Unlike a lookup by id, a lookup by hash answers only a published game.** A hash names one dump,
+     * and a client asking it holds that file and will download what it is told: a 1G1R variant publish
+     * left out has no Ether item, so its content route has nothing to stream. Nor has any game of a
+     * platform never published.
+     */
+    async byHashHit(hit) {
+      if (!hit) return null;
+      const stored = await this.store.game(hit.slug, hit.gameId);
+      if (!stored) return null;
+      const game = toGame(hit.slug, stored, await this.stamp(hit.slug));
+      return await this.isPublished(game) ? this.unlessHidden(game) : null;
+    }
+    /**
+     * Whether publish made this game an Ether item, so its download has something behind it: `false`
+     * for a 1G1R variant its platform's published record leaves out and for a platform never published,
+     * `true` when the record could not be read.
+     */
+    async isPublished(game) {
+      const published = (await this.record(game.platformSlug))?.ids;
+      if (published === void 0) return !this.neverPublished.has(game.platformSlug);
+      return published.includes(gameExternalId(game.platformSlug, game.id));
+    }
+    /** {@link Catalogue.slugOf}: only the metadata of the platform with that id is read. */
+    async slugOf(id) {
+      const slug = Object.keys((await this.store.meta()).platforms).find((held2) => platformId(held2) === id);
+      return slug !== void 0 && await this.entryOf(slug) !== null ? slug : null;
+    }
+    /** Every platform the index holds, whatever the viewer may see, in the order a listing walks them. */
+    async slugs() {
+      return [...(await this.platformCounts()).keys()].sort((a, b) => a.localeCompare(b));
+    }
+  };
+
+  // src/intake/clone-list.ts
+  var CLONELIST_RETRY_MS = 60 * 60 * 1e3;
+  var FILE_TIMEOUT_MS = 1e4;
+  async function blobExists(host, ref2) {
+    try {
+      return (await host.cache.read(ref2, { offset: 0, length: 1 })).byteLength !== 0;
+    } catch {
+      return false;
+    }
+  }
+  async function refreshCloneList(host, slug, now) {
+    if (CLONE_LISTS[slug] === void 0) return "none";
+    const commit = await cloneListRef(host.kv);
+    const version = cloneListVersion(slug, commit);
+    const ref2 = await host.kv.get(cloneListKey(slug));
+    if (ref2 !== null && ref2 !== "") {
+      if (!await blobExists(host, ref2)) await host.kv.delete(cloneListKey(slug));
+      else if (await host.kv.get(cloneListFetchedKey(slug)) === version) return "fresh";
+    }
+    if (now() < Number(await host.kv.get(cloneListDueKey(slug)) ?? "0")) return "waiting";
+    try {
+      const urls = cloneListFiles(slug).map((file) => cloneListUrl(file, commit));
+      const answers = await host.http.fetchMany(urls.map((url) => ({ url, headers: { accept: "application/json" }, timeoutMs: FILE_TIMEOUT_MS })));
+      const list = readCloneLists(slug, (file) => {
+        const url = cloneListUrl(file, commit);
+        const answer = answers[urls.indexOf(url)];
+        if ("error" in answer) throw new Error(`${url}: ${answer.error.message}`);
+        if (answer.status === 404) return null;
+        if (answer.status !== 200) throw new Error(`${url} answered ${answer.status}`);
+        return JSON.parse(answer.body);
+      });
+      await saveCloneList(host.kv, new BlobStore(host, LIBRARY_KEY), slug, list);
+      await host.kv.put(cloneListFetchedKey(slug), version);
+      for (const key of await host.kv.list(FORMER_CLONE_LISTS)) await host.kv.delete(key);
+      return "fetched";
+    } catch (caught) {
+      console.log(`[clone-list] ${slug}: not fetched: ${caught instanceof Error ? caught.message : String(caught)}`);
+      await host.kv.put(cloneListDueKey(slug), String(now() + CLONELIST_RETRY_MS));
+      return "failed";
+    }
+  }
+
+  // src/intake/published-hashes.ts
+  function publishedHashesKey(slug) {
+    return `pubhash:v1:${slug}`;
+  }
+  function publishOpenKey(slug) {
+    return `pubopen:v1:${slug}`;
+  }
+  var PublishedHashes = class {
+    constructor(host) {
+      /** Ids changed since the hashes were last stored. */
+      this.unsaved = /* @__PURE__ */ new Set();
+      this.host = host;
+    }
+    blobs() {
+      return new BlobStore(this.host, LIBRARY_KEY);
+    }
+    /** Whether a pointer is recorded, without reading the blob behind it. */
+    async has(slug) {
+      const ref2 = await this.host.kv.get(publishedHashesKey(slug));
+      return ref2 !== null && ref2 !== "";
+    }
+    /** Whether a publish began changing this platform's items and none has finished since. */
+    async open(slug) {
+      return await this.host.kv.get(publishOpenKey(slug)) !== null;
+    }
+    /** Note items about to be changed, before the call that changes them. */
+    async changing(slug, ids) {
+      for (const id of ids) this.unsaved.add(id);
+      await this.host.kv.put(publishOpenKey(slug), JSON.stringify([...this.unsaved]));
+    }
+    /** The platform's record of published ids is written: what Ether holds is known. */
+    async finish(slug) {
+      await this.host.kv.delete(publishOpenKey(slug));
+    }
+    /**
+     * The hashes, or `null` when there is no usable record (which means "publish everything"). An item a
+     * destroyed call may have changed has the hash "", which no item has: held by Ether, and written again.
+     */
+    async read(slug) {
+      const saved = await this.readSaved(slug);
+      let unsaved = [];
+      try {
+        unsaved = JSON.parse(await this.host.kv.get(publishOpenKey(slug)) ?? "[]");
+      } catch {
+      }
+      if (!Array.isArray(unsaved) || unsaved.length === 0) return saved;
+      const out = saved ?? /* @__PURE__ */ new Map();
+      for (const id of unsaved) if (typeof id === "string") out.set(id, "");
+      for (const id of unsaved) if (typeof id === "string") this.unsaved.add(id);
+      return out;
+    }
+    async readSaved(slug) {
+      const blobs = this.blobs();
+      const ref2 = await this.host.kv.get(publishedHashesKey(slug));
+      if (ref2 === null || ref2 === "") return null;
+      try {
+        const parsed2 = JSON.parse(utf8Decode(await blobs.read(ref2)));
+        if (parsed2.v !== 3 || parsed2.slug !== slug || parsed2.hashes === null || typeof parsed2.hashes !== "object") {
+          return null;
+        }
+        const out = /* @__PURE__ */ new Map();
+        for (const [id, hash] of Object.entries(parsed2.hashes)) {
+          if (typeof hash === "string") out.set(id, hash);
+        }
+        return out;
+      } catch {
+        return null;
+      }
+    }
+    /**
+     * Store the hashes and point KV at them. Does nothing on a host with no blob cache, which then
+     * publishes in full every time, as it did before this record existed. `ahead`: noted ids still to be
+     * changed, which stay noted.
+     */
+    async write(slug, hashes, ahead = []) {
+      const blobs = this.blobs();
+      const document = { v: 3, slug, hashes: Object.fromEntries(hashes) };
+      const ref2 = await blobs.putText(`published-hashes-${slug}.json`, JSON.stringify(document));
+      await this.host.kv.put(publishedHashesKey(slug), ref2);
+      if (this.unsaved.size === 0) return;
+      this.unsaved.clear();
+      await this.changing(slug, ahead);
+    }
+    /** Forget the record, for a platform whose items were all deleted. */
+    async clear(slug) {
+      await this.host.kv.delete(publishedHashesKey(slug));
+      await this.finish(slug);
+    }
+  };
+
+  // src/intake/sourced-game.ts
+  function sourcedGame(game) {
+    const [part] = game.parts;
+    if (part === void 0 || game.parts.length !== 1) return null;
+    return {
+      title: game.title,
+      ...game.kind === void 0 ? {} : { kind: game.kind },
+      ...game.setName === void 0 ? {} : { setName: game.setName },
+      ...game.cloneOf === void 0 ? {} : { cloneOf: game.cloneOf },
+      parts: [{ rom: part.rom, size: part.size, crc32: part.crc32, sha1: part.sha1 }]
+    };
+  }
+
+  // src/intake/sourced.ts
+  async function sourcesBuiltAt(host, slug) {
+    const { enabled } = await providerOptions(host);
+    if (enabled !== void 0 && !enabled.includes("archive_org")) return null;
+    return await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(slug);
+  }
+  async function heldExactly(host, slug, games, at, late) {
+    const bySha1 = /* @__PURE__ */ new Map();
+    const byPacked = /* @__PURE__ */ new Map();
+    const file = (map, key, game) => void (map.get(key)?.push(game) ?? map.set(key, [game]));
+    for (const [key, { parts: [part] }] of games) {
+      const sha1 = part.sha1.trim().toLowerCase();
+      if (/^[0-9a-f]{40}$/.test(sha1)) file(bySha1, sha1, key);
+      const packed = part.size !== null && part.size > 0 ? packedKey(part.crc32 ?? "", part.size) : "";
+      if (packed !== "") file(byPacked, packed, key);
+    }
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    const wanted = { sha1: new Set(bySha1.keys()), packed: new Set(byPacked.keys()) };
+    const matches2 = await new CollectionIndexer(host.kv, { blobs }).exactMatches(slug, blobs, wanted, at, late);
+    if (matches2 === null) return null;
+    const held2 = [...matches2.sha1.flatMap((sha1) => bySha1.get(sha1)), ...matches2.packed.flatMap((key) => byPacked.get(key))];
+    if (at === 0) {
+      const { enabled } = await providerOptions(host);
+      const minerva = enabled !== void 0 && !minervaOn(enabled) ? null : await storedIndex(host, slug).catch(() => null);
+      for (const { sha1 } of minerva?.files ?? []) for (const key of bySha1.get(sha1 ?? "") ?? []) held2.push(key);
+    }
+    return { next: matches2.next, held: held2 };
+  }
+  async function heldNamed(host, slug, games, found, at, late) {
+    const listed = readsSoftwareList(slug);
+    const asked = /* @__PURE__ */ new Map();
+    for (const [key, game] of games) asked.set(key, { title: game.title, wanted: game.parts[0].rom, kind: game.kind ?? null, short: listed ? softwareListNames(game) : [] });
+    const blobs = new BlobStore(host, LIBRARY_KEY);
+    return await new CollectionIndexer(host.kv, { blobs }).namedMatches(
+      slug,
+      blobs,
+      asked,
+      at,
+      late,
+      (key, place) => (found.get(key)?.place ?? Infinity) > place,
+      (key, place, archive, short) => {
+        const game = games.get(key);
+        found.set(key, { place, held: short || confidentName(slug, game, game.parts[0], archive) });
+      }
+    );
+  }
+  function heldByName(holdings, slug, game, part, skip) {
+    const listed = readsSoftwareList(slug) ? holdings.softwareList(softwareListNames(game), skip) : null;
+    if (listed !== null) return listed;
+    const named2 = holdings.named(game.title, part.rom, game.kind ?? null, skip);
+    if (named2 === null) return null;
+    return confidentName(slug, game, part, named2) ? named2 : null;
+  }
+  function confidentName(slug, game, part, named2) {
+    return confidentArchive({ title: game.title, rom: part.rom, platformSlug: slug }, memberBase(named2.name)) === null;
   }
 
   // src/intake/firmware.ts
@@ -19767,1414 +21648,6 @@ ${zip}`;
   }
   var PARSED_BY_ETHER = ["/ether/view/", "/ether/action/", "/ether/job/", "/ether/schedule/", "/ether/test", "/api/"];
 
-  // src/sources/dump-pile.ts
-  var DUMP_READ_FORMAT = 7;
-  var KEPT_READ_PREFIX = "ingest:v1:read:";
-  function keptReadKey(slug) {
-    return `${KEPT_READ_PREFIX}${slug}`;
-  }
-  function parseKeptRead(raw) {
-    if (!raw) return null;
-    try {
-      const value = JSON.parse(raw);
-      if (typeof value.readFormat !== "number" || typeof value.dump !== "string" || typeof value.pieces !== "string" || typeof value.members !== "number") {
-        return null;
-      }
-      const kept3 = {
-        readFormat: value.readFormat,
-        dump: value.dump,
-        size: typeof value.size === "number" ? value.size : 0,
-        members: value.members,
-        unreadable: typeof value.unreadable === "number" ? value.unreadable : 0,
-        signatures: typeof value.signatures === "number" ? value.signatures : 0,
-        chunkBytes: typeof value.chunkBytes === "number" ? value.chunkBytes : 0,
-        pieces: value.pieces
-      };
-      if (typeof value.msPerMember === "number") kept3.msPerMember = value.msPerMember;
-      if (typeof value.convertMs === "number") kept3.convertMs = value.convertMs;
-      return kept3;
-    } catch {
-      return null;
-    }
-  }
-  var PILE_PIECE_BYTES = 256 * 1024;
-  function pileTexts(signatures, limit = PILE_PIECE_BYTES) {
-    const pieces = [];
-    let current = [];
-    let bytes = 0;
-    for (const signature of signatures) {
-      const text4 = JSON.stringify(signature);
-      if (current.length > 0 && bytes + text4.length + 1 > limit) {
-        pieces.push(`[${current.join(",")}]`);
-        current = [];
-        bytes = 0;
-      }
-      current.push(text4);
-      bytes += text4.length + 1;
-    }
-    if (current.length > 0) pieces.push(`[${current.join(",")}]`);
-    return pieces;
-  }
-  var CONVERT_MS_PER_SIGNATURE = 5;
-  function unreadableNote(kept3) {
-    if (!(kept3.unreadable > 0)) return void 0;
-    const of = `${grouped(kept3.unreadable)} of ${grouped(kept3.members)} members could not be read`;
-    return { count: kept3.unreadable, reason: `${of} (not valid JSON, or the host failed to return them)` };
-  }
-
-  // src/sources/minerva-digests.ts
-  var MINERVA_PAGE_SETS = {
-    ngc: ["Internet Archive/kodi_amp_spmc_canada/EuropeanGamecubeCollectionByGhostware/", "Internet Archive/kodi_amp_spmc_canada/AsiaGamecubeCollectionByGhostware/"],
-    // FinalBurn Neo's full non-merged set (ADR-0099): each ZIP is an arcade game whole. archive.org serves
-    // it to a signed-in account; Minerva's mirror is a further copy. Its SHA-1s come in one read of the
-    // mirrored item; 9 sampled pages named the item's SHA-1 (2026-12-19).
-    arcade: ["Internet Archive/chadmaster/fbnarcade-fullnonmerged/arcade/"]
-  };
-  function prebuiltMinervaName(slug) {
-    return `${slug}.minerva.json`;
-  }
-  function prebuiltMinervaDigests(host, base2, format) {
-    return {
-      async digests(slug) {
-        if (MINERVA_PAGE_SETS[slug] === void 0) return null;
-        const entry2 = (await prebuiltIndex(host, base2, format)).platforms[slug]?.minerva;
-        if (entry2 === void 0) throw new NotPrebuilt(`the built catalogue has no ${prebuiltMinervaName(slug)}`);
-        const ref2 = await prebuiltFile(host, base2, prebuiltMinervaName(slug), entry2, `minerva-${slug}.json`);
-        const blobs = new BlobStore(host, LIBRARY_KEY);
-        try {
-          return minervaDigests(utf8Decode(await blobs.read(ref2)));
-        } finally {
-          await Promise.resolve(host.cache.delete(ref2)).catch(() => void 0);
-        }
-      }
-    };
-  }
-  function minervaDigests(text4) {
-    const parsed2 = JSON.parse(text4);
-    if (!Array.isArray(parsed2)) throw new Error("a Minerva digest file is a list");
-    return parsed2.filter(
-      (entry2) => Array.isArray(entry2) && typeof entry2[0] === "string" && typeof entry2[1] === "string" && typeof entry2[2] === "number" && Number.isSafeInteger(entry2[2]) && entry2[2] > 0 && typeof entry2[3] === "string" && /^[0-9a-f]{40}$/.test(entry2[3])
-    );
-  }
-
-  // src/sources/item-files.ts
-  var IMAGE_FORM = /\.(?:img|ima|jrc|vhd)$/i;
-  var LAST_BRACKET = /\s*\[([^\]]*)\]$/;
-  var FLAG = /^(?:!|[abfhopt][0-9]*|cr[0-9]*|tr\b.*|T[+-].*|SWR?|FW|DC)$/;
-  function itemGameName(fileName) {
-    const stem2 = fileName.replace(/\.zip$/i, "").replace(IMAGE_FORM, "");
-    const last = LAST_BRACKET.exec(stem2);
-    if (last === null || FLAG.test((last[1] ?? "").trim())) return stem2.trim();
-    return stem2.slice(0, last.index).trim() || stem2.trim();
-  }
-  function itemFileRecord(record, prefix) {
-    const path = record.romName;
-    if (!path.startsWith(prefix) || !/\.zip$/i.test(path)) return null;
-    const fileName = path.slice(path.lastIndexOf("/") + 1);
-    if (fileName === "") return null;
-    return { ...record, gameName: itemGameName(fileName), romName: fileName };
-  }
-  async function readSetTitles(text4) {
-    const titles = /* @__PURE__ */ new Map();
-    let current = null;
-    let capturing = false;
-    let description = "";
-    const scanner = new XmlScanner((event) => {
-      if (event.kind === "text") {
-        if (capturing) description += event.text;
-      } else if (event.kind === "start" && (event.name === "game" || event.name === "machine")) {
-        current = { name: (event.attrs.name ?? "").trim(), cloneOf: (event.attrs.cloneof ?? "").trim(), romOf: (event.attrs.romof ?? "").trim(), bios: (event.attrs.isbios ?? "").trim() === "yes" };
-        description = "";
-      } else if (event.kind === "start" && event.name === "description" && current !== null && !event.selfClosing) {
-        capturing = true;
-      } else if (event.kind === "end" && event.name === "description") {
-        capturing = false;
-      } else if (event.kind === "end" && (event.name === "game" || event.name === "machine") && current !== null) {
-        const set = current;
-        if (set.name !== "") titles.set(set.name, { title: description.trim() || set.name, cloneOf: set.cloneOf, romOf: set.romOf, bios: set.bios });
-        current = null;
-      }
-    });
-    for await (const chunk of toChunks(text4)) scanner.push(chunk);
-    scanner.finish();
-    return titles;
-  }
-  function itemSetRecord(record, prefix, titles, alternates = /* @__PURE__ */ new Map()) {
-    const path = record.romName;
-    if (!path.startsWith(prefix) || !/\.zip$/i.test(path)) return null;
-    const fileName = path.slice(prefix.length);
-    if (fileName === "" || fileName.includes("/")) return null;
-    const setName = fileName.replace(/\.zip$/i, "");
-    const set = titles.get(setName);
-    if (set === void 0 || set.bios) return null;
-    const other = alternates.get(setName);
-    const alternate = other !== void 0 && other !== record.sha1 && usesBios(set, titles) ? other : null;
-    return {
-      ...record,
-      gameName: set.title,
-      romName: fileName,
-      setName,
-      ...set.cloneOf === "" ? {} : { cloneOf: set.cloneOf },
-      ...alternate === null ? {} : { altSha1: [alternate] }
-    };
-  }
-  function usesBios(set, titles) {
-    let at = set;
-    for (let depth = 0; at !== void 0 && at.romOf !== "" && depth < 4; depth += 1) {
-      at = titles.get(at.romOf);
-      if (at?.bios === true) return true;
-    }
-    return false;
-  }
-  function alternateZips(records, prefix) {
-    const out = /* @__PURE__ */ new Map();
-    for (const record of records) {
-      const path = record.romName;
-      if (!path.startsWith(prefix) || !/\.zip$/i.test(path) || record.sha1 === "") continue;
-      const fileName = path.slice(prefix.length);
-      if (fileName === "" || fileName.includes("/")) continue;
-      out.set(fileName.replace(/\.zip$/i, ""), record.sha1);
-    }
-    return out;
-  }
-
-  // src/sources/rapatches.ts
-  var RAPATCHES_REPO = "RetroAchievements/RAPatches";
-  var RA_PATCH_PLATFORMS = {
-    snes: "SNES",
-    gba: "GBA",
-    genesis: "MD",
-    gb: "Game Boy",
-    gbc: "GBC",
-    sms: "Master System",
-    gamegear: "Game Gear"
-  };
-  function prebuiltRaPatchesName(slug) {
-    return `${slug}.rapatches.json`;
-  }
-  function raPatchUrl(commit, path) {
-    return `https://raw.githubusercontent.com/${RAPATCHES_REPO}/${commit}/${path.split("/").map(encodeURIComponent).join("/")}`;
-  }
-  function patchedKey(crc323, size) {
-    return `${crc323.toLowerCase()}:${size}`;
-  }
-  function raPatchRecords(patches, records) {
-    const bases = /* @__PURE__ */ new Map();
-    for (const record of records) {
-      if (record.kind !== void 0 || record.sha1 === "" || record.size === null || record.crc32 === "") continue;
-      const key = patchedKey(record.crc32, record.size);
-      if (!bases.has(key)) bases.set(key, record);
-    }
-    const out = [];
-    const made = /* @__PURE__ */ new Set();
-    for (const patch of patches) {
-      const base2 = bases.get(patchedKey(patch.sourceCrc32, patch.sourceSize));
-      const key = patchedKey(patch.targetCrc32, patch.targetSize);
-      if (base2 === void 0 || made.has(key) || bases.has(key)) continue;
-      made.add(key);
-      out.push({
-        gameName: patch.name,
-        romName: `${patch.name}${extensionSuffix(base2.romName)}`,
-        size: patch.targetSize,
-        crc32: patch.targetCrc32.toLowerCase(),
-        md5: patch.md5.toLowerCase(),
-        sha1: "",
-        status: "",
-        acceptable: true,
-        authority: "rapatches",
-        kind: patch.kind
-      });
-    }
-    return out;
-  }
-  function raPatchFile(text4) {
-    const parsed2 = JSON.parse(text4);
-    const commit = typeof parsed2?.commit === "string" && /^[0-9a-f]{40}$/.test(parsed2.commit) ? parsed2.commit : null;
-    if (commit === null || !Array.isArray(parsed2?.patches)) throw new Error("not a RetroAchievements patch list");
-    const hex3 = (value, length) => typeof value === "string" && value.length === length && /^[0-9a-f]+$/.test(value);
-    const size = (value) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-    const patches = parsed2.patches.filter(
-      (entry2) => typeof entry2 === "object" && entry2 !== null && hex3(entry2.crc32, 8) && size(entry2.size) && typeof entry2.path === "string" && typeof entry2.member === "string" && typeof entry2.base === "object" && entry2.base !== null && hex3(entry2.base.sha1, 40) && hex3(entry2.base.crc32, 8) && size(entry2.base.size) && typeof entry2.base.rom === "string" && typeof entry2.base.title === "string"
-    );
-    return { commit, patches };
-  }
-  async function prebuiltRaPatches(host, base2, format, slug) {
-    if (RA_PATCH_PLATFORMS[slug] === void 0) return null;
-    const entry2 = (await prebuiltIndex(host, base2, format)).platforms[slug]?.rapatches;
-    if (entry2 === void 0) return null;
-    const ref2 = await prebuiltFile(host, base2, prebuiltRaPatchesName(slug), entry2, `rapatches-${slug}.json`);
-    try {
-      return raPatchFile(utf8Decode(await new BlobStore(host, LIBRARY_KEY).read(ref2)));
-    } finally {
-      await Promise.resolve(host.cache.delete(ref2)).catch(() => void 0);
-    }
-  }
-
-  // src/sources/ingest.ts
-  var PLAYSTATION_PLATFORMS = /* @__PURE__ */ new Set(["psx", "ps2", "ps3", "ps4", "psvita"]);
-  var ONE_FILE_PER_GAME = /* @__PURE__ */ new Map([
-    ["nes", null],
-    ["snes", null],
-    ["genesis", null],
-    ["n64", ["z64", "n64", "v64"]],
-    ["gb", null],
-    ["gbc", null],
-    ["gba", null],
-    ["sms", null],
-    ["gamegear", null],
-    ["sega32", null],
-    ["sg1000", null],
-    ["tg16", null],
-    ["supergrafx", null],
-    ["lynx", ["lnx", "lyx", "o"]],
-    ["jaguar", null],
-    ["atari5200", null],
-    ["atari7800", ["a78", "bin"]],
-    ["intellivision", null],
-    ["virtualboy", null],
-    ["wonderswan", null],
-    ["neo-geo-pocket", null],
-    ["neo-geo-pocket-color", null],
-    ["pokemon-mini", null],
-    ["mega-duck-slash-cougar-boy", ["bin"]],
-    ["64dd", ["ndd", "d64"]]
-  ]);
-  var SIGNATURE_PINNED = /* @__PURE__ */ new Map([
-    // Atari ST was pinned to No-Intro here (433 of its 31,223 games) until every provider was merged
-    // and junk left out (DAT study, 2026-12-09): it now lists TOSEC's games as well.
-    // Also one file per game (above); pinned here as well so its earlier mixed import is replaced: the
-    // pin is what `reimportWork` compares. Measured 2026-11-23: the mixed import listed the drive's
-    // firmware and picked, for F-Zero X - Expansion Kit, the one of No-Intro's two dumps that no
-    // archive.org or Minerva set holds.
-    ["64dd", "NoIntros"]
-  ]);
-  function pinnedSignature(slug) {
-    return SIGNATURE_PINNED.get(slug) ?? "";
-  }
-  var PROGRESS_KEY = "ingest:v1:progress";
-  var PLATFORM_PROGRESS_PREFIX = "ingest:v1:platform:";
-  function platformProgressKey(slug) {
-    return `${PLATFORM_PROGRESS_PREFIX}${slug}`;
-  }
-  var INGEST_FORMAT = 45;
-  var FORMAT_PLATFORMS = /* @__PURE__ */ new Map([
-    [11, /* @__PURE__ */ new Set(["3ds"])],
-    [12, /* @__PURE__ */ new Set(["3ds"])],
-    [13, /* @__PURE__ */ new Set(["psp", "wii", "ngc", "3do"])],
-    [14, /* @__PURE__ */ new Set(["psp", "amiga"])],
-    [16, /* @__PURE__ */ new Set(["arcade", "msx", "c16", "c64", "videopac"])],
-    [27, /* @__PURE__ */ new Set(["ps3"])],
-    // The platforms with an enabled En-ROMs collection ZIP, from the table itself. Enabling another row
-    // later is a new format for its platform, not this one; the table's test lists the slugs, so a change shows.
-    [28, new Set(ENROMS_ZIPPED_SLUGS)],
-    // Where a translation borrowed its original's metadata, measured on local builds of the En-ROMs platforms
-    // and on catalogue-27's other platforms (2026-12-17); DS's 74 translations found no original.
-    [
-      29,
-      /* @__PURE__ */ new Set([
-        ...[...ENROMS_ZIPPED_SLUGS].filter((slug) => slug !== "nds"),
-        ...["3do", "amiga", "atari-st", "atari800", "c64", "lynx", "ngc", "psp", "psx", "saturn", "sega32", "segacd", "vic-20"]
-      ])
-    ],
-    // The thirteen disc platforms whose En-ROMs files were first pinned and read.
-    [30, /* @__PURE__ */ new Set(["3do", "3ds", "dc", "neo-geo-cd", "ngc", "pc-fx", "ps2", "psp", "psx", "saturn", "segacd", "turbografx-cd", "wii"])],
-    [32, /* @__PURE__ */ new Set(["ps3", "3ds", "xbox"])],
-    // Measured on catalogue-30 (2026-12-18): 80 Jaguar, 3 Lynx, 6 Atari 7800 and 1 N64 games of one file in two forms.
-    [31, /* @__PURE__ */ new Set(["jaguar", "lynx", "atari7800", "n64"])],
-    // Where a TOSEC disc's sheet and image had been one file, measured by importing each pinned dump
-    // before and after the change (2026-12-18).
-    [33, /* @__PURE__ */ new Set(["3do", "amiga", "dc", "neo-geo-cd", "pc-fx", "philips-cd-i", "ps2", "psp", "psx", "saturn", "segacd", "turbografx-cd"])],
-    // Measured on catalogue-32 (2026-12-18): the cartridge platforms holding a disc, the two holding a cart
-    // named twice in different case, and Videopac.
-    [34, /* @__PURE__ */ new Set(["genesis", "jaguar", "sega32", "snes", "gamegear", "videopac"])],
-    // Measured by importing the NDS and PSP dumps before and after the change (2026-12-18): NDS 17,148
-    // games to 16,856, PSP 6,219 to 5,876.
-    [35, /* @__PURE__ */ new Set(["nds", "psp"])],
-    // Measured by building every platform before and after the change (2026-12-18): those whose games changed.
-    [36, /* @__PURE__ */ new Set(["3do", "3ds", "acpc", "amiga", "arduboy", "atari-st", "atari800", "c128", "c64", "dc", "enterprise", "mac", "nds", "neo-geo-cd", "ngc", "pc-8000", "pc-fx", "philips-cd-i", "ps2", "ps3", "psp", "psx", "saturn", "segacd", "sharp-x68000", "supervision", "turbografx-cd", "vic-20", "wii", "wiiu", "xbox"])],
-    // The one platform whose sets are listed by their short name (`setArchive`).
-    [37, /* @__PURE__ */ new Set(["arcade"])],
-    // The platforms whose Minerva pages the build reads, from the table itself.
-    [38, new Set(Object.keys(MINERVA_PAGE_SETS))],
-    // The one platform read from an archive.org item's file list.
-    [39, /* @__PURE__ */ new Set(["dos"])],
-    // The one platform read from an item of sets named by a DAT.
-    [40, /* @__PURE__ */ new Set(["arcade"])],
-    // The platforms whose RetroAchievements patches the build reads, from the table itself.
-    // With the platforms whose import changed for sheets alone, numbered names and files named twice,
-    // measured by importing every pinned dump before and after the change (2026-12-19).
-    [41, /* @__PURE__ */ new Set([...Object.keys(RA_PATCH_PLATFORMS), "3do", "3ds", "amiga", "c64", "dc", "nds", "philips-cd-i", "psp", "saturn", "segacd", "turbografx-cd", "wiiu"])],
-    // The platforms holding a game whose kind the bootleg and hack tags change, measured on catalogue-41
-    // (2026-12-19) by comparing each game's kind by name before and after.
-    [42, /* @__PURE__ */ new Set(["arcade", "turbografx-cd", "atari2600", "gba", "genesis", "snes", "vectrex"])],
-    // The platforms whose Romhacking.net results the build reads, from the table itself.
-    [43, new Set(RHDN_PLATFORMS)],
-    // The same platforms: their Romhacking.net games' names.
-    [44, new Set(RHDN_PLATFORMS)],
-    // The platforms with a game listing two files of one name, counted on catalogue-44 (2026-12-25).
-    [45, /* @__PURE__ */ new Set(["amiga", "arduboy", "atari-st", "c64", "dc", "enterprise", "mac", "philips-cd-i", "ps2", "ps3", "psp", "tic-80", "wii", "zxs"])],
-    [15, /* @__PURE__ */ new Set(["3do", "amiga", "dc", "mac", "neo-geo-cd", "pc-fx", "philips-cd-i", "psx", "saturn", "segacd", "sharp-x68000", "turbografx-cd"])]
-  ]);
-  function formatWanted(slug) {
-    let format = INGEST_FORMAT;
-    while (FORMAT_PLATFORMS.get(format)?.has(slug) === false) format -= 1;
-    return format;
-  }
-  function emptyStatus() {
-    return {
-      running: false,
-      startedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      updatedAt: "",
-      platforms: {},
-      done: 0,
-      total: PINNED_PLATFORMS.length,
-      games: 0,
-      records: 0
-    };
-  }
-  function playedForms(records, extensions, options = {}) {
-    if (extensions.length === 0) return [...records];
-    const played2 = (record) => {
-      const name = record.romName.toLowerCase();
-      const dot = name.lastIndexOf(".");
-      return dot >= 0 && extensions.includes(name.slice(dot + 1));
-    };
-    if (options.strict === true) return records.filter(played2);
-    const named2 = /* @__PURE__ */ new Set();
-    for (const record of records) if (played2(record)) named2.add(record.gameName);
-    return records.filter((record) => played2(record) || !named2.has(record.gameName));
-  }
-  var KIND_GROUPS = [
-    [null, ...DEFAULT_LISTED],
-    ...LISTED_KINDS.filter((entry2) => !DEFAULT_LISTED.has(entry2.kind)).map((entry2) => [entry2.kind])
-  ];
-  function groupOf(kind) {
-    const at = KIND_GROUPS.findIndex((group) => group.includes(kind ?? null));
-    return at < 0 ? 0 : at;
-  }
-  function convertKinds(signatures, options) {
-    const parts = KIND_GROUPS.map(() => []);
-    for (const signature of signatures) parts[groupOf(signature.kind)].push(signature);
-    if (options.source !== void 0 && !signatures.some((signature) => signature.source === options.source)) {
-      convertDump(signatures, options);
-    }
-    const records = [];
-    const others = [];
-    let header = null;
-    let failure = null;
-    for (const own of parts) {
-      if (own.length === 0) continue;
-      let converted;
-      try {
-        converted = convertDump(own, { ...options, partOfDump: true });
-      } catch (caught) {
-        if (!(caught instanceof HasheousError)) throw caught;
-        failure ??= caught;
-        continue;
-      }
-      appendAll(records, converted.records);
-      appendAll(others, converted.others);
-      header ??= converted.header;
-    }
-    if (header === null) throw failure ?? new HasheousError("the dump has no readable ROM records");
-    return { records, header, others };
-  }
-  function floppyForms(slug) {
-    const platform2 = resolvePlatform(slug);
-    return platform2?.media === "floppy" ? platform2.extensions : [];
-  }
-  function recordKey(rom2, sha1, crc323) {
-    return `${rom2}|${sha1}|${crc323}`;
-  }
-  function byKind(authority, records, providers, options = {}) {
-    const report = { games: /* @__PURE__ */ new Map(), alternates: 0, renamed: 0, folded: 0 };
-    const games = [];
-    const accountOnly = /* @__PURE__ */ new Set();
-    const kept3 = [];
-    let firstGroup = 0;
-    const ofGroup = (list, group) => list.filter((record) => groupOf(record.kind) === group);
-    KIND_GROUPS.forEach((_, group) => {
-      const own = ofGroup(records, group);
-      const theirs = providers.map((provider) => ({ authority: provider.authority, records: ofGroup(provider.records, group) })).filter((provider) => provider.records.length > 0);
-      if (own.length > 0 || theirs.length > 0) {
-        const merged2 = theirs.length > 0 ? mergeProviders({ authority, records: own }, theirs, options) : { records: own, report: { games: /* @__PURE__ */ new Map(), alternates: 0, renamed: 0 } };
-        const folded = foldBuilds(merged2.records);
-        for (const [from, count6] of merged2.report.games) report.games.set(from, (report.games.get(from) ?? 0) + count6);
-        report.alternates += merged2.report.alternates;
-        report.renamed += merged2.report.renamed;
-        report.folded = (report.folded ?? 0) + folded.folded;
-        const kinds = /* @__PURE__ */ new Map();
-        const enRoms = /* @__PURE__ */ new Set();
-        for (const record of folded.records) {
-          const key = recordKey(record.romName, record.sha1, record.crc32);
-          if (!kinds.has(key) || (record.kind ?? null) === null) kinds.set(key, record.kind ?? null);
-          if (record.authority === "enroms") enRoms.add(key);
-        }
-        for (const { game, records: files } of groupRecords(folded.records)) {
-          const keys = files.map((file) => recordKey(file.romName, file.sha1, file.crc32));
-          const own2 = keys.map((key) => kinds.get(key) ?? null);
-          const kind = own2.includes(null) ? null : own2[0];
-          if (kind !== null) game.kind = kind;
-          if (keys.every((key) => enRoms.has(key))) accountOnly.add(game);
-          games.push(game);
-        }
-        appendAll(kept3, folded.records);
-      }
-      if (group === 0) firstGroup = games.length;
-    });
-    return { games, records: kept3, report, firstGroup, accountOnly };
-  }
-  function assignGrouped(slug, subjects, first, held2) {
-    const head = assignIds(slug, subjects.slice(0, first), held2);
-    if (first >= subjects.length) return head;
-    const taken = new Set(head);
-    const tail = assignIds(slug, subjects.slice(first), { has: (id) => taken.has(id) || held2.has(id) });
-    return [...head, ...tail];
-  }
-  function groupRecords(records) {
-    const byKey = /* @__PURE__ */ new Map();
-    let lastName = null;
-    let lastKey = "";
-    for (const record of records) {
-      if (record.gameName !== lastName) {
-        lastName = record.gameName;
-        lastKey = groupName(record.gameName).toLowerCase();
-      }
-      const key = lastKey || record.romName.toLowerCase();
-      const bucket = byKey.get(key);
-      if (bucket) bucket.push(record);
-      else byKey.set(key, [record]);
-    }
-    const games = [];
-    const repaired = /* @__PURE__ */ new Set();
-    for (const bucket of byKey.values()) {
-      const order = partOrder(bucket.map((record) => record.gameName));
-      for (const files of distinctFiles(order.map((index) => bucket[index]))) {
-        const game = gameOf2(files);
-        games.push({ game, records: files.map((file) => file.record) });
-        if (files.length < bucket.length) repaired.add(game);
-      }
-    }
-    if (repaired.size === 0) return games;
-    const identity = (game) => `${identityKey(game.title)}|${gameDigest(game.parts)}`;
-    const whole = new Set(games.filter(({ game }) => !repaired.has(game)).map(({ game }) => identity(game)));
-    return games.filter(({ game }) => !repaired.has(game) || !whole.has(identity(game)));
-  }
-  function distinctFiles(records) {
-    const plain = (record) => ({ record, name: record.romName });
-    if (records.length === 1) return [[plain(records[0])]];
-    const byName = /* @__PURE__ */ new Map();
-    for (const record of records) {
-      const key = record.romName.toLowerCase();
-      const versions = byName.get(key);
-      if (versions === void 0) byName.set(key, [record]);
-      else {
-        const at = versions.findIndex((held2) => sameBytes(held2, record));
-        if (at < 0) versions.push(record);
-        else versions[at] = withCopy(versions[at], record);
-      }
-    }
-    const names2 = [...byName.values()];
-    if (names2.every((versions) => versions.length === 1)) return [names2.map((versions) => plain(versions[0]))];
-    const discs = discGroups(names2.flat(), records);
-    if (discs !== null) return discs.map((disc2) => disc2.map(plain));
-    for (const versions of names2) versions.sort((a, b) => contentKey(a) < contentKey(b) ? -1 : 1);
-    if (names2.length === 1) {
-      const whole = [];
-      for (const record of names2[0]) {
-        const at = record.sha1 === "" || record.size === null ? -1 : whole.findIndex((held2) => held2.sha1 !== "" && held2.size === record.size);
-        if (at < 0) whole.push(record);
-        else whole[at] = withCopy(whole[at], record);
-      }
-      return whole.map((record, at) => [at === 0 ? plain(record) : { record, name: nameWithTail(record) }]);
-    }
-    const images = names2.filter((versions) => !SHEET.test(versions[0].romName));
-    const oneImage = images.length > 0 && images.every((versions) => versions.length === 1);
-    if (oneImage && images.length === 1) {
-      const image = images[0][0].romName;
-      for (const versions of names2) if (SHEET.test(versions[0].romName)) versions.sort((a, b) => Number(namesImage(b, image)) - Number(namesImage(a, image)));
-    }
-    return [
-      names2.flatMap(
-        (versions) => versions.slice(0, oneImage && SHEET.test(versions[0].romName) ? 1 : versions.length).map((record, at) => at === 0 ? plain(record) : { record, name: nameWithTail(record) })
-      )
-    ];
-  }
-  function discGroups(files, listed) {
-    const isSheet = (record) => SHEET.test(record.romName);
-    const folded = (record) => files.find((file) => file.romName.toLowerCase() === record.romName.toLowerCase() && sameBytes(file, record));
-    const sheetFirst = isSheet(listed[0]);
-    if (!sheetFirst && !isSheet(listed[listed.length - 1])) return null;
-    const discs = [];
-    let open2 = false;
-    for (const record of listed) {
-      if (!open2 || sheetFirst && isSheet(record)) discs.push([]);
-      open2 = sheetFirst || !isSheet(record);
-      const disc2 = discs[discs.length - 1];
-      const file = folded(record);
-      if (disc2.includes(file)) continue;
-      if (disc2.some((held2) => held2.romName.toLowerCase() === file.romName.toLowerCase())) return null;
-      disc2.push(file);
-    }
-    const whole = [...new Map(discs.map((disc2) => [gameDigest(disc2), disc2])).values()];
-    if (whole.length < 2 || whole.some((disc2) => disc2.length < 2)) return null;
-    const meet = (a, b) => a.some((file) => b.some((other) => other !== file && other.romName.toLowerCase() === file.romName.toLowerCase()));
-    if (!whole.some((disc2, at) => whole.slice(at + 1).some((other) => meet(disc2.filter((file) => !isSheet(file)), other)))) return null;
-    const games = [];
-    for (const disc2 of [...whole].sort((a, b) => gameDigest(a) < gameDigest(b) ? -1 : 1)) {
-      const room = games.find((game) => !game.some((held2) => meet(held2, disc2)));
-      if (room === void 0) games.push([disc2]);
-      else room.push(disc2);
-    }
-    return games.map((game) => [...new Set(whole.filter((disc2) => game.includes(disc2)).flat())]);
-  }
-  var ONE_TRACK_SHEET_BYTES = /* @__PURE__ */ new Set([
-    ...["CDI/2352", "MODE1/2352", "MODE2/2352"].flatMap(
-      (mode) => [1, 2].map((indexes2) => `FILE "" BINARY\r
-  TRACK 01 ${mode}\r
-`.length + indexes2 * "    INDEX 01 00:00:00\r\n".length)
-    )
-  ]);
-  function namesImage(sheet, image) {
-    return sheet.size !== null && ONE_TRACK_SHEET_BYTES.has(sheet.size - image.length);
-  }
-  function sameBytes(a, b) {
-    if (a.sha1 !== "" && b.sha1 !== "") return a.sha1.toLowerCase() === b.sha1.toLowerCase();
-    return a.crc32.toLowerCase() === b.crc32.toLowerCase() && a.size === b.size;
-  }
-  function withCopy(kept3, other) {
-    const accepted = new Set([other.sha1, ...kept3.altSha1 ?? [], ...other.altSha1 ?? []].filter((sha1) => sha1 !== "").map((sha1) => sha1.toLowerCase()));
-    accepted.delete(kept3.sha1.toLowerCase());
-    return accepted.size === 0 ? kept3 : { ...kept3, altSha1: [...accepted].sort() };
-  }
-  function contentKey(record) {
-    return gameDigest([record]);
-  }
-  function nameWithTail(record) {
-    const tail = (record.sha1 || record.crc32).slice(0, 8).toLowerCase() || String(record.size ?? 0);
-    const name = record.romName;
-    const dot = name.lastIndexOf(".");
-    const cut = dot > Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1 ? dot : name.length;
-    return `${name.slice(0, cut)} [${tail}]${name.slice(cut)}`;
-  }
-  function gameOf2(files) {
-    const first = files[0].record;
-    const title = baseName(first.gameName).trim() || first.romName;
-    const { region, revision } = parseQualifiers(first.gameName);
-    const cloneOf = first.cloneOf ?? "";
-    const setName = first.setName ?? "";
-    const status = first.status;
-    const game = { id: 0, title };
-    if (cloneOf !== "") game.cloneOf = cloneOf;
-    if (setName !== "") game.setName = setName;
-    if (status !== "") game.status = status;
-    game.parts = files.map(({ record, name }) => {
-      const part = {
-        rom: name,
-        size: record.size,
-        sha1: record.sha1,
-        crc32: record.crc32,
-        region,
-        revision
-      };
-      if (record.status !== "") part.status = record.status;
-      if (record.altSha1 !== void 0 && record.altSha1.length > 0) part.altSha1 = record.altSha1;
-      return part;
-    });
-    return game;
-  }
-  var Ingest = class {
-    constructor(options) {
-      this.options = options;
-    }
-    /**
-     * The platform from the built catalogue (ADR-0076), or null when it cannot be had: the import then
-     * reads the sources itself, and says why in the log.
-     */
-    async adopt(slug) {
-      const prebuilt = this.options.prebuilt;
-      if (prebuilt === void 0) return null;
-      try {
-        const meta = await adoptPrebuilt(prebuilt.host, this.options.store, prebuilt.base, INGEST_FORMAT, slug);
-        console.log(`[prebuilt] ${slug}: ${meta.games} games from the built catalogue (${meta.builtAt})`);
-        return meta;
-      } catch (caught) {
-        console.log(`[prebuilt] ${slug}: building it here; the built catalogue could not be used (${caught instanceof Error ? caught.message : String(caught)})`);
-        return null;
-      }
-    }
-    /** PlayStation 3's PSN games in a dump's signatures (`psn.ts`), or none when the catalogue cannot be read. */
-    async psnRecords(signatures) {
-      try {
-        const rows = parseCatalogue(await this.npsCatalogue(PS3_CATALOGUE));
-        let addOns = [];
-        try {
-          addOns = parseCatalogue(await this.npsCatalogue(PS3_ADD_ONS));
-        } catch (caught) {
-          console.log(`[ingest] ${PSN_PLATFORM}: trials listed as they are; NoPayStation's add-ons could not be read (${caught instanceof Error ? caught.message : String(caught)})`);
-        }
-        const games = psnGames(signatures, rows, addOns);
-        const unlocked = new Set(games.filter((record) => /\.rap$/i.test(record.romName)).map((record) => record.gameName)).size;
-        console.log(`[ingest] ${PSN_PLATFORM}: ${grouped(new Set(games.map((record) => record.gameName)).size)} PSN games from NoPayStation's catalogue, ${grouped(unlocked)} with a licence`);
-        return games;
-      } catch (caught) {
-        console.log(`[ingest] ${PSN_PLATFORM}: no PSN games; NoPayStation's catalogue could not be read (${caught instanceof Error ? caught.message : String(caught)})`);
-        return [];
-      }
-    }
-    /**
-     * The platform's En-ROMs fan translations (`enroms.ts`), or null when it has none or they cannot be
-     * read. `"no account"` when it has some and no archive.org account could sign their fetch: archive.org
-     * serves none of En-ROMs anonymously, so the platform is built without them, the log says why, and
-     * its metadata says so (`PlatformMeta.withoutEnRoms`) for the import to run again once an account is
-     * saved. A platform may have several DATs (MSX, MSX2, MSX Turbo-R), and one that fails leaves only
-     * itself out, like a further source.
-     */
-    async enRomsRecords(platform2) {
-      const entries = enRomsOf(platform2.slug);
-      if (entries.length === 0) return null;
-      if (!await this.options.archiveAccount?.()) {
-        console.log(`[merge] ${platform2.slug}: built without En-ROMs' fan translations; reading them needs an archive.org account`);
-        return "no account";
-      }
-      const records = [];
-      let readAny = false;
-      for (const entry2 of entries) {
-        const read2 = [];
-        try {
-          await this.readDat(platform2, read2, () => void 0, { url: enRomsDatUrl(entry2), format: "dat", zipped: true, onlyPlayed: true, disks: entry2.layout === "discs" });
-          readAny = true;
-          if (entry2.layout === "discs") {
-            const game = (record) => record.gameName.replace(/\s*\(Disc \d+\)/i, "");
-            const joined3 = enRomsDiscGames(entry2, read2).map((record) => [record, pinnedDiscRecord(entry2, record)]);
-            const short = new Set(joined3.filter(([, pinned2]) => pinned2 === null).map(([record]) => game(record)));
-            const pinned = joined3.flatMap(([record, file]) => file === null || short.has(game(record)) ? [] : [file]);
-            if (pinned.length < joined3.length) console.log(`[merge] ${platform2.slug}: ${joined3.length - pinned.length} of En-ROMs' ${joined3.length} files are not pinned in its collection, or belong to a game with one that is not, left out`);
-            read2.length = 0;
-            appendAll(read2, pinned);
-          }
-          for (const record of read2) {
-            record.kind = asTranslation(record.kind ?? null);
-            records.push(record);
-          }
-        } catch (caught) {
-          const why = `En-ROMs' ${entry2.dat} was not read (${caught instanceof Error ? caught.message : String(caught)})`;
-          if (this.options.enRomsRequired === true) throw new Error(why);
-          console.log(`[merge] ${platform2.slug}: ${why}`);
-        }
-      }
-      return readAny ? records : null;
-    }
-    /** One NoPayStation catalogue's text, through the blob cache. */
-    async npsCatalogue(name) {
-      const file = await this.options.blobs.text(CATALOGUE_URL.replace("{name}", name), `nopaystation-${name}.tsv`);
-      let body = "";
-      for await (const chunk of file.text()) body += chunk;
-      return body;
-    }
-    async status() {
-      const raw = await Promise.resolve(this.options.kv.get(PROGRESS_KEY));
-      return raw ? JSON.parse(raw) : emptyStatus();
-    }
-    /**
-     * One platform's progress, from its own record when it has one.
-     *
-     * The shared record can briefly miss an entry when two platforms finish together (see `platform`),
-     * so a caller deciding whether a platform still needs work asks here.
-     */
-    async platformProgress(slug) {
-      return await this.ownProgress(slug) ?? (await this.status()).platforms[slug];
-    }
-    async ownProgress(slug) {
-      const raw = await Promise.resolve(this.options.kv.get(platformProgressKey(slug)));
-      if (!raw) return void 0;
-      try {
-        const parsed2 = JSON.parse(raw);
-        return typeof parsed2.state === "string" ? parsed2 : void 0;
-      } catch {
-        return void 0;
-      }
-    }
-    /**
-     * Ingest one named platform, whatever the plan says about the others.
-     *
-     * Used by the step loop, by a setup step that adds one console, and by tests
-     * that should not depend on the alphabetical order of the pin.
-     */
-    async platform(slug) {
-      const spec = PINNED_PLATFORMS.find((platform2) => platform2.slug === slug);
-      if (!spec) throw new Error(`no pinned source for ${slug}`);
-      const status = await this.status();
-      status.running = true;
-      status.startedAt = status.startedAt || (/* @__PURE__ */ new Date()).toISOString();
-      const result = await this.ingestPlatform(spec, status);
-      const entry2 = status.platforms[slug];
-      if (entry2 !== void 0 && result.state !== "partial") {
-        await Promise.resolve(this.options.kv.put(platformProgressKey(slug), JSON.stringify(entry2)));
-      }
-      let merged2 = status;
-      for (let round = 0; round < 4; round += 1) {
-        const fresh = await this.status();
-        let differs = false;
-        for (const pinned of PINNED_PLATFORMS) {
-          const own = pinned.slug === slug && result.state !== "partial" ? entry2 : await this.ownProgress(pinned.slug);
-          if (own === void 0 || JSON.stringify(fresh.platforms[pinned.slug]) === JSON.stringify(own)) continue;
-          fresh.platforms[pinned.slug] = own;
-          differs = true;
-        }
-        merged2 = fresh;
-        if (round > 0 && !differs) break;
-        merged2.startedAt = merged2.startedAt || status.startedAt;
-        merged2.running = false;
-        merged2.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-        this.recount(merged2);
-        await Promise.resolve(this.options.kv.put(PROGRESS_KEY, JSON.stringify(merged2)));
-      }
-      const step = { ...result, remaining: this.remaining(merged2) };
-      this.options.onStep?.(step);
-      return step;
-    }
-    remaining(status) {
-      return PINNED_PLATFORMS.filter((platform2) => {
-        const state2 = status.platforms[platform2.slug]?.state ?? "pending";
-        return state2 === "pending" || state2 === "partial";
-      }).length;
-    }
-    recount(status) {
-      status.done = 0;
-      status.games = 0;
-      status.records = 0;
-      for (const progress of Object.values(status.platforms)) {
-        if (progress.state !== "pending" && progress.state !== "partial") status.done += 1;
-        if (progress.state === "ingested") {
-          status.games += progress.games ?? 0;
-          status.records += progress.records ?? 0;
-        }
-      }
-      status.total = PINNED_PLATFORMS.length;
-    }
-    /**
-     * Ingest one platform, recording why when it cannot be read.
-     *
-     * Everything here is written through to KV in `step`, so an exception leaves
-     * the platform `pending` and the next call tries again. A parse failure is
-     * recorded as `failed` with the reason instead — retrying a malformed file
-     * forever is not progress.
-     */
-    async ingestPlatform(platform2, status) {
-      if (platform2.url === null || platform2.format === "none") {
-        status.platforms[platform2.slug] = {
-          state: "unavailable",
-          detail: platform2.reason ?? "no game list exists for this platform",
-          at: (/* @__PURE__ */ new Date()).toISOString()
-        };
-        return { slug: platform2.slug, state: "unavailable", games: 0, records: 0, detail: status.platforms[platform2.slug].detail };
-      }
-      const adopted = await this.adopt(platform2.slug);
-      if (adopted !== null) {
-        status.platforms[platform2.slug] = { state: "ingested", records: adopted.records, games: adopted.games, at: (/* @__PURE__ */ new Date()).toISOString() };
-        return { slug: platform2.slug, state: "ingested", games: adopted.games, records: adopted.records };
-      }
-      const records = [];
-      let rejected = 0;
-      try {
-        const parsed2 = platform2.format === "zip" ? await this.readDump(platform2, records) : await this.readDat(platform2, records, (count6) => {
-          rejected += count6;
-        });
-        if ("partial" in parsed2) {
-          return { slug: platform2.slug, state: "partial", games: 0, records: 0, detail: parsed2.partial };
-        }
-        const providers = [...parsed2.others ?? []];
-        for (const further of platform2.also ?? []) {
-          const read2 = [];
-          try {
-            await this.readDat(platform2, read2, () => void 0, further);
-            providers.push({ authority: further.names, records: read2 });
-          } catch (caught) {
-            console.log(`[merge] ${platform2.slug}: ${further.url} was not read (${caught instanceof Error ? caught.message : String(caught)})`);
-          }
-        }
-        const enRoms = await this.enRomsRecords(platform2);
-        if (Array.isArray(enRoms)) providers.push({ authority: "enroms", records: enRoms });
-        if ((platform2.except ?? []).length > 0) {
-          const others = [];
-          for (const other of platform2.except ?? []) await this.readDat(platform2, others, () => void 0, other);
-          const own = withoutOthers(records, others);
-          records.length = 0;
-          appendAll(records, own);
-          for (const [at, provider] of providers.entries()) providers[at] = { ...provider, records: withoutOthers(provider.records, others) };
-        }
-        if (resolvePlatform(platform2.slug)?.media === "cart") {
-          const own = cartridgesOnly(records);
-          records.length = 0;
-          appendAll(records, own);
-          for (const [at, provider] of providers.entries()) providers[at] = { ...provider, records: cartridgesOnly(provider.records) };
-        }
-        if (ONE_FILE_PER_GAME.has(platform2.slug)) {
-          const forms = ONE_FILE_PER_GAME.get(platform2.slug) ?? resolvePlatform(platform2.slug)?.extensions ?? [];
-          const own = oneFormPerFile(records, forms);
-          records.length = 0;
-          appendAll(records, own);
-          for (const [at, provider] of providers.entries()) providers[at] = { ...provider, records: oneFormPerFile(provider.records, forms) };
-        }
-        const patches = this.options.raPatches?.(platform2.slug) ?? [];
-        if (patches.length > 0) {
-          const patched = raPatchRecords(patches, [...records, ...providers.flatMap((provider) => provider.records)]);
-          if (patched.length > 0) providers.push({ authority: "rapatches", records: patched });
-          console.log(`[ingest] ${platform2.slug}: ${grouped(patched.length)} of ${grouped(patches.length)} RetroAchievements patches have their base here`);
-        }
-        const results = this.options.romhacking?.(platform2.slug) ?? [];
-        if (results.length > 0) {
-          const patched = rhdnRecords(results, [...records, ...providers.flatMap((provider) => provider.records)]);
-          if (patched.length > 0) providers.push({ authority: "romhacking", records: patched });
-          console.log(`[ingest] ${platform2.slug}: ${grouped(patched.length)} of ${grouped(results.length)} Romhacking.net patched games have their base here`);
-        }
-        const { games, records: kept3, report, firstGroup, accountOnly } = byKind(platform2.names ?? "nointro", records, providers, { forms: floppyForms(platform2.slug) });
-        records.length = 0;
-        appendAll(records, kept3);
-        const header = mergedHeader(parsed2.name, report);
-        const pinnedSlugs = PINNED_PLATFORMS.map((entry2) => entry2.slug);
-        const visible = (metas) => new Map(metas.filter((other) => other.slug !== platform2.slug).map((other) => [other.slug, other.builtAt]));
-        let seen = visible(await this.options.store.reconcile(pinnedSlugs));
-        const subjects = games.map((game) => ({ title: game.title, digest: gameDigest(game.parts) }));
-        let ids = assignGrouped(platform2.slug, subjects, firstGroup, await this.options.store.idsHeldElsewhere(platform2.slug));
-        games.forEach((game, index) => {
-          game.id = ids[index] ?? 0;
-        });
-        const packed = packRecords(
-          games.flatMap(
-            (game) => game.parts.map((part) => ({ sha1: part.sha1 || "", crc32: part.crc32, size: part.size }))
-          )
-        );
-        const url = platform2.url;
-        const write = () => this.options.store.writePlatform(
-          {
-            slug: platform2.slug,
-            label: platform2.label,
-            format: INGEST_FORMAT,
-            games: games.length,
-            records: records.length,
-            source: {
-              url,
-              authority: platform2.authority,
-              license: platform2.license,
-              header,
-              ...pinnedSignature(platform2.slug) !== "" ? { signature: pinnedSignature(platform2.slug) } : {}
-            },
-            rejected,
-            // Ids read when written: a clash below gives the games new ones.
-            ...accountOnly.size > 0 ? { accountOnly: games.filter((game) => accountOnly.has(game)).map((game) => game.id) } : {},
-            ...enRoms === "no account" ? { withoutEnRoms: true } : {}
-          },
-          packed.sha1,
-          packed.crc32,
-          games,
-          games.map((game) => game.id)
-        );
-        let meta = await write();
-        for (let round = 0; round < 3; round += 1) {
-          const now = await this.options.store.reconcile(pinnedSlugs);
-          if (!now.some((other) => other.slug !== platform2.slug && seen.get(other.slug) !== other.builtAt)) break;
-          seen = visible(now);
-          const held2 = await this.options.store.idsHeldElsewhere(platform2.slug);
-          if (!ids.some((id) => held2.has(id))) break;
-          ids = assignGrouped(platform2.slug, subjects, firstGroup, held2);
-          games.forEach((game, index) => {
-            game.id = ids[index] ?? 0;
-          });
-          meta = await write();
-        }
-        const dump = parsed2;
-        if (dump.kept !== void 0 && dump.chunks !== void 0) {
-          await this.keepRead(platform2.slug, dump.kept, dump.chunks);
-        }
-        if (dump.chunks !== void 0) {
-          await this.clearCursor(platform2.slug, dump.chunks);
-        }
-        if (dump.kept !== void 0) {
-          await this.options.blobs.discard([dump.kept.dump], "dumps read by an import", [dumpCursorKey(platform2.slug)]);
-        }
-        const lost = dump.kept !== void 0 && dump.kept.unreadable > 0 ? unreadableNote(dump.kept) : void 0;
-        if (lost !== void 0) console.log(`[dump] ${platform2.slug}: ${lost.reason}`);
-        status.platforms[platform2.slug] = {
-          state: "ingested",
-          records: meta.records,
-          games: meta.games,
-          rejected,
-          detail: header,
-          ...lost !== void 0 ? { unreadable: lost.count, unreadableReason: lost.reason } : {},
-          at: (/* @__PURE__ */ new Date()).toISOString()
-        };
-        return {
-          slug: platform2.slug,
-          state: "ingested",
-          games: meta.games,
-          records: meta.records,
-          ...lost !== void 0 ? { detail: lost.reason } : {}
-        };
-      } catch (caught) {
-        const detail = caught instanceof DatFormatError ? caught.message : caught instanceof Error ? caught.message : String(caught);
-        status.platforms[platform2.slug] = {
-          state: "failed",
-          detail,
-          at: (/* @__PURE__ */ new Date()).toISOString()
-        };
-        return { slug: platform2.slug, state: "failed", games: 0, records: 0, detail };
-      }
-    }
-    /**
-     * A DAT, parsed as it streams in.
-     *
-     * Records the DAT itself marks as bad are counted and dropped rather than
-     * stored: the parse still succeeded, and the platform should say so.
-     */
-    async readDat(platform2, records, onRejected, further) {
-      const url = further?.url ?? platform2.url;
-      const format = further?.format ?? platform2.format;
-      const name = `${platform2.slug}${further !== void 0 ? "-also" : ""}${extensionOf2(url)}`;
-      let blob;
-      let text4;
-      if (further?.zipped === true) {
-        const archive = await this.options.blobs.archive(url, name);
-        blob = archive.blob;
-        const dats = archive.members.filter((member) => /\.dat$/i.test(member.name));
-        if (dats.length !== 1) {
-          await this.options.blobs.discard([blob], "DATs read by an import");
-          throw new DatFormatError(`the ZIP holds ${dats.length} .dat files, not one`);
-        }
-        text4 = archive.text(dats[0]);
-      } else {
-        const source = await this.options.blobs.text(url, name);
-        blob = source.blob;
-        text4 = source.text();
-      }
-      const read2 = [];
-      let titles = null;
-      if (further === void 0 && format === "files" && platform2.titles !== void 0) {
-        try {
-          const named2 = await this.options.blobs.text(platform2.titles.url, `${platform2.slug}-titles${extensionOf2(platform2.titles.url)}`);
-          try {
-            titles = await readSetTitles(named2.text());
-          } finally {
-            await this.options.blobs.discard([named2.blob], "DATs read by an import");
-          }
-        } catch (caught) {
-          await this.options.blobs.discard([blob], "DATs read by an import");
-          throw caught;
-        }
-        if (titles.size === 0) {
-          await this.options.blobs.discard([blob], "DATs read by an import");
-          throw new DatFormatError(`${platform2.titles.url} names no set`);
-        }
-      }
-      let alternates = /* @__PURE__ */ new Map();
-      if (titles !== null && platform2.alternates !== void 0) {
-        const { url: url2, prefix } = platform2.alternates;
-        try {
-          const other = await this.options.blobs.text(url2, `${platform2.slug}-alternates${extensionOf2(url2)}`);
-          try {
-            const listed = [];
-            await parseDat(other.text(), { onRecord: (record) => listed.push(record) }, platform2.label);
-            alternates = alternateZips(listed, prefix);
-          } finally {
-            await this.options.blobs.discard([other.blob], "DATs read by an import");
-          }
-        } catch (caught) {
-          console.log(`[ingest] ${platform2.slug}: ${url2} not read, so no alternate copies: ${caught instanceof Error ? caught.message : String(caught)}`);
-        }
-      }
-      let parse5;
-      try {
-        parse5 = await parseDat(
-          text4,
-          {
-            onRecord: (listed) => {
-              const record = format !== "files" ? listed : titles !== null ? itemSetRecord(listed, platform2.prefix ?? "", titles, alternates) : itemFileRecord(listed, platform2.prefix ?? "");
-              if (record === null) return;
-              if (!record.acceptable || FLUX_TRACK.test(record.romName)) {
-                onRejected(1);
-                return;
-              }
-              const kind = releaseKind([record.romName, record.gameName]);
-              if (!isKept(kind)) {
-                onRejected(1);
-                return;
-              }
-              if (kind !== null) record.kind = kind;
-              read2.push(record);
-            },
-            ...further?.disks === true ? { disks: true } : {}
-          },
-          platform2.label
-        );
-      } finally {
-        await this.options.blobs.discard([blob], "DATs read by an import");
-      }
-      appendAll(records, format === "dat" && further?.disks !== true ? playedForms(read2, resolvePlatform(platform2.slug)?.extensions ?? [], { strict: further?.onlyPlayed === true }) : read2);
-      return { name: parse5.header.name };
-    }
-    /**
-     * How long this slice aims to fill: the shorter of the target and what the call actually has.
-     *
-     * Half the budget is left for the write, the publish that follows and the reply, because a
-     * slice that fills its deadline exactly is a slice that gets killed before it can record
-     * where it got to — and a cursor that never lands is a dump that restarts for ever.
-     */
-    sliceTarget() {
-      const budget = this.options.budgetMs ?? 0;
-      if (budget <= 0) return SLICE_TARGET_MS;
-      return Math.max(1e3, Math.min(SLICE_TARGET_MS, Math.floor(budget / 2)));
-    }
-    /**
-     * How many members to read in this call: enough to fill {@link sliceTarget} at the **measured** cost
-     * per member, never more than the caller's number. A constant went stale: 600 was sized from 1.48 ms a
-     * member measured locally, the guest took 0.86 s, and one slice ran 516 s.
-     */
-    sliceSize(cursor, remaining, seedMs) {
-      const configured = this.options.membersPerSlice ?? 0;
-      if (configured <= 0) return 0;
-      const target = this.sliceTarget();
-      const measured = cursor?.msPerMember ?? seedMs ?? FIRST_SLICE_MS_PER_MEMBER;
-      if (measured <= 0) return Math.min(configured, remaining);
-      const wanted = Math.floor(target / measured);
-      return Math.max(1, Math.min(wanted, configured, SLICE_MAX_MEMBERS, remaining));
-    }
-    /**
-     * Blend a new measurement into the running cost, so one slow member cannot swing the slice.
-     *
-     * A quarter of the new figure: enough to correct within a few slices, little enough that a
-     * single slow host call does not shrink the next slice to one member.
-     */
-    updateCost(previous, members, elapsed) {
-      if (members <= 0) return previous ?? 0;
-      const observed = elapsed / members;
-      if (previous === void 0 || previous <= 0) return observed;
-      return previous * 0.75 + observed * 0.25;
-    }
-    /**
-     * The dump's archive, reusing the cached download when this is a resumed read.
-     *
-     * `fetchToCache` always performs the GET (see `BlobStore.reopen`), so a resumed slice
-     * that went through `archive()` paid for the whole download again.
-     *
-     * Measured, and deliberately recorded because it contradicts the obvious guess:
-     * reusing the blob moved a 600-member slice from 533 s to 516 s. The download is not
-     * the cost. **Every `archive.open` re-sniffs and re-lists the entire archive**
-     * (`internal/plugins/host_data.go`: `openDataArchive` runs before the member is
-     * opened), so reading n members from an m-member archive costs n × O(m) — quadratic in
-     * the archive, and untouchable from this side of the host boundary. The only levers
-     * here are the member count per slice and asking upstream for a batch read.
-     *
-     * The blob ref is not a promise: the namespace has a quota and may evict it between
-     * slices. Any failure here falls back to a fresh download rather than failing the
-     * platform, because paying twice is much better than a dump that never finishes.
-     */
-    async openDump(url, name, cursor) {
-      if (cursor?.blob && cursor.size !== void 0 && cursor.nextMember > 0) {
-        try {
-          return await this.options.blobs.reopen(cursor.blob, cursor.size, url);
-        } catch {
-        }
-      }
-      return this.options.blobs.archive(url, name);
-    }
-    /**
-     * A Hasheous dump: one JSON member per game, converted to DAT records.
-     *
-     * Every member costs a host call, because `archive.open` reads one member at a
-     * time — so the member count, not the byte count, is what a platform's ingest
-     * cost scales with. A bad member is skipped rather than failing the platform:
-     * one truncated JSON file in a dump of thousands should not lose the other
-     * thousands.
-     */
-    async readDump(platform2, records) {
-      const url = platform2.url;
-      const name = `${platform2.slug}.zip`;
-      let cursor = await this.readCursor(platform2.slug);
-      const archive = await this.openDump(url, name, cursor);
-      const members = archive.members.filter((member) => member.name.toLowerCase().endsWith(".json"));
-      let convertMs;
-      let seedMs;
-      if (cursor === null) {
-        const reused = await this.reuseKeptRead(platform2.slug, archive.blob, archive.size, members.length);
-        if (reused !== null && "cursor" in reused) {
-          cursor = reused.cursor;
-          convertMs = reused.convertMs;
-          await this.writeCursor(platform2.slug, cursor);
-        } else if (reused !== null) {
-          seedMs = reused.measuredMs;
-        }
-      } else {
-        convertMs = cursor.convertMs;
-      }
-      const start = cursor?.nextMember ?? 0;
-      const perSlice = this.sliceSize(cursor, members.length - start, seedMs);
-      const end = perSlice > 0 ? Math.min(start + perSlice, members.length) : members.length;
-      const chunk = [];
-      let unreadable = cursor?.unreadable ?? 0;
-      const readStarted = Date.now();
-      const slice = members.slice(start, end);
-      let fetched = null;
-      const readStartedAt = Date.now();
-      try {
-        fetched = await archive.bytesMany(slice);
-      } catch (caught) {
-        console.log(
-          `[dump] ${platform2.slug}: batch read failed, using one-at-a-time (${caught instanceof Error ? caught.message : String(caught)})`
-        );
-        fetched = null;
-      }
-      const readMs = Date.now() - readStartedAt;
-      const parseStartedAt = Date.now();
-      const judged = this.options.judgedKinds?.(platform2.slug);
-      for (const member of slice) {
-        try {
-          const bytes = fetched?.get(member.index) ?? await archive.bytes(member);
-          for (const signature of signaturesInMember(bytes)) {
-            const kind = judged?.get(signature.sha1);
-            if (kind !== void 0 && (signature.kind === void 0 || DEFAULT_LISTED.has(signature.kind))) signature.kind = kind;
-            if (!isKept(signature.kind)) continue;
-            signature.md5 = "";
-            signature.sha256 = "";
-            chunk.push(signature);
-          }
-        } catch {
-          unreadable += 1;
-        }
-      }
-      const parseMs = Date.now() - parseStartedAt;
-      const storeStartedAt = Date.now();
-      const chunks = [...cursor?.chunks ?? []];
-      let chunkBytes = cursor?.chunkBytes ?? 0;
-      if (chunk.length > 0) {
-        const pieces = pileTexts(chunk);
-        let written = 0;
-        try {
-          for (const value of pieces) {
-            const ref2 = await this.options.blobs.putText(`dump-${platform2.slug}-${chunks.length}`, value);
-            chunks.push(ref2);
-            written += value.length;
-          }
-        } catch (caught) {
-          await this.clearCursor(platform2.slug, chunks);
-          throw new HasheousError(
-            `could not store this dump's signatures (${caught instanceof Error ? caught.message : String(caught)}); its partial read was discarded so the next attempt starts clean`
-          );
-        }
-        chunkBytes += written;
-        if (chunkBytes > DUMP_CACHE_BUDGET_BYTES) {
-          await this.clearCursor(platform2.slug, chunks);
-          throw new HasheousError(
-            `this dump needs more than ${Math.round(DUMP_CACHE_BUDGET_BYTES / 1024 / 1024)} MB of cached signatures, which is more than this plugin will read through the guest in one ingest`
-          );
-        }
-      }
-      const storeMs = Date.now() - storeStartedAt;
-      const signatureCount = (cursor?.signatures ?? 0) + chunk.length;
-      const elapsed = Date.now() - readStarted;
-      const readCount = end - start;
-      if (readCount > 0) {
-        console.log(
-          `[dump] ${platform2.slug}: ${readCount} members in ${elapsed} ms (read ${readMs}, parse ${parseMs}, store ${storeMs}, ${fetched === null ? "one at a time" : "batched"})`
-        );
-      }
-      if (end < members.length) {
-        await this.writeCursor(platform2.slug, {
-          nextMember: end,
-          chunks,
-          unreadable,
-          blob: archive.blob,
-          size: archive.size,
-          chunkBytes,
-          signatures: signatureCount,
-          msPerMember: this.updateCost(cursor?.msPerMember ?? seedMs, end - start, Date.now() - readStarted)
-        });
-        return {
-          partial: `read ${grouped(end)} of ${grouped(members.length)} members; the next slice continues from here`
-        };
-      }
-      const atEnd = {
-        nextMember: members.length,
-        chunks,
-        unreadable,
-        blob: archive.blob,
-        size: archive.size,
-        chunkBytes,
-        signatures: signatureCount,
-        // Falls back to the pessimistic estimate, not to 0. A dump small enough to read in one call
-        // has no measurement, and 0 would estimate the conversion at zero seconds — the wrong
-        // direction for a guard whose failure mode is a killed call.
-        msPerMember: cursor?.msPerMember ?? seedMs ?? FIRST_SLICE_MS_PER_MEMBER,
-        ...convertMs !== void 0 ? { convertMs } : {}
-      };
-      await this.writeCursor(platform2.slug, atEnd);
-      const assemblyMs = convertMs !== void 0 ? Math.ceil(convertMs * 1.5) : Math.max(
-        Math.ceil(atEnd.msPerMember * members.length),
-        signatureCount * CONVERT_MS_PER_SIGNATURE
-      );
-      const budgetMs = this.options.callBudgetMs ?? this.options.budgetMs ?? 0;
-      if (budgetMs > 0 && assemblyMs > budgetMs * 0.8) {
-        return {
-          partial: `read all ${grouped(members.length)} members; converting them to records needs about ${Math.round(assemblyMs / 1e3)} s and this call has ${Math.round(budgetMs / 1e3)} s, so it is left for a build with a longer deadline rather than killed half way`
-        };
-      }
-      await this.options.keepAlive?.(assemblyMs * 2);
-      const convertStartedAt = Date.now();
-      const signatures = [];
-      try {
-        for (const key of chunks) {
-          const raw = utf8Decode(await this.options.blobs.read(key));
-          if (raw) appendAll(signatures, JSON.parse(raw));
-        }
-      } catch (caught) {
-        await this.clearCursor(platform2.slug, chunks);
-        await this.forgetKeptRead(platform2.slug);
-        return {
-          partial: `the signatures read from this dump are no longer in the cache (${caught instanceof Error ? caught.message : String(caught)}); it is read again from the start`
-        };
-      }
-      if (signatures.length === 0) {
-        await this.clearCursor(platform2.slug, chunks);
-        await this.forgetKeptRead(platform2.slug);
-        throw new HasheousError(
-          `the dump has no readable ROM records (${unreadable} unreadable of ${members.length} members)`
-        );
-      }
-      const { records: converted, header, others } = convertKinds(signatures, {
-        disc: isDiscPlatform(platform2.slug),
-        notPlayStation: !PLAYSTATION_PLATFORMS.has(platform2.slug),
-        played: resolvePlatform(platform2.slug)?.extensions ?? [],
-        forms: floppyForms(platform2.slug),
-        ...ONE_FILE_PER_GAME.has(platform2.slug) ? { extensions: ONE_FILE_PER_GAME.get(platform2.slug) ?? resolvePlatform(platform2.slug)?.extensions ?? [], oneFilePerGame: true, source: "NoIntros" } : pinnedSignature(platform2.slug) !== "" ? { source: pinnedSignature(platform2.slug) } : {}
-      });
-      appendAll(records, converted);
-      if (platform2.slug === PSN_PLATFORM) appendAll(records, await this.psnRecords(signatures));
-      const kept3 = {
-        readFormat: DUMP_READ_FORMAT,
-        dump: archive.blob,
-        size: archive.size,
-        members: members.length,
-        unreadable,
-        signatures: signatures.length,
-        chunkBytes,
-        // Filled by `keepRead`, which writes the list once the platform is in the index.
-        pieces: "",
-        ...atEnd.msPerMember !== void 0 ? { msPerMember: atEnd.msPerMember } : {},
-        convertMs: Date.now() - convertStartedAt
-      };
-      return { name: header.name, chunks, kept: kept3, others };
-    }
-    /**
-     * The finished-read cursor for a dump already read in full, or null when it must be read.
-     *
-     * Reusable only when the read format matches and the dump's content hash is the one the kept
-     * read came from. A ref that is not content-addressed (`blob:` plus a SHA-256) proves nothing
-     * about the bytes, so it is never reused. The piece list is a cache blob and can be evicted; a
-     * missing list is a read, said once in the log.
-     */
-    async reuseKeptRead(slug, dump, size, members) {
-      const kept3 = parseKeptRead(await this.options.kv.get(keptReadKey(slug)));
-      if (kept3 === null) return null;
-      const why = kept3.readFormat !== DUMP_READ_FORMAT ? `it was read in format ${kept3.readFormat}, and this build reads format ${DUMP_READ_FORMAT}` : !CONTENT_REF.test(dump) || kept3.dump !== dump || kept3.size !== size || kept3.members !== members ? "the dump's bytes have changed since" : null;
-      let chunks = null;
-      let missing = "";
-      if (why === null) {
-        try {
-          const list = JSON.parse(utf8Decode(await this.options.blobs.read(kept3.pieces)));
-          if (Array.isArray(list) && list.every((ref2) => typeof ref2 === "string" && ref2.startsWith("blob:"))) {
-            chunks = list;
-          } else {
-            missing = "its list of pieces is not one";
-          }
-        } catch (caught) {
-          missing = `its list of pieces is no longer in the cache (${caught instanceof Error ? caught.message : String(caught)})`;
-        }
-      }
-      if (chunks === null) {
-        console.log(`[dump] ${slug}: reading the dump again; the earlier read cannot be reused: ${why ?? missing}`);
-        await this.forgetKeptRead(slug);
-        return kept3.msPerMember !== void 0 && kept3.msPerMember > 0 ? { measuredMs: kept3.msPerMember } : {};
-      }
-      console.log(
-        `[dump] ${slug}: the dump is unchanged, so its ${grouped(kept3.signatures)} signatures from an earlier read are converted again without reading its ${grouped(members)} members`
-      );
-      const cursor = {
-        nextMember: members,
-        chunks,
-        unreadable: kept3.unreadable,
-        blob: dump,
-        size,
-        chunkBytes: kept3.chunkBytes,
-        signatures: kept3.signatures,
-        ...kept3.msPerMember !== void 0 ? { msPerMember: kept3.msPerMember } : {},
-        ...kept3.convertMs !== void 0 ? { convertMs: kept3.convertMs } : {}
-      };
-      return { cursor, ...kept3.convertMs !== void 0 ? { convertMs: kept3.convertMs } : {} };
-    }
-    /**
-     * Keep a finished read for the next import of the same bytes. Best effort: losing it costs a
-     * re-read, never a platform, so a failure here (a full KV, a cache refusing a put) is logged.
-     */
-    async keepRead(slug, kept3, chunks) {
-      try {
-        if (chunks.length === 0 || chunks.some((ref2) => !ref2.startsWith("blob:"))) return;
-        const pieces = await this.options.blobs.putText(`dump-${slug}-pieces`, JSON.stringify(chunks));
-        await this.options.kv.put(keptReadKey(slug), JSON.stringify({ ...kept3, pieces }));
-      } catch (caught) {
-        console.log(
-          `[dump] ${slug}: could not keep this read for the next import (${caught instanceof Error ? caught.message : String(caught)}); a re-import reads the dump again`
-        );
-      }
-    }
-    async forgetKeptRead(slug) {
-      try {
-        await this.options.kv.delete(keptReadKey(slug));
-      } catch {
-      }
-    }
-    async readCursor(slug) {
-      const raw = await this.options.kv.get(dumpCursorKey(slug));
-      if (!raw) return null;
-      try {
-        const parsed2 = JSON.parse(raw);
-        if (typeof parsed2.nextMember !== "number") return null;
-        const cursor = {
-          nextMember: parsed2.nextMember,
-          chunks: Array.isArray(parsed2.chunks) ? parsed2.chunks.map(String) : [],
-          unreadable: typeof parsed2.unreadable === "number" ? parsed2.unreadable : 0
-        };
-        if (typeof parsed2.blob === "string" && parsed2.blob !== "") cursor.blob = parsed2.blob;
-        if (typeof parsed2.size === "number") cursor.size = parsed2.size;
-        if (typeof parsed2.chunkBytes === "number") cursor.chunkBytes = parsed2.chunkBytes;
-        if (typeof parsed2.msPerMember === "number") cursor.msPerMember = parsed2.msPerMember;
-        if (typeof parsed2.signatures === "number") cursor.signatures = parsed2.signatures;
-        if (typeof parsed2.convertMs === "number") cursor.convertMs = parsed2.convertMs;
-        return cursor;
-      } catch {
-        return null;
-      }
-    }
-    async writeCursor(slug, cursor) {
-      await this.options.kv.put(dumpCursorKey(slug), JSON.stringify(cursor));
-    }
-    async clearCursor(slug, _chunks) {
-      await this.options.kv.delete(dumpCursorKey(slug));
-    }
-  };
-  var CONTENT_REF = /^blob:[0-9a-f]{64}$/;
-  var DUMP_CACHE_BUDGET_BYTES = 256 * 1024 * 1024;
-  var SLICE_TARGET_MS = 18e4;
-  var SLICE_MAX_MEMBERS = 2e3;
-  var FIRST_SLICE_MS_PER_MEMBER = 20;
-  function dumpCursorKey(slug) {
-    return `${PROGRESS_KEY}:dump:${slug}`;
-  }
-  function extensionOf2(url) {
-    const withoutQuery = url.split(/[?#]/)[0] ?? "";
-    const match = /\.[a-z0-9]{1,5}$/i.exec(withoutQuery);
-    return match ? match[0].toLowerCase() : "";
-  }
-
   // src/sources/platform-label.ts
   function labelOf(slug) {
     return PINNED_PLATFORMS.find((platform2) => platform2.slug === slug)?.label ?? slug;
@@ -22480,8 +22953,8 @@ ${zip}`;
       if (place !== null && place.everyones >= limit.count) {
         throw new ScreenshotError("the plugin's shared limit on screenshots is reached. Delete a screenshot to make room.", 507);
       }
-      const more = content2.size - (existing?.size ?? 0);
-      if (limit.held + more > limit.bytes && await this.everyonesBytes() + more > limit.bytes) {
+      const more2 = content2.size - (existing?.size ?? 0);
+      if (limit.held + more2 > limit.bytes && await this.everyonesBytes() + more2 > limit.bytes) {
         throw new ScreenshotError("the plugin's shared screenshot space is full. Delete a screenshot to make room.", 507);
       }
       const at = (input.now?.() ?? /* @__PURE__ */ new Date()).toISOString();
@@ -22659,8 +23132,8 @@ ${zip}`;
         throw new StateError("the plugin's shared limit on states is reached. Delete a state to make room.", 507);
       }
       const before = existing === void 0 ? 0 : existing.size + (existing.shot?.size ?? 0);
-      const more = size + shotSize - before;
-      if (limit.held + more > limit.bytes && await this.everyonesBytes() + more > limit.bytes) {
+      const more2 = size + shotSize - before;
+      if (limit.held + more2 > limit.bytes && await this.everyonesBytes() + more2 > limit.bytes) {
         throw new StateError("the plugin's shared space for states is full. Delete a state to make room.", 507);
       }
       const at = (input.now?.() ?? /* @__PURE__ */ new Date()).toISOString();
@@ -23096,321 +23569,6 @@ ${zip}`;
     await Promise.resolve(host.kv.delete(CENSUS_RUN_KEY)).catch(() => void 0);
     memory = null;
     return { outcome: "done", slug };
-  }
-
-  // src/providers/enroms.ts
-  var KEY3 = "enroms";
-  var TAG2 = /[[(]T-En\b/;
-  var ASCII = /^[\x20-\x7e]*$/;
-  var EnRomsProvider = class {
-    constructor(options = {}) {
-      this.key = KEY3;
-      this.label = "En-ROMs (archive.org)";
-      this.discFiles = options.discFiles ?? ENROMS_DISC_FILES;
-    }
-    /**
-     * A disc platform's file, by its SHA-1: the pinned file of that SHA-1 (`enroms-disc-files.ts`), with
-     * its own size and checksums, when it is a loose file. The resolver downloads it signed and checks the
-     * SHA-1. One in a ZIP is offered as that ZIP instead (`wrappers`).
-     */
-    async verified(_title, expected, _options = {}) {
-      for (const sha1 of [expected.sha1, ...expected.alt ?? []]) {
-        const found = enRomsDiscFileUrl(sha1, this.discFiles);
-        if (found === null || enRomsHoldingZip(found.entry, found.file) !== null) continue;
-        return { identifier: ENROMS_ITEM, name: found.file.name, url: found.url, size: found.file.size, sha1: found.file.sha1, md5: "", crc32: found.file.crc32 };
-      }
-      return null;
-    }
-    /** A platform with an enabled En-ROMs collection. */
-    covers(platformSlug) {
-      return enRomsOf(platformSlug).length > 0;
-    }
-    /**
-     * **A file the collection holds, which only a download reaches**: a disc platform's pinned file (by
-     * name and CRC-32), or any fan translation on a platform of per-game ZIPs (a name cannot say which
-     * games the collection holds, so the catalogue's kind does). Neither is in the set index a play reads,
-     * and a play cannot download, so it answers pending and the job fetches the file (`play.ts`).
-     * Measured live before: once Minerva's Xbox listings were fetched, nothing else was pending, and a
-     * play of a translation's XISO answered 409 `no_source`.
-     */
-    holds(platformSlug, part) {
-      for (const entry2 of enRomsOf(platformSlug)) {
-        if (entry2.layout === "zipped") {
-          if (part.kind === "translation") return true;
-          continue;
-        }
-        const file = this.discFiles[entry2.dat]?.find((each) => each.name === part.rom);
-        if (file !== void 0 && (part.crc32 === "" || file.crc32.toLowerCase() === part.crc32.toLowerCase())) return true;
-      }
-      return false;
-    }
-    /** The per-game ZIPs that may hold `wanted`, when the platform has an En-ROMs collection. */
-    async wrappers(title, options = {}) {
-      const { wanted, platformSlug } = options;
-      if (wanted === void 0 || platformSlug === void 0) return [];
-      const machines = new Set([...TAG2.test(title) ? [title.trim()] : [], wanted.replace(/\.[^.]+$/, "").trim()].filter((name) => name !== ""));
-      const candidates = [];
-      for (const entry2 of enRomsOf(platformSlug)) {
-        if (entry2.layout !== "discs") continue;
-        const file = this.discFiles[entry2.dat]?.find((each) => each.name === wanted);
-        const zip = file === void 0 ? null : enRomsHoldingZip(entry2, file);
-        if (file === void 0 || zip === null) continue;
-        candidates.push({
-          identifier: ENROMS_ITEM,
-          name: file.name,
-          url: enRomsFileUrl(entry2, file.at === "" ? file.name : file.at),
-          size: file.size,
-          sha1: file.sha1,
-          md5: "",
-          crc32: file.crc32,
-          zipMember: { zip: zip.url, member: zip.member }
-        });
-      }
-      for (const machine of machines) {
-        const name = `${machine}.zip`;
-        for (const entry2 of enRomsOf(platformSlug)) {
-          if (entry2.layout !== "zipped") continue;
-          const url = enRomsMemberUrl(entry2, name);
-          candidates.push({ identifier: ENROMS_ITEM, name, url, size: null, sha1: "", md5: "", crc32: "" });
-          if (!ASCII.test(name)) {
-            const zip = enRomsCollectionUrl(entry2);
-            candidates.push({ identifier: ENROMS_ITEM, name, url: `${url}#by-range`, size: null, sha1: "", md5: "", crc32: "", inZip: { zip, member: name } });
-          }
-        }
-      }
-      return candidates;
-    }
-  };
-
-  // src/providers/nopaystation.ts
-  var KEY4 = "nopaystation";
-  var NoPayStationProvider = class {
-    constructor(host, options = {}) {
-      this.key = KEY4;
-      this.label = "NoPayStation catalogue";
-      this.cached = /* @__PURE__ */ new Map();
-      this.host = host;
-      this.ttl = options.ttlMs ?? DEFAULT_TTL_MS;
-      this.now = options.now ?? (() => Date.now());
-    }
-    /** Only PlayStation 3 lists PSN games. */
-    covers(platformSlug) {
-      return platformSlug === PSN_PLATFORM;
-    }
-    /** A PlayStation 3 catalogue's rows (games by default), re-read when stale. */
-    async rows(name = PS3_CATALOGUE) {
-      const cached = this.cached.get(name);
-      if (cached !== void 0 && (this.ttl <= 0 || this.now() - cached.at < this.ttl)) return cached.rows;
-      const url = CATALOGUE_URL.replace("{name}", name);
-      const rows = parseCatalogue(catalogueBody(await this.host.http.fetch({ method: "GET", url }), url));
-      this.cached.set(name, { at: this.now(), rows });
-      return rows;
-    }
-    /** The first row, games then add-ons, that `matches`; the add-ons are read only when the games hold none. */
-    async find(matches2) {
-      return (await this.rows()).find(matches2) ?? (await this.rows(PS3_ADD_ONS)).find(matches2);
-    }
-    /**
-     * The package a catalogue file names, by its file name: none for any other file.
-     *
-     * No digest is passed on: the catalogue's SHA-256 (rare on PS3) is not the DAT's vocabulary, so the
-     * resolver has the host hash the package and compares the catalogue's SHA-1.
-     */
-    async candidates(_title, wanted) {
-      if (!/\.pkg$/i.test(wanted)) return [];
-      const row = await this.find((candidate) => candidate.packageName === wanted);
-      if (row === void 0) return [];
-      return [{ identifier: `${this.key}:${row.titleId}`, name: row.packageName, url: row.url, size: row.size, sha1: "", md5: "", crc32: "" }];
-    }
-    /** A licence file's bytes, from the catalogue's key for its content id; null when it has none. */
-    async licence(rom2) {
-      const contentId = licenceContentId(rom2);
-      if (contentId === null) return null;
-      const row = await this.find((candidate) => candidate.contentId.toUpperCase() === contentId && candidate.rap !== null);
-      return row === void 0 ? null : rapBytes(row.rap);
-    }
-  };
-
-  // src/providers/listing-cache.ts
-  var LISTING_TTL_MS2 = 12 * 60 * 60 * 1e3;
-  var ListingCache = class {
-    constructor(options = {}) {
-      this.cached = null;
-      this.ttl = options.ttlMs ?? LISTING_TTL_MS2;
-      this.now = options.now ?? (() => Date.now());
-    }
-    /** The listing kept, while it is fresh; else `read`'s, kept from now. A failed read keeps nothing. */
-    async get(read2) {
-      if (this.cached !== null && (this.ttl <= 0 || this.now() - this.cached.at < this.ttl)) return this.cached.value;
-      const value = await read2();
-      this.cached = { at: this.now(), value };
-      return value;
-    }
-  };
-
-  // src/providers/picowesome.ts
-  var KEY5 = "picowesome";
-  var PICOWESOME_ITEM = "picowesome-v-1.5-apr-12-2024";
-  var PICOWESOME_ZIP = "PICOwesome v1.5 (apr-12-2024).zip";
-  function cartsByName(members) {
-    const out = /* @__PURE__ */ new Map();
-    for (const member of members) {
-      const base2 = member.name.slice(member.name.lastIndexOf("/") + 1);
-      if (!/\.p8\.png$/i.test(base2)) continue;
-      const name = base2.slice(0, -".png".length);
-      if (!out.has(name)) out.set(name, member);
-    }
-    return out;
-  }
-  var PicowesomeProvider = class {
-    constructor(host, options = {}) {
-      this.key = KEY5;
-      this.label = "PICOwesome (archive.org)";
-      this.host = host;
-      this.listing = new ListingCache(options);
-    }
-    covers(platformSlug) {
-      return platformSlug === "pico-8";
-    }
-    /**
-     * **Every PICO-8 cart, which only a job's download reaches.** No set index lists the collection's
-     * carts and a play cannot download, so a play answers pending and the job fetches the cart; measured
-     * live without this, a play of such a cart answered 409 `no_source`. A cart the collection lacks is
-     * found missing by the job, which then gives the refusal (`noSourceVerdict`).
-     */
-    holds(platformSlug, part) {
-      return platformSlug === "pico-8" && /\.p8$/i.test(part.rom);
-    }
-    /** The collection's carts by the catalogue's name, listed when first asked and again when stale. */
-    async carts() {
-      return await this.listing.get(async () => cartsByName(await new ArchiveOrgProvider(this.host).members(PICOWESOME_ITEM, PICOWESOME_ZIP)));
-    }
-    /** The cart of a `.p8` file, by name: none for any other file, so no other platform's play lists the ZIP. */
-    async candidates(_title, wanted) {
-      if (!/\.p8$/i.test(wanted)) return [];
-      const member = (await this.carts()).get(wanted);
-      if (member === void 0) return [];
-      const url = downloadUrl(PICOWESOME_ITEM, `${PICOWESOME_ZIP}/${member.name}`);
-      return [{ identifier: PICOWESOME_ITEM, name: member.name, url, size: member.size, sha1: "", md5: "", crc32: "" }];
-    }
-  };
-
-  // src/providers/tic80.ts
-  var KEY6 = "tic80";
-  var SLUG = "tic-80";
-  function tic80DatUrl() {
-    const pinned = PINNED_PLATFORMS.find((platform2) => platform2.slug === SLUG);
-    if (pinned === void 0 || pinned.url === null) throw new Error("no TIC-80 DAT is pinned");
-    return pinned.url;
-  }
-  var GAME = /\bgame \(([\s\S]*?)\n\)/g;
-  var DOWNLOAD = /\bdownload "([^"]+)"/;
-  var ROM = /\brom \( name "([^"]+)" size "(\d+)"(?: md5 "([0-9a-fA-F]{32})")?(?: crc "([0-9a-fA-F]{8})")?/;
-  function parseCarts(dat) {
-    const carts = [];
-    for (const [, block] of dat.matchAll(GAME)) {
-      const url = DOWNLOAD.exec(block ?? "")?.[1];
-      const rom2 = ROM.exec(block ?? "");
-      if (url === void 0 || rom2 === null || !/^https:\/\/tic80\.com\//.test(url)) continue;
-      carts.push({ name: rom2[1], size: Number(rom2[2]), md5: (rom2[3] ?? "").toLowerCase(), crc32: (rom2[4] ?? "").toLowerCase(), url });
-    }
-    return carts;
-  }
-  var Tic80Provider = class {
-    constructor(host, options = {}) {
-      this.key = KEY6;
-      this.label = "TIC-80 website";
-      this.host = host;
-      this.listing = new ListingCache(options);
-    }
-    covers(platformSlug) {
-      return platformSlug === SLUG;
-    }
-    /**
-     * **Every TIC-80 cart, which only a job reaches**: the DAT is read and the cart downloaded there, so a
-     * play answers pending rather than 409 `no_source` (as PICOwesome's did, measured live). A cart the
-     * website lacks is found missing by the job, which then gives the refusal.
-     */
-    holds(platformSlug, part) {
-      return platformSlug === SLUG && /\.tic$/i.test(part.rom);
-    }
-    /** The DAT's carts, read when first asked and again when stale. */
-    async carts() {
-      return await this.listing.get(async () => {
-        const url = tic80DatUrl();
-        return parseCarts(catalogueBody(await this.host.http.fetch({ method: "GET", url }), url));
-      });
-    }
-    /**
-     * The cart of a `.tic` file, by the catalogue's CRC-32 and size: its download, with the DAT's digests.
-     * Any other file asks nothing, so no other platform's play reads the DAT.
-     */
-    async verified(_title, expected, options = {}) {
-      const crc323 = expected.crc32.trim().toLowerCase();
-      if (!/\.tic$/i.test(options.wanted ?? "") || crc323 === "") return null;
-      const cart = (await this.carts()).find((each) => each.crc32 === crc323 && (expected.size === null || each.size === expected.size));
-      if (cart === void 0) return null;
-      return { identifier: `${KEY6}:${cart.md5}`, name: cart.name, url: cart.url, size: cart.size, sha1: "", md5: cart.md5, crc32: cart.crc32 };
-    }
-  };
-
-  // src/providers/registry.ts
-  var BUILTIN = {
-    archive_org: (host) => new ArchiveOrgProvider(host)
-  };
-  var OPTIONAL = {
-    nopaystation: (host) => new NoPayStationProvider(host),
-    tic80: (host) => new Tic80Provider(host),
-    minerva: (host, settings) => new MinervaProvider(host, settings.rroms === false ? async () => [] : minervaSetsFromRRoms(host), {
-      // The catalogue build's harvested page SHA-1s (`minerva-digests.ts`), read when an index is built.
-      digests: prebuiltMinervaDigests(host, prebuiltBase(INGEST_FORMAT), INGEST_FORMAT),
-      discSets: async () => settings.rroms === false ? [] : ((await new RRomsIndexer(host).load())?.sets ?? []).filter((set) => set.host === "minerva" && isDiscPlatform(set.slug)).map((set) => set.id)
-    })
-  };
-  function minervaSetsFromRRoms(host) {
-    const indexer = new RRomsIndexer(host);
-    return async (platformSlug) => {
-      const sets = await indexer.setsFor(platformSlug, "minerva");
-      if (sets.length === 0 && indexer.problem !== null) throw new Error(indexer.problem);
-      return sets.map((set) => set.id);
-    };
-  }
-  function loadProviders(host, options = {}) {
-    const enabled = options.enabled ?? null;
-    const all = options.settings ?? {};
-    const wanted = enabled === null ? ["archive_org"] : enabled;
-    const providers = [];
-    const errors = [];
-    for (const key of wanted) {
-      if (key === KEY) continue;
-      const factory = BUILTIN[key] ?? OPTIONAL[key];
-      if (factory === void 0) {
-        errors.push(`no provider named ${key}`);
-        continue;
-      }
-      const configured = all[key];
-      const settings = {
-        ...typeof configured === "object" && configured !== null ? configured : {},
-        rroms: enabled === null || enabled.includes(KEY)
-      };
-      try {
-        providers.push(factory(host, settings));
-        if (key === "archive_org") providers.push(new EnRomsProvider(), new PicowesomeProvider(host));
-      } catch (caught) {
-        errors.push(`${key}: ${caught instanceof Error ? caught.message : String(caught)}`);
-      }
-    }
-    return { providers, errors };
-  }
-  function orderProviders(providers) {
-    const rank = (key) => {
-      if (key === "enroms" || key === "picowesome") return -1;
-      if (key === "archive_org") return 0;
-      if (key === "nopaystation") return 1;
-      if (key === "minerva") return 8;
-      return 5;
-    };
-    return [...providers].sort((a, b) => rank(a.key) - rank(b.key));
   }
 
   // src/intake/minerva-warm.ts
@@ -23913,6 +24071,9 @@ ${zip}`;
     }
     return { archives: out, packed };
   }
+  function readInside(id, archives) {
+    return archives.length <= PACK_ARCHIVES_PER_SET || PACK_SETS.has(id);
+  }
   async function readSet(entry2, provider, blobs, slug, inline, packs = "no", library, listed) {
     if (entry2.id === libraryId(slug)) return await readLibrary(entry2, blobs, slug, library);
     if (entry2.zip !== void 0) return await readDatZip(entry2, provider, blobs, slug, packs, listed);
@@ -23928,7 +24089,7 @@ ${zip}`;
     const skipped = read2.skipped;
     let archives = read2.archives;
     let packed = [];
-    if (packs !== "no" && provider.members !== void 0 && archives.length > 0 && (archives.length <= PACK_ARCHIVES_PER_SET || PACK_SETS.has(entry2.id))) {
+    if (packs !== "no" && provider.members !== void 0 && archives.length > 0 && readInside(entry2.id, archives)) {
       if (packs === "later") return "later";
       ({ archives, packed } = await openPacks(entry2, archives, skipped, provider.members.bind(provider)));
     }
@@ -24287,7 +24448,7 @@ ${zip}`;
     if (state2.ingest.state !== "ingested" || state2.meta === null) return null;
     const rebuilt = state2.publish?.builtAt !== state2.meta.builtAt || state2.publishOpen === true;
     const shape = !rebuilt && state2.publish?.shape !== wanted.shape;
-    const selection = !rebuilt && state2.publish?.selection !== publishedSelection(wanted.selection, state2.meta.accountOnly === true && !wanted.archiveAccount, state2.sourcesAt ?? null, state2.chdSets ?? null);
+    const selection = !rebuilt && state2.publish?.selection !== publishedSelection(wanted.selection, state2.meta.accountOnly === true && !wanted.signedIn, state2.sourcesAt ?? null, state2.chdSets ?? null);
     const art = !rebuilt && state2.publish?.art !== wanted.art;
     const cloneList = !rebuilt && (state2.publish?.cloneList ?? "") !== (wanted.selection.startsWith("off:") ? "" : state2.cloneList);
     return rebuilt || shape || selection || art || cloneList ? { rebuilt, shape, selection, art, cloneList } : null;
@@ -24303,7 +24464,7 @@ ${zip}`;
   function reimportWork(state2, wanted, sourceUrl, signature = "") {
     if (state2.ingest.state !== "ingested" || state2.meta === null) return null;
     const repinned = sourceUrl !== void 0 && state2.meta.sourceUrl !== "" && state2.meta.sourceUrl !== sourceUrl || (state2.meta.signature ?? "") !== signature;
-    const enRoms = state2.meta.withoutEnRoms === true && state2.meta.prebuilt !== true && wanted.archiveAccount;
+    const enRoms = state2.meta.withoutEnRoms === true && state2.meta.prebuilt !== true && wanted.signedIn;
     if (state2.meta.format >= Math.min(wanted.format, formatWanted(state2.slug)) && !repinned && state2.meta.lost !== true && !enRoms) return null;
     return state2.heavy && !wanted.dumps ? "defer" : "reimport";
   }
@@ -24403,9 +24564,10 @@ ${zip}`;
     const indexer = new CollectionIndexer(host.kv, { blobs });
     const known = await verdicts(host.kv);
     const unread = [];
-    for (const [slug, named2] of Object.entries(XISO_SETS)) {
+    for (const slug of ["xbox"]) {
       const sets = [];
-      for (const set of named2) if (!await beyondAccount(host, set)) sets.push(set);
+      const [restricted, signedIn] = [await restrictedItems(host.kv), await accountConfigured(host).catch(() => false)];
+      for (const set of await xisoSets(host, slug)) if (signedIn || !restricted.has(set)) sets.push(set);
       if (sets.length === 0) continue;
       for (const image of await indexer.allDiscImages(slug, blobs)) {
         if (!sets.includes(image.identifier) || typeof image.sha1 !== "string" || image.sha1 === "") continue;
@@ -24646,68 +24808,6 @@ ${zip}`;
     } catch {
     }
     return read2;
-  }
-
-  // src/sources/extras-sources.ts
-  var MINERVA_SITE = "https://minerva-archive.org";
-  function setTorrentUrl(setPath) {
-    const name = `Minerva_Myrient - ${setPath.replace(/\/+$/, "").split("/").join(" - ")}.torrent`;
-    return `${MINERVA_SITE}/assets/Minerva_Myrient_v0.3/${encodeURIComponent(name)}`;
-  }
-  function setListingUrl(setPath) {
-    return `${MINERVA_SITE}/browse/${setPath.replace(/\/+$/, "").split("/").map(encodeURIComponent).join("/")}/`;
-  }
-  function torrentFiles(bytes) {
-    const text4 = latin12(bytes);
-    if (!text4.startsWith("d")) throw new Error("not a torrent: it does not start with a dictionary");
-    let end = 0;
-    const out = [];
-    let at = text4.indexOf("6:lengthi");
-    while (at >= 0) {
-      const lengthEnd = text4.indexOf("e", at + 9);
-      const length2 = Number(text4.slice(at + 9, lengthEnd));
-      if (lengthEnd < 0 || !Number.isInteger(length2)) break;
-      const path = text4.indexOf("4:pathl", lengthEnd);
-      if (path < 0 || path > lengthEnd + 128) {
-        at = text4.indexOf("6:lengthi", lengthEnd);
-        continue;
-      }
-      const pieces = [];
-      let cursor = path + 7;
-      while (cursor < text4.length && text4.charCodeAt(cursor) !== 101) {
-        const colon2 = text4.indexOf(":", cursor);
-        const size = Number(text4.slice(cursor, colon2));
-        if (colon2 < 0 || !Number.isInteger(size)) break;
-        pieces.push(fromLatin1Utf8(text4.slice(colon2 + 1, colon2 + 1 + size)));
-        cursor = colon2 + 1 + size;
-      }
-      if (pieces.length > 0) out.push({ path: pieces.join("/"), size: length2 });
-      end = cursor;
-      at = text4.indexOf("6:lengthi", cursor);
-    }
-    if (out.length === 0) throw new Error("the torrent lists no files");
-    const hashes = text4.indexOf("6:pieces", end);
-    const colon = hashes < 0 ? -1 : text4.indexOf(":", hashes + 8);
-    const length = colon < 0 ? Number.NaN : Number(text4.slice(hashes + 8, colon));
-    if (!Number.isInteger(length) || colon + 1 + length > text4.length) throw new Error("the torrent ends before its piece hashes do");
-    return out;
-  }
-  function latin12(bytes) {
-    const parts = [];
-    for (let at = 0; at < bytes.length; at += 8192) {
-      parts.push(String.fromCharCode.apply(null, bytes.subarray(at, at + 8192)));
-    }
-    return parts.join("");
-  }
-  function fromLatin1Utf8(raw) {
-    if (!/[\x80-\xff]/.test(raw)) return raw;
-    try {
-      return decodeURIComponent(escape(raw));
-    } catch {
-      const bytes = new Uint8Array(raw.length);
-      for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
-      return utf8Decode(bytes);
-    }
   }
 
   // src/sources/extras-index.ts
@@ -25085,7 +25185,7 @@ ${zip}`;
       // guest's round trip, so 600 members is about nine seconds there.
       membersPerSlice: options.membersPerSlice ?? DUMP_MEMBERS_PER_SLICE,
       // En-ROMs is read only with the owner's archive.org account, which signs the fetch (`enroms.ts`).
-      archiveAccount: async () => await accountConfigured(host)
+      signedIn: async () => await accountConfigured(host)
     });
     const refresher = new Refresher(host);
     const publisher = new Publisher(host, store, { now });
@@ -25111,7 +25211,7 @@ ${zip}`;
       now: now(),
       shape: ITEM_SHAPE,
       selection: selectionFingerprint(selectionFrom({ oneGameOneRom: oneGameOneRomSettings(settings) })),
-      archiveAccount: await accountConfigured(host),
+      signedIn: await accountConfigured(host),
       art: decoration(services),
       format: INGEST_FORMAT,
       dumps,
@@ -25324,6 +25424,28 @@ ${zip}`;
         if (state2.publish === null && publishWork(state2, at()) !== null && state2.meta?.lost !== true && !await publishFailedLately(slug)) return true;
       }
       return false;
+    };
+    const countCopies = async (budget) => {
+      const indexer = enabledSources(await readSettings(host)).includes("archive_org") ? new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }) : null;
+      const counted = [];
+      for (const { slug } of sources) {
+        const state2 = stateFor(slug);
+        if (state2.ingest.state !== "ingested" || state2.publish === null || state2.meta?.lost === true) continue;
+        if (await publishedRecord(host, slug) === null) continue;
+        if (indexer !== null && await indexer.builtAt(slug) === null) continue;
+        counted.push(slug);
+      }
+      const notes2 = [];
+      while (budget.canStart(CENSUS_ESTIMATE_MS)) {
+        const step = await censusStep(host, store, counted, now() + budget.remaining() - budget.reserveMs, now, sources.map(({ slug }) => slug)).catch((caught) => {
+          recordFailure(`the health census failed (${messageOf3(caught)})`);
+          return null;
+        });
+        if (step === null || step.outcome === "idle") break;
+        notes2.push(`${step.slug} ${step.outcome === "done" ? "counted" : "part-counted"}`);
+        if (step.outcome === "more") break;
+      }
+      return notes2;
     };
     const indexTurn = await host.kv.get(INDEX_FIRST_KEY) === "1";
     await Promise.resolve(host.kv.put(INDEX_FIRST_KEY, indexTurn ? "0" : "1")).catch(() => void 0);
@@ -25649,16 +25771,17 @@ ${zip}`;
               if (EXTRAS_SETS[source.slug] === void 0) continue;
               const meta = stateFor(source.slug).meta;
               if (meta === null || meta === void 0 || stateFor(source.slug).ingest.state !== "ingested") continue;
-              if (!await extrasStale(host, source.slug, meta.builtAt, now()).catch(() => false)) continue;
+              const built = meta.builtAt;
+              if (!await extrasStale(host, source.slug, built, now()).catch(() => false)) continue;
               workOn(source.slug);
-              const outcome = await buildExtrasStep(host, source.slug, meta.builtAt, async () => {
+              const outcome = await buildExtrasStep(host, source.slug, built, async () => {
                 const stored2 = await store.platform(source.slug);
                 return stored2 === null ? [] : (await store.games(source.slug, 0, stored2.games)).map((game) => ({ id: game.id, title: game.title }));
               }, now, budget.pieceStopAt(0)).catch((caught) => {
                 console.log(`[extras] ${source.slug}: not built: ${messageOf3(caught)}`);
                 return "skip";
               });
-              if (outcome === "skip") await postponeExtras(host, source.slug, meta.builtAt, now());
+              if (outcome === "skip") await postponeExtras(host, source.slug, built, now());
               else {
                 indexAdvanced += 1;
                 extrasNote = outcome === "done" ? `extras for ${source.slug}` : `extras for ${source.slug} part-read`;
@@ -25733,26 +25856,8 @@ ${zip}`;
         name: "health census",
         run: async (budget) => {
           if (!budget.canStart(CENSUS_ESTIMATE_MS) || staleIndexes > 0 || await listingLeft()) return false;
-          const indexer = enabledSources(await readSettings(host)).includes("archive_org") ? new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }) : null;
-          const counted = [];
-          for (const { slug } of sources) {
-            const state2 = stateFor(slug);
-            if (state2.ingest.state !== "ingested" || state2.publish === null || state2.meta?.lost === true) continue;
-            if (await publishedRecord(host, slug) === null) continue;
-            if (indexer !== null && await indexer.builtAt(slug) === null) continue;
-            counted.push(slug);
-          }
-          const notes2 = [];
-          while (budget.canStart(CENSUS_ESTIMATE_MS)) {
-            const step = await censusStep(host, store, counted, now() + budget.remaining() - budget.reserveMs, now, sources.map(({ slug }) => slug)).catch((caught) => {
-              recordFailure(`the health census failed (${messageOf3(caught)})`);
-              return null;
-            });
-            if (step === null || step.outcome === "idle") break;
-            notes2.push(`${step.slug} ${step.outcome === "done" ? "counted" : "part-counted"}`);
-            if (step.outcome === "more") break;
-          }
-          censusNote = notes2.join(", ");
+          const notes2 = await countCopies(budget);
+          if (notes2.length > 0) censusNote = notes2.join(", ");
           return notes2.length > 0;
         }
       }
@@ -26882,7 +26987,7 @@ ${zip}`;
     if (now - offer.at < OFFER_RETRY_MS && offer.at >= await runtimeOpenedAt(host)) {
       offers[key] = { ...offer, failed: now };
       await writeOffers(host, offers).catch(() => void 0);
-      await noteFailure(host.kv, { platform: about.platform, source: "the debrid", reason: "offer failed to open", sample: about.sample, until: now + OFFER_FAILED_MS }, now);
+      await noteFailure(host.kv, { platform: about.platform, source: about.source ?? "the debrid", reason: "offer failed to open", sample: about.sample, until: now + OFFER_FAILED_MS }, now);
       return "asked again soon after the debrid's copy was offered, so its open failed and it is passed by";
     }
     return null;
@@ -26893,17 +26998,9 @@ ${zip}`;
     await writeOffers(host, offers).catch(() => void 0);
   }
 
-  // src/intake/listed-copy.ts
+  // src/intake/listed-decision.ts
   var QUICKER_TRUSTED_RATIO = 0.8;
   var NEVER_WHOLE_ARCHIVE = /* @__PURE__ */ new Set(["xbox"]);
-  function decisionFor(host, game, mayRead) {
-    let made;
-    return () => made ??= decide(host, game, mayRead ?? (() => true));
-  }
-  async function decideCopy(host, game) {
-    const listed = await decide(host, game, () => true);
-    return listed === "out-of-time" ? { kind: "unproven" } : listed;
-  }
   async function decide(host, game, mayRead) {
     const { platformSlug, title, part } = game;
     if (platformSlug === "" || !/^[0-9a-f]{40}$/i.test(part.sha1.trim())) return { kind: "unproven" };
@@ -26920,7 +27017,7 @@ ${zip}`;
     }
     if (zipGames(platformSlug)) return otherwise;
     if (NEVER_WHOLE_ARCHIVE.has(platformSlug)) {
-      if (!XISO_SETS[platformSlug]?.length) return otherwise;
+      if ((await xisoSets(host, platformSlug)).length === 0) return otherwise;
       if (!mayRead()) return "out-of-time";
       const xiso = await xisoCopy(host, game, proven);
       if (xiso !== null && "why" in xiso) return { ...otherwise, passed: xiso.why };
@@ -26931,7 +27028,7 @@ ${zip}`;
     } else if (!await jobFetches(host, proven.size)) {
       return otherwise;
     }
-    const orMinerva = async (archived) => {
+    const orTorrent = async (archived) => {
       if (proven !== null) return otherwise;
       if (!mayRead()) return "out-of-time";
       const copy = await minervaWhole(host, platformSlug, (index, sets) => wholeArchiveFor(index, { title, rom: part.rom, platformSlug }, sets));
@@ -26945,17 +27042,17 @@ ${zip}`;
     if (proven !== null && trusted.size === 0) return otherwise;
     const named2 = await indexedArchive(host, platformSlug, title, part.rom, mayRead, false, part.kind ?? null).catch(() => null);
     if (named2 === "out-of-time") return "out-of-time";
-    if (named2 === null) return await orMinerva(false);
+    if (named2 === null) return await orTorrent(false);
     const candidate = trusted.has(named2.identifier) ? named2 : await trustedArchiveOf(host, game, trusted) ?? named2;
-    if (!isZip(candidate.name)) return await orMinerva(true);
+    if (!isZip(candidate.name)) return await orTorrent(true);
     if (proven !== null) {
       if (candidate.identifier === proven.identifier && candidate.name === proven.name) return otherwise;
       if (!(candidate.size > 0 && candidate.size <= proven.size * QUICKER_TRUSTED_RATIO)) return otherwise;
     } else if (!(candidate.size > 0 && await jobFetches(host, candidate.size))) {
       return otherwise;
     }
-    if (trustedArchive({ title, rom: part.rom, platformSlug }, candidate.name) !== null) return await orMinerva(false);
-    if (!trusted.has(candidate.identifier)) return await orMinerva(true);
+    if (trustedArchive({ title, rom: part.rom, platformSlug }, candidate.name) !== null) return await orTorrent(false);
+    if (!trusted.has(candidate.identifier)) return await orTorrent(true);
     const passed = await passedBy(host.kv, part.sha1, candidate.url);
     if (passed !== null) return { ...otherwise, passed: `${archiveOrigin(candidate)}: ${passed}` };
     if (await beyondAccount(host, candidate.identifier)) return otherwise;
@@ -26978,7 +27075,7 @@ ${zip}`;
   }
   async function xisoCopy(host, game, proven) {
     const { platformSlug, title, part } = game;
-    const sets = new Set(XISO_SETS[platformSlug] ?? []);
+    const sets = new Set(await xisoSets(host, platformSlug));
     const stem2 = part.rom.replace(/\.[^.]+$/, "").toLowerCase();
     const fits2 = [];
     for (const image of await underGameKeys(host, game, (indexer, key, blobs) => indexer.discImages(platformSlug, key, blobs))) {
@@ -27027,6 +27124,17 @@ ${zip}`;
     }
     return sets.size === 0 ? null : pick2(index, sets);
   }
+
+  // src/intake/listed-copy.ts
+  var isZip2 = (name) => /\.zip$/i.test(name);
+  function decisionFor(host, game, mayRead) {
+    let made;
+    return () => made ??= decide(host, game, mayRead ?? (() => true));
+  }
+  async function decideCopy(host, game) {
+    const listed = await decide(host, game, () => true);
+    return listed === "out-of-time" ? { kind: "unproven" } : listed;
+  }
   function servesCopy(listed, copy, rom2) {
     if (listed.kind === "quicker") return copiedFrom(copy, listed.archive);
     if (listed.kind === "proven") return false;
@@ -27038,9 +27146,6 @@ ${zip}`;
   function provenWords(archive) {
     return archive.proven === null ? "as the only copy: the index holds no checksum-proven file (#5)" : `before ${archive.proven.identifier}/${archive.proven.name} (${archive.proven.size} bytes, checksum-proven): same host, smaller download`;
   }
-  function archiveOrigin(archive) {
-    return `${archive.identifier}/${archive.name}`;
-  }
   function copiedFrom(copy, archive) {
     const origin = archiveOrigin(archive);
     return copy.origin === origin || copy.origin.startsWith(`${origin} (`);
@@ -27050,7 +27155,7 @@ ${zip}`;
     return extension === "7z" ? "application/x-7z-compressed" : extension === "rar" ? "application/vnd.rar" : extension === "zip" ? "application/zip" : "application/octet-stream";
   }
   function asFolderFor(argosy, archive) {
-    if (archive === void 0 || argosy || !isZip(archive.name)) return archive;
+    if (archive === void 0 || argosy || !isZip2(archive.name)) return archive;
     return { ...archive, folder: true };
   }
   function listedAs(listed) {
@@ -27198,7 +27303,7 @@ ${zip}`;
             mime: held2.mime,
             size: held2.size,
             blobRef: held2.blob,
-            label: chosen.kind !== "xiso" ? `from a trusted r-Roms set, ${held2.origin}, whole: the quicker load, matched by name, not by the catalogue's checksum` : `from the owner's XISO set, ${held2.origin}: the quicker load, matched by name and its header, not by the catalogue's checksum`
+            label: chosen.kind !== "xiso" ? `from a trusted set, ${held2.origin}, whole: the quicker load, matched by name, not by the catalogue's checksum` : `from the owner's XISO set, ${held2.origin}: the quicker load, matched by name and its header, not by the catalogue's checksum`
           }
         ],
         reasons: [`${held2.origin} is served whole as listed, ${provenWords(chosen)} (ADR-0070)`]
@@ -27220,7 +27325,7 @@ ${zip}`;
     return offer.source === null ? null : pendingFetch(game, listed.archive, offer);
   }
   function wholeId(copy) {
-    return `minerva:${copy.infoHash}:${copy.name}:whole`;
+    return `debrid:${copy.infoHash}:${copy.name}:whole`;
   }
   function pendingFetch(game, chosen, offer) {
     const fetch = `${archiveOrigin(chosen)} (${chosen.size} bytes)`;
@@ -27257,31 +27362,31 @@ ${zip}`;
     const lacks = passed === null ? await debridLacks(host, copy) : null;
     const why = passed ?? lacks;
     if (why !== null) {
-      logOnce(`[quickest] ${game.title}: Minerva's ${copy.name} not offered (${why})`);
-      return { source: null, reasons: [`Minerva's ${copy.name}: ${why}`] };
+      logOnce(`[quickest] ${game.title}: the torrent's ${copy.name} not offered (${why})`);
+      return { source: null, reasons: [`The torrent's ${copy.name}: ${why}`] };
     }
     await noteDebridOffered(host, key);
-    logOnce(`[quickest] ${game.title}: Minerva's ${copy.name} (${copy.size} bytes) offered from the debrid before archive.org's`);
+    logOnce(`[quickest] ${game.title}: the torrent's ${copy.name} (${copy.size} bytes) offered from the debrid before it is fetched`);
     return {
-      source: debridWholeSource(copy, id, `${copy.name} from Minerva's ${copy.set.replace(/\/$/, "")}, whole, through the operator's debrid: the listed archive, by name and size`),
-      reasons: [`Minerva's ${copy.name} is the listed archive at its listed ${copy.size} bytes, and the operator's debrid holds it (ADR-0071)`]
+      source: debridWholeSource(copy, id, `${copy.name} from the torrent ${copy.set.replace(/\/$/, "")}, whole, through the operator's debrid: the listed archive, by name and size`),
+      reasons: [`The torrent's ${copy.name} is the listed archive at its listed ${copy.size} bytes, and the operator's debrid holds it (ADR-0071)`]
     };
   }
   async function debridOnly(host, game, listedCopy, id) {
     const lacks = await debridLacks(host, listedCopy);
     if (lacks !== null) {
-      logOnce(`[quickest] ${game.title}: Minerva's ${listedCopy.name} is the only copy and is not served (${lacks})`);
-      return { sources: [], reasons: [`${listedCopy.name}: only Minerva holds this game, and ${lacks}, so it cannot be served (ADR-0071)`] };
+      logOnce(`[quickest] ${game.title}: the torrent's ${listedCopy.name} is the only copy and is not served (${lacks})`);
+      return { sources: [], reasons: [`${listedCopy.name}: only a torrent holds this game, and ${lacks}, so it cannot be served (ADR-0071)`] };
     }
     const copy = await withFileDigest(host, listedCopy, DIGEST_READ_MS);
     if (copy === null) {
-      logOnce(`[quickest] ${game.title}: Minerva's page for ${listedCopy.name} names another file or size, so it is not served`);
-      return { sources: [], reasons: [`${listedCopy.name}: Minerva's own page names another file or size than its listing, so it is not served`] };
+      logOnce(`[quickest] ${game.title}: the page for ${listedCopy.name} names another file or size, so it is not served`);
+      return { sources: [], reasons: [`${listedCopy.name}: its own page names another file or size than its listing, so it is not served`] };
     }
-    const checked = copy.sha1 === void 0 ? "its size checked" : copy.sha1 === game.part.sha1.toLowerCase() ? "the catalogue's SHA-1 checked" : "Minerva's SHA-1 of it and its size checked";
+    const checked = copy.sha1 === void 0 ? "its size checked" : copy.sha1 === game.part.sha1.toLowerCase() ? "the catalogue's SHA-1 checked" : "the torrent site's SHA-1 of it and its size checked";
     return {
-      sources: [debridWholeSource(copy, id, `${copy.name} from Minerva's ${copy.set.replace(/\/$/, "")}, whole, through the operator's debrid: the only copy`)],
-      reasons: [`${copy.name} is served whole from Minerva through the operator's debrid, as listed, ${checked}: no copy is on archive.org (ADR-0071)`]
+      sources: [debridWholeSource(copy, id, `${copy.name} from the torrent ${copy.set.replace(/\/$/, "")}, whole, through the operator's debrid: the only copy`)],
+      reasons: [`${copy.name} is served whole from its torrent through the operator's debrid, as listed, ${checked}: there is no other copy (ADR-0071)`]
     };
   }
   var DIGEST_READ_MS = 3e3;
@@ -27355,7 +27460,7 @@ ${zip}`;
     return fits2.length === 0 ? "no member is confidently this game" : `${fits2.length} members match by name, so none is this game`;
   }
   async function membersOf(host, fetched, name) {
-    if (isZip(name)) {
+    if (isZip2(name)) {
       const listed = await zipDirectory(host, fetched.blob, fetched.size).catch(() => null);
       if (listed !== null) return listed;
     }
@@ -27509,27 +27614,27 @@ ${zip}`;
     ["playstation.net", "PlayStation Network"],
     ["tic80.com", "TIC-80"]
   ];
-  var INTERNET_ARCHIVE = HOSTS[0][1];
   function placeOf2(url) {
     const host = /^https?:\/\/(?:[^/@]*@)?([^/:?#]+)/i.exec(url)?.[1]?.toLowerCase();
     if (host === void 0) return void 0;
     return HOSTS.find(([suffix]) => host === suffix || host.endsWith(`.${suffix}`))?.[1] ?? host;
   }
-  function sourceLabel(source, debrid) {
+  var PLACES = { copies: "Internet Archive", torrents: "Minerva" };
+  function sourceLabel(source, debrid, places = PLACES) {
     if (source.origin === "structure") return source.label;
     const extra = source.origin === "extra" ? /^update/i.test(source.label ?? "") ? "Update" : "DLC" : void 0;
     const disc2 = /^(?:archive|chd|chd-set):(\d+)$/.exec(source.id)?.[1];
-    return [extra, whereFrom(source, debrid), disc2 === void 0 ? void 0 : `disc ${disc2}`, extra === void 0 ? howChecked(source) : void 0].filter((part) => part !== void 0).join(" \xB7 ");
+    return [extra, whereFrom(source, debrid, places), disc2 === void 0 ? void 0 : `disc ${disc2}`, extra === void 0 ? howChecked(source) : void 0].filter((part) => part !== void 0).join(" \xB7 ");
   }
-  function whereFrom(source, debrid) {
+  function whereFrom(source, debrid, places) {
     if (source.release !== void 0) {
       const indexer = source.release.candidate?.indexer;
       if (source.origin === "usenet") return indexer === void 0 ? "Usenet" : `${indexer} (Usenet)`;
-      return `${source.origin === "torrent" ? indexer ?? "Torrent" : "Minerva"} via ${debrid ?? "debrid"}`;
+      return `${source.origin === "torrent" ? indexer ?? "Torrent" : places.torrents} via ${debrid ?? "debrid"}`;
     }
     const url = source.url ?? source.container?.volumes[0]?.url;
     if (url !== void 0) return placeOf2(url) ?? "Unknown source";
-    return source.from ?? (source.origin === "verified" ? "Saved copy" : INTERNET_ARCHIVE);
+    return source.from ?? (source.origin === "verified" ? "Saved copy" : places.copies);
   }
   function howChecked(source) {
     if (source.origin === "listed" || source.origin === "whole" || source.origin === "trusted") return "matched by name";
@@ -27598,6 +27703,16 @@ ${zip}`;
   function altMatch(part, sha1) {
     const got = (sha1 ?? "").trim().toLowerCase();
     return got !== "" && got !== part.sha1.trim().toLowerCase() && (part.alt ?? []).includes(got);
+  }
+  function ownIndex(host) {
+    const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
+    return {
+      readiness: async (platformSlug) => await indexer.readiness(platformSlug),
+      lookupDigest: async (platformSlug, sha1, blobs) => await indexer.lookupDigest(platformSlug, sha1, blobs),
+      lookupPackedAll: async (platformSlug, crc323, size, blobs, stillHeld) => await indexer.lookupPackedAll(platformSlug, crc323, size, blobs, stillHeld),
+      archive: indexedArchive,
+      trusted: trustedSets
+    };
   }
   function withListed(host, request, part, mayRead) {
     if (request.listed !== void 0) return request;
@@ -27771,7 +27886,7 @@ ${zip}`;
   }
   function accountAccess(host, options) {
     let answer = null;
-    const reachable = () => answer ??= (options.signIn ? sessionForSources(host, Date.now, { insist: true }).then((session2) => session2 !== null) : accountConfigured(host)).catch(() => false);
+    const reachable = () => answer ??= (options.signIn ? accountUsable(host) : accountConfigured(host)).catch(() => false);
     const reason = async (label) => {
       const saved = await accountConfigured(host).catch(() => false);
       return needsAccountReason(label, saved ? accountNote() ?? "the sign-in did not succeed" : null);
@@ -28094,7 +28209,7 @@ ${zip}`;
     const served = sameFormat ? romMime(part.rom) : archiveMime(indexed.name);
     const origin = `${archiveOrigin(indexed)}${sameFormat ? "" : ` (${baseOf(member.name)} inside)`}`;
     await rememberTrusted(host, part.sha1, { blob, size, name, mime: served, origin, at: (/* @__PURE__ */ new Date()).toISOString() });
-    console.log(`[trusted] ${catalogue.title}: ${origin}, matched by name in a set r-Roms names (${label})`);
+    console.log(`[trusted] ${catalogue.title}: ${origin}, matched by name in a trusted set (${label})`);
     return {
       id: `trusted:${part.sha1}`,
       origin: "trusted",
@@ -28116,7 +28231,7 @@ ${zip}`;
       reason: `this playback request has too little time left to read the ${platformSlug} index, so the item is being prepared`
     });
     if (!indexReadFits()) return noTimeToRead();
-    const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
+    const indexer = request.index ?? ownIndex(host);
     const readiness = await indexer.readiness(platformSlug);
     if (options.mayDefer === true && readiness === "none") {
       return {
@@ -28126,17 +28241,17 @@ ${zip}`;
       };
     }
     if (options.stream !== void 0 && part.sha1 && readiness !== "none" && indexReadFits()) {
-      const streamed = await streamFromDigest(host, platformSlug, part, expected, options.stream, viewer, request.title, request.listed);
+      const streamed = await streamFromDigest(host, platformSlug, part, expected, options.stream, viewer, request.title, request.listed, indexer);
       if (streamed !== null) return streamed;
     }
     if (part.crc32.trim() !== "" && part.size !== null && readiness !== "none" && indexReadFits()) {
-      const packed = await fromPackedMember(host, blobs, { title: request.title, platformSlug, siblings: request.siblings }, part, expected, { ...options, viewer });
+      const packed = await fromPackedMember(host, blobs, { title: request.title, platformSlug, siblings: request.siblings }, part, expected, { ...options, viewer, indexer });
       if (packed !== null) return packed;
     }
     const onePart = (request.siblings?.length ?? 0) <= 1;
     const listed = onePart ? await request.listed() : null;
     if (listed === "out-of-time") return noTimeToRead();
-    const indexed = listed?.kind === "quicker" && listed.archive.kind !== "xiso" ? { identifier: listed.archive.identifier, name: listed.archive.name, url: listed.archive.url, size: listed.archive.size } : await indexedArchive(host, platformSlug, request.title, part.rom, indexReadFits, !onePart, part.kind ?? null, part.sets ?? []);
+    const indexed = listed?.kind === "quicker" && listed.archive.kind !== "xiso" ? { identifier: listed.archive.identifier, name: listed.archive.name, url: listed.archive.url, size: listed.archive.size } : await indexer.archive(host, platformSlug, request.title, part.rom, indexReadFits, !onePart, part.kind ?? null, part.sets ?? []);
     if (indexed === "out-of-time") return noTimeToRead();
     if (indexed === null) {
       if (options.mayDefer === true && readiness === "partial") {
@@ -28162,7 +28277,7 @@ ${zip}`;
     }
     const catalogueNames = { title: request.title, rom: part.rom, platformSlug };
     let trustedAnswer;
-    const isTrusted = async () => trustedAnswer ??= trustedArchive(catalogueNames, indexed.name) === null && (await trustedSets(host, platformSlug)).has(indexed.identifier);
+    const isTrusted = async () => trustedAnswer ??= trustedArchive(catalogueNames, indexed.name) === null && (await indexer.trusted(host, platformSlug)).has(indexed.identifier);
     const passed = part.sha1 ? await passedBy(host.kv, part.sha1, indexed.url, Date.parse(options.now())) : null;
     if (passed !== null) return { kind: "none", reason: `${label}: ${passed}` };
     const overLimits = async () => {
@@ -28251,7 +28366,7 @@ ${zip}`;
     const { platformSlug } = game;
     const library = new BlobStore(host, LIBRARY_KEY);
     const held2 = async (ref2) => toBytes(await host.cache.read(ref2, { offset: 0, length: 1 })).length > 0;
-    const entries = await new CollectionIndexer(host.kv, { blobs: library }).lookupPackedAll(platformSlug, part.crc32, part.size, library, held2);
+    const entries = await options.indexer.lookupPackedAll(platformSlug, part.crc32, part.size, library, held2);
     const bad = await badPackMembers(host.kv, proofKey(part));
     const restricted = await restrictedItems(host.kv);
     const usable2 = [];
@@ -28339,8 +28454,7 @@ ${zip}`;
     }
   }
   var STREAM_MEMBER_BYTES = 8 * 1024 * 1024;
-  async function streamFromDigest(host, platformSlug, part, expected, stream, viewer, title, decided) {
-    const indexer = new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) });
+  async function streamFromDigest(host, platformSlug, part, expected, stream, viewer, title, decided, indexer) {
     let entry2 = null;
     let matchedSha1 = part.sha1;
     for (const sha1 of acceptedSha1s(expected)) {
@@ -28408,7 +28522,7 @@ ${zip}`;
     if (stream === void 0 || !stream.members || !part.sha1) return null;
     if (part.size === null || part.size > STREAM_MEMBER_BYTES) return null;
     const format = containerFormat(indexed.name);
-    if (format === null) return null;
+    if (format === null || !(indexed.size > 0)) return null;
     if (format === "7z" && indexed.size > STREAM_MEMBER_BYTES) return null;
     const sha1 = part.sha1.toLowerCase();
     const base2 = remoteArchiveSource(
@@ -28464,7 +28578,7 @@ ${zip}`;
   function percent(part, whole) {
     return part > 0 && whole > 0 ? Math.max(1, Math.floor(part / whole * 100)) : 0;
   }
-  var PLACES = {
+  var PLACES2 = {
     "archive.org": "Internet Archive",
     TOSEC: "Internet Archive",
     TDC: "Internet Archive",
@@ -28473,9 +28587,9 @@ ${zip}`;
     "TIC-80": "TIC-80 website"
   };
   function byPlace(entry2, into = {}) {
-    for (const source of CENSUS_SOURCES) {
-      const games = entry2.by[source] ?? 0;
-      if (games > 0) into[PLACES[source]] = (into[PLACES[source]] ?? 0) + games;
+    for (const [source, games] of Object.entries(entry2.by)) {
+      const place = PLACES2[source] ?? source;
+      if (games > 0) into[place] = (into[place] ?? 0) + games;
     }
     return into;
   }
@@ -28590,11 +28704,16 @@ ${zip}`;
     });
     return { rows, note: "Failed downloads and checks from the last two weeks, newest first." };
   }
+  var SOURCES_PLUGIN = `plugin:${PLUGIN_ID}-sources`;
+  function sortIndexers(listed) {
+    return { own: listed.filter((each) => !each.indexerId?.startsWith("plugin:")), sourcePlugin: listed.some((each) => each.indexerId === SOURCES_PLUGIN) };
+  }
   async function etherSources(host) {
     try {
       const listed = await host.sources?.resolve({ kind: "indexers" });
       if (listed === void 0) return null;
-      return { indexers: listed.indexers?.length ?? 0, debrid: (await accessOf(host)).debrid };
+      const { own, sourcePlugin } = sortIndexers(listed.indexers ?? []);
+      return { indexers: own.length, sourcePlugin, debrid: (await accessOf(host)).debrid };
     } catch {
       return null;
     }
@@ -28743,7 +28862,7 @@ ${zip}`;
       const options = [];
       for (const indexer of listed?.indexers ?? []) {
         const value = indexer.indexerId || indexer.indexer;
-        if (value) options.push({ value, label: indexer.indexer || value });
+        if (value && value !== `plugin:${PLUGIN_ID}`) options.push({ value, label: indexer.indexer || value });
       }
       return options;
     } catch {
@@ -28757,18 +28876,19 @@ ${zip}`;
       const listed = await host.sources?.resolve({ kind: "indexers" });
       const policy = await host.sources?.resolve({ kind: "debrid" });
       if (listed === void 0 || policy === void 0) throw new Error("no answer");
-      indexers = listed.indexers ?? [];
+      indexers = sortIndexers(listed.indexers ?? []);
       debrid = policy.enabled === true;
     } catch {
       return { ok: false, detail: "Ether did not say which sources it has. Checking again." };
     }
     const parts = [];
-    if (indexers.length > 0) {
-      const names2 = indexers.map((i) => i.indexer || i.indexerId || "unnamed");
+    const { own } = indexers;
+    if (own.length > 0) {
+      const names2 = own.map((i) => i.indexer || i.indexerId || "unnamed");
       const shown = names2.length > 3 ? `${names2.slice(0, 3).join(", ")} and ${names2.length - 3} more` : names2.join(", ");
-      parts.push(`Ether has ${indexers.length} ${indexers.length === 1 ? "indexer" : "indexers"}: ${shown}.`);
+      parts.push(`Ether has ${own.length} ${own.length === 1 ? "indexer" : "indexers"}: ${shown}.`);
     }
-    if (debrid) parts.push("Its debrid service is on.");
+    if (debrid) parts.push("Ether's debrid service is on.");
     if (parts.length === 0) {
       return {
         ok: false,
@@ -29235,10 +29355,10 @@ ${zip}`;
             mime: "application/zip",
             size: held2.size,
             blobRef: held2.blob,
-            label: `from a trusted r-Roms set, ${held2.origin}; the disc's own archive, matched by name, not by the catalogue's checksums`
+            label: `from a trusted set, ${held2.origin}; the disc's own archive, matched by name, not by the catalogue's checksums`
           }
         ],
-        reasons: [`${held2.origin} is served whole on a confident name match: r-Roms names its set (ADR-0059)`]
+        reasons: [`${held2.origin} is served whole on a confident name match: its set is trusted (ADR-0059)`]
       };
     }
     if (state2.kind === "refused") return { sources: [], reasons: [`${setName}: its own archive was refused (${state2.why})`] };
@@ -29261,15 +29381,13 @@ ${zip}`;
   async function debridWhole(host, hints, title, setName, deadlineAt) {
     const sheet = wholeSheet(hints.platformSlug, hints.files.map((file) => file.rom));
     if (sheet === null || Date.now() + VIEWER_FETCH_MS >= deadlineAt) return null;
-    const minerva = loadProviders(host, await providerOptions(host)).providers.find(isMinerva);
-    if (minerva === void 0) return null;
     const offerKey = `whole:${hints.platformSlug}:${setName}`;
     const passed = await debridPassedBy(host, offerKey, Date.now(), { platform: hints.platformSlug, sample: setName });
     if (passed !== null) {
-      console.log(`[whole] ${setName}: ${passed}, so archive.org's is fetched`);
+      console.log(`[whole] ${setName}: ${passed}, so the set's own is fetched`);
       return null;
     }
-    const source = await minerva.discArchive({ title, sheet, platformSlug: hints.platformSlug }, { deadlineAt: deadlineAt - VIEWER_FETCH_MS, fetch: false });
+    const source = await debridDisc(host, { title, sheet, platformSlug: hints.platformSlug }, deadlineAt - VIEWER_FETCH_MS);
     const named2 = source?.release;
     if (source === null || named2 === void 0 || !named2.infoHash || !named2.file) return null;
     const check = await releaseHolds(host, { infoHash: named2.infoHash, magnet: named2.magnet, file: named2.file, ...named2.fileCount !== void 0 ? { fileCount: named2.fileCount } : {} });
@@ -29280,7 +29398,7 @@ ${zip}`;
     await noteDebridOffered(host, offerKey);
     return {
       sources: [{ ...source, id: WHOLE_SOURCE, origin: "whole", release: { ...named2, cachedOnly: true } }],
-      reasons: [`${named2.file}: the disc's own archive from Minerva, which the operator's debrid holds; served whole on a confident name match (ADR-0059)`]
+      reasons: [`${named2.file}: the disc's own archive from a torrent, which the operator's debrid holds; served whole on a confident name match (ADR-0059)`]
     };
   }
   async function prepareWhole(ctx, scope, set) {
@@ -29654,8 +29772,8 @@ ${zip}`;
     const localRequest = { title: title || hints.platformSlug, parts: hints.parts, optical, platformSlug: hints.platformSlug, ...listed === void 0 ? {} : { listed } };
     const archiveOn = searchable.some(isArchiveOrgProvider);
     const jobCanSearch = hints.platformSlug !== "" && searchable.some((candidate) => candidate.covers?.(hints.platformSlug) ?? true);
-    const nothingHeld = archiveOn && minerva !== void 0 && await answerFromVerified(host, localRequest) === null;
     const onePart = hints.zipName === void 0 && hints.parts.length === 1 ? hints.parts[0] : null;
+    const nothingHeld = archiveOn && minerva !== void 0 && await answerFromVerified(host, localRequest) === null;
     if (nothingHeld && onePart !== null) {
       const fromDebrid = await debridAnswer(host, { platformSlug: hints.platformSlug, title: title || hints.platformSlug, part: onePart }, localRequest.listed);
       if (fromDebrid !== null) {
@@ -30234,9 +30352,9 @@ ${zip}`;
         const prepared = proved ? null : await prepareFile(ctx, part, title, platformSlug, hint, {}, hints.files.map((file) => file.rom));
         let absent = await sheetAbsent(ctx.host, part, files);
         if (absent.length > 0 && gameId !== null) {
-          const completed = await completeDisc(ctx, { platformSlug, title, gameId, sheet: part.rom, absent, files }).catch(
-            (caught) => caught instanceof Error ? caught.message : String(caught)
-          );
+          const completed = await completeDisc(ctx, { platformSlug, title, gameId, sheet: part.rom, absent, files }).catch((caught) => {
+            return caught instanceof Error ? caught.message : String(caught);
+          });
           if (typeof completed === "string") {
             notes.push(`${part.rom}: not completed: ${completed}`);
             passing = mayPass(completed);
@@ -31161,13 +31279,13 @@ ${zip}`;
   var PAGE_REFRESH_SEC = 15;
   function stateWords({ phase, kept: kept3, imported, failed, reason }) {
     if (phase === "new") {
-      return { stateTitle: "Build your catalogue", state: `This lists the games you can download from ${plural(kept3.length, "platform")}. It takes one to two hours in the background. To leave platforms out, choose them in the plugin's settings first.` };
+      return { stateTitle: "Build your catalogue", state: `This lists the games of ${plural(kept3.length, "platform")}. It takes one to two hours in the background. To leave platforms out, choose them in the plugin's settings first.` };
     }
     const ready = `${imported.length} of ${plural(kept3.length, "platform")} ${kept3.length === 1 ? "is" : "are"} ready.`;
     if (phase === "building") return { stateTitle: "Building your catalogue", state: `${ready} Games appear on your devices as each one finishes, and you can leave this page.` };
     if (phase === "failed") {
-      const more = failed.length > 1 ? ` ${plural(failed.length - 1, "more platform")} failed too.` : "";
-      return { stateTitle: `${labelOf(failed[0])} could not be imported`, state: `${reason.replace(/\.$/, "")}.${more} It retries by itself. ${ready}` };
+      const more2 = failed.length > 1 ? ` ${plural(failed.length - 1, "more platform")} failed too.` : "";
+      return { stateTitle: `${labelOf(failed[0])} could not be imported`, state: `${reason.replace(/\.$/, "")}.${more2} It retries by itself. ${ready}` };
     }
     return { stateTitle: "", state: "" };
   }
@@ -32017,9 +32135,9 @@ ${zip}`;
     return (crc ^ 4294967295) >>> 0;
   }
   var FirmwareStore = class {
-    constructor(manifest2) {
+    constructor(manifest) {
       this.byPlatform = /* @__PURE__ */ new Map();
-      for (const [key, entry2] of manifest2) {
+      for (const [key, entry2] of manifest) {
         const parts = splitKey(key);
         if (parts === null) continue;
         const rows = this.byPlatform.get(parts.slug) ?? [];
@@ -32497,12 +32615,12 @@ ${zip}`;
 
   // src/romm/firmware.ts
   var parsed = null;
-  function manifest() {
+  function firmwareManifest() {
     if (parsed === null) parsed = parseManifest(BIOS_MANIFEST_JSON);
     return parsed;
   }
   async function firmwareStore(_host) {
-    return new FirmwareStore(manifest());
+    return new FirmwareStore(firmwareManifest());
   }
   async function firmwareRows(store) {
     const rows = [];
@@ -35493,6 +35611,7 @@ ${zip}`;
     "collections:v1:"
   ];
   var BLOB_REF = /blob:[0-9a-f]{64}/g;
+  var more = { warm: [], held: [] };
   async function readState(host) {
     try {
       const raw = await host.kv.get(KEEP_STATE_KEY);
@@ -35556,7 +35675,7 @@ ${zip}`;
     const maxKeys = options.maxKeys ?? KEEP_CATALOGUE_MAX_KEYS;
     const report = { refs: 0, touched: 0, missing: 0, skipped: 0 };
     const keys = [];
-    for (const prefix of CATALOGUE_POINTER_PREFIXES) appendAll(keys, await host.kv.list(prefix));
+    for (const prefix of [...CATALOGUE_POINTER_PREFIXES, ...more.warm]) appendAll(keys, await host.kv.list(prefix));
     const seen = /* @__PURE__ */ new Set();
     let readKeys = 0;
     for (const key of keys) {
@@ -35669,7 +35788,7 @@ ${zip}`;
       }
     } catch {
     }
-    for (const prefix of [...CATALOGUE_POINTER_PREFIXES, ...IN_PROGRESS_POINTER_PREFIXES]) {
+    for (const prefix of [...CATALOGUE_POINTER_PREFIXES, ...IN_PROGRESS_POINTER_PREFIXES, ...more.warm, ...more.held]) {
       for (const key of await host.kv.list(prefix)) add(key, await host.kv.get(key));
     }
     for (const meta of await new IndexStore(host.kv, host).platforms()) add(`index:${meta.slug}`, JSON.stringify(meta));

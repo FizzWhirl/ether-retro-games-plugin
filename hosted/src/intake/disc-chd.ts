@@ -23,19 +23,19 @@
 import type { Host } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { jobFetches } from "../limits.ts";
-import { CollectionIndexer, itemFileUrl, wantedKeys } from "../providers/collections.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { toBytes, utf8Decode } from "../sources/bytes.ts";
 import { sheetStem } from "../sources/disc-files.ts";
 import { noteKept } from "../sources/discard.ts";
 import { forgetUnfetched, givenUp, noteAbsent, noteUnfetched, passedBy } from "../sources/remote-streams.ts";
-import { beyondAccount, noteRefusal } from "../sources/restricted.ts";
+import { noteRefusal } from "../sources/restricted.ts";
 import { CHD_SOURCE } from "../sources/ticket-scope.ts";
-import { trustedKey, trustedSets, type TrustedCopy } from "../sources/trusted.ts";
+import { trustedKey, type TrustedCopy } from "../sources/trusted.ts";
 import { wholeSheet } from "../sources/whole-archive.ts";
-import { providerOptions } from "./provider-options.ts";
+import { indexedChd, itemFileUrl, setsOn } from "./indexed-copies.ts";
 import { jobLabel } from "./request.ts";
 import { baseOf } from "../sources/names.ts";
+// @marketplace import { StillPreparing } from "./source-plugins.ts";
 
 /**
  * The platforms a disc game may be listed as a CHD on: those whose clients' usual cores are checked,
@@ -97,28 +97,10 @@ async function chooseChd(host: Host, game: DiscGame): Promise<DiscChd | { why: s
   // Without the sheet's checksum a CHD found wrong could not be noted absent, and would be chosen again.
   if (sheet === null || !/^[0-9a-f]{40}$/.test(sheetSha1)) return null;
   // The set index is archive.org's: with that source off it is not consulted.
-  const { enabled } = await providerOptions(host);
-  if (enabled !== undefined && !enabled.includes("archive_org")) return null;
+  if (!(await setsOn(host))) return null;
   // The sheet's name, or the ISO's, without its extension.
   const stem = (IMAGE_CHD_PLATFORMS.has(game.platformSlug) ? sheet.replace(/\.iso$/i, "") : sheetStem(sheet)).toLowerCase();
-  const blobs = new BlobStore(host, LIBRARY_KEY);
-  const indexer = new CollectionIndexer(host.kv, { blobs });
-  let trusted: ReadonlySet<string> | null = null;
-  let chosen: { identifier: string; name: string; size: number; published: string } | null = null;
-  for (const key of wantedKeys(game.title, sheet)) {
-    for (const image of await indexer.discImages(game.platformSlug, key, blobs).catch(() => [])) {
-      // **Exactly the release's name**: a Redump CHD set names each disc as Redump does, so a preview,
-      // a hack or another region under the same title is never it.
-      if (baseOf(image.name).replace(/\.chd$/i, "").toLowerCase() !== stem || !(image.size > 0)) continue;
-      trusted ??= await trustedSets(host, game.platformSlug);
-      if (!trusted.has(image.identifier)) continue;
-      // An item only signed-in users may download, with no account saved: a job's fetch would end in
-      // a 401 on every retry while the device waits, so another set's CHD, or the game's files, instead.
-      if (await beyondAccount(host, image.identifier)) continue;
-      if (chosen === null || image.published > chosen.published) chosen = image;
-    }
-    if (chosen !== null) break;
-  }
+  const chosen = await indexedChd(host, { platformSlug: game.platformSlug, title: game.title, file: sheet, stem });
   if (chosen === null) return null;
   const url = itemFileUrl(chosen.identifier, chosen.name);
   // **Never another set's CHD in its place**: a download already asked for was told this one's size.
@@ -198,10 +180,10 @@ export async function chdSource(
           mime: "application/octet-stream",
           size: held.size,
           blobRef: held.blob,
-          label: `from a trusted r-Roms set, ${held.origin}, whole: the disc as one CHD, matched by name, not by the catalogue's checksums`,
+          label: `from a trusted set, ${held.origin}, whole: the disc as one CHD, matched by name, not by the catalogue's checksums`,
         },
       ],
-      reasons: [`${held.origin} is served whole as listed: r-Roms names its set and its name is the disc's (ADR-0070)`],
+      reasons: [`${held.origin} is served whole as listed: its set is trusted and its name is the disc's (ADR-0070)`],
     };
   }
   return {
@@ -245,6 +227,8 @@ export async function fetchChd(host: Host, title: string, sheetSha1: string, cho
     fetched = await blobs.fetch(chosen.url, baseOf(chosen.name));
     header = toBytes(await host.cache.read(fetched.blob, { offset: 0, length: 32 }));
   } catch (caught) {
+    // A source plugin is still getting it: not a failure, and the job asks again.
+    // @marketplace if (caught instanceof StillPreparing) throw caught;
     // A refusal teaches that the item needs an account, so with none the next decision passes it by.
     await noteRefusal(host.kv, chosen.url, caught);
     const gone = await noteUnfetched(host.kv, sheetSha1, chosen.url, caught);

@@ -83,7 +83,7 @@ export async function debridPassedBy(
   key: string,
   now: number = Date.now(),
   /** The game asked for, for the health page's note when the offer is found to have failed. */
-  about: { platform: string; sample: string } = { platform: "", sample: "" },
+  about: { platform: string; sample: string; source?: string } = { platform: "", sample: "" },
 ): Promise<string | null> {
   const offers = await readOffers(host);
   const offer = offers[key];
@@ -94,7 +94,7 @@ export async function debridPassedBy(
   if (now - offer.at < OFFER_RETRY_MS && offer.at >= (await runtimeOpenedAt(host))) {
     offers[key] = { ...offer, failed: now };
     await writeOffers(host, offers).catch(() => undefined);
-    await noteFailure(host.kv, { platform: about.platform, source: "the debrid", reason: "offer failed to open", sample: about.sample, until: now + OFFER_FAILED_MS }, now);
+    await noteFailure(host.kv, { platform: about.platform, source: about.source ?? "the debrid", reason: "offer failed to open", sample: about.sample, until: now + OFFER_FAILED_MS }, now);
     return "asked again soon after the debrid's copy was offered, so its open failed and it is passed by";
   }
   return null;

@@ -91,7 +91,11 @@ jobs:
             run: |
               package="$(scripts/pack.sh)"
               echo "path=$package" >> "$GITHUB_OUTPUT"
-              scripts/ether-check.sh "$(cat .github/ether-release)" "$package"
+              # The Marketplace version and the source plugin (ADR-0128), and that neither holds what it must not.
+              (cd hosted && npm run editions:check)
+              for each in "$package" .tmp/check-marketplace.etherpkg .tmp/check-sources.etherpkg; do
+                scripts/ether-check.sh "$(cat .github/ether-release)" "$each"
+              done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: etherpkg

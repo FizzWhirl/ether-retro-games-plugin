@@ -368,6 +368,9 @@ with none (`kindresolver_flight.go` `resolveEndError`).
   relied on by [ADR-0028](../adr/0028-temporaries-namespace.md), which did not ship it). At v0.3.18
   `cacheWriteCheck`, `setQuota` and the `HasLibrary` checks below are unchanged, and
   `namespacesForPlugin` matches the `pk-<slug>-` prefix only for a non-empty slug.
+  **No longer true at v0.4.2:** a cache read or write also needs `OwnsCacheLibrary` (`internal/app/plugins.go`), which knows
+  only kinds with a library, so a library-less kind's key is refused. That is why the source plugin declares an empty
+  library ([ADR-0128](../adr/0128-a-marketplace-version-and-a-source-plugin.md)).
   - **Writes.** `cacheWriteCheck` (`internal/plugins/host_kinds.go`) accepts a `libraryKey` equal to
     `core.PluginLibraryKey(plugin, k.Key)` for **any** declared `mediaKinds[]` entry, with or without
     a `library` block, given `catalog_provider` or `kind_resolver`. `CachePut`, `HTTPFetchToCache`
@@ -895,6 +898,10 @@ with none (`kindresolver_flight.go` `resolveEndError`).
   nor `files` (`core.SourceCandidate`). **Measured** on v0.3.18, 2026-11-23: a 1,193-file N64
   torrent lists every file; 0.3–0.7 s for a 32-file set (2026-11-22, v0.3.17). Used by
   [ADR-0034](../adr/0034-debrid-first-for-small-files.md) (`sources/release-files.ts`).
+- **A source plugin's release whose job finds no place** (v0.4.3-beta.3, `dced6daa1`): Ether's guide says `release_files` fails with
+  `jobs_busy`, but `pluginSourceError` (`host_kinds.go`) leaves that error out and the plugin reads `plugins: host service
+  unavailable`. `releaseFiles` (`intake/source-plugins.ts`) takes either as still being prepared.
+  Reported with a fix in [ether#2260](https://github.com/braedonsaunders/ether/pull/2260), open on 2027-01-02.
 - **Media route** (`internal/plugins/frontendadapter/media.go`, `openFailure`): `?part=N` opens one part;
   errors as `{error: {code, message}}` with `X-Ether-Media-Error`: `invalid_part` 400, `ticket_invalid`
   404, `item_not_found` 404, `no_source` 409, `archive_unstreamable` 422, **`source_unplayable` 422**
@@ -1130,7 +1137,7 @@ validator (`internal/plugins/manifest.go`) runs at install; installing on the te
   - at most 512 KiB, 1,024 elements, depth 64 and 128 paths;
   - each path's `d` at most 8,192 bytes, and 32,768 in all.
 
-  The plugin's icon is paths with `fill` attributes and no `<style>` block.
+  The plugin's three icons are paths with `fill` attributes and no `<style>` block.
 
 ## Not used here
 

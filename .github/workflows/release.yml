@@ -67,20 +67,23 @@ jobs:
         id: pack
         run: |
           pkg="$(scripts/pack.sh "dist/retro-games-${{ steps.version.outputs.version }}.etherpkg")"
-          (cd dist && sha256sum "$(basename "$pkg")" > "$(basename "$pkg").sha256")
+          # The gate built the other two editions' bundles (ADR-0128).
+          for edition in marketplace sources; do scripts/pack.sh --edition "$edition" "${pkg%.etherpkg}-$edition.etherpkg"; done
+          (cd dist && for file in *.etherpkg; do sha256sum "$file" > "$file.sha256"; done)
           echo "path=$pkg" >> "$GITHUB_OUTPUT"
 
       - name: Ether conformance kit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/ether-check.sh "$(cat .github/ether-release)" "${{ steps.pack.outputs.path }}"
+        run: |
+          for package in dist/*.etherpkg; do scripts/ether-check.sh "$(cat .github/ether-release)" "$package"; done
 
       - name: Attest build provenance
         # Attestations need a public repository (or GitHub Enterprise Cloud); skipped while private.
         if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: ${{ steps.pack.outputs.path }}
+          subject-path: dist/*.etherpkg
 
       - name: Publish
         env:
@@ -89,12 +92,30 @@ jobs:
           version="${{ steps.version.outputs.version }}"
           prerelease=""
           case "$version" in 0.*|*-*) prerelease="--prerelease" ;; esac
+          guide="https://github.com/$GITHUB_REPOSITORY#which-one-to-install"
           {
+            echo "**Installing from GitHub? This is the one to get:** download \`$(basename "${{ steps.pack.outputs.path }}")\` below. It has everything built in, so you need no other release. If you have Retro Games from the Ether Marketplace, see [which one to install]($guide)."
+            echo
             cat .release-notes.md
             echo
             echo "Requires Ether $(cat .github/ether-release) or later."
           } > .release-body.md
           gh release create "$GITHUB_REF_NAME" $prerelease \
-            --title "Retro Games $version" \
+            --title "Retro Games $version (full version)" \
             --notes-file .release-body.md \
             "${{ steps.pack.outputs.path }}" "${{ steps.pack.outputs.path }}.sha256"
+          # A release of their own, never the latest: Ether installs and updates a plugin added by its GitHub link from
+          # the first package in the latest release.
+          marketplace="$(unzip -p dist/*-marketplace.etherpkg manifest.json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')"
+          gh release create "marketplace-v$version" $prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Ether Marketplace files $version (Ether downloads these for you)" \
+            --notes "**There's nothing to install from here.** Ether's Marketplace gets Retro Games $marketplace from this release when you install it in Ether. Installing from GitHub instead? Get the release marked **Latest**. [Which one to install]($guide)" \
+            dist/*-marketplace.etherpkg dist/*-marketplace.etherpkg.sha256 dist/*-sources.etherpkg dist/*-sources.etherpkg.sha256
+          # The address the Marketplace version's setup gives out. Ether checks it for updates, so it always holds the newest.
+          if [ -z "$prerelease" ]; then
+            cp dist/*-sources.etherpkg sources.etherpkg
+            gh release view sources >/dev/null 2>&1 || gh release create sources --latest=false --target "$GITHUB_SHA" \
+              --title "Retro Games Sources (only for the Marketplace version)" \
+              --notes "**Only get this if you installed Retro Games from the Ether Marketplace.** It finds more downloads for that version, and isn't part of the Marketplace itself. The full version has the same sources built in, so it doesn't need this. This release always holds the newest one: [how to install it](https://github.com/FizzWhirl/ether-retro-games-plugin/blob/main/docs/source-plugin.md)."
+            gh release upload sources sources.etherpkg --clobber
+          fi

@@ -13,7 +13,8 @@ import { bodyOf } from "./body.ts";
 import { BlobStore } from "../src/sources/blob.ts";
 import { CollectionIndexer, DIGEST_BUCKETS, LOOKUP_BUCKETS, archiveUrl, clearParsedBuckets } from "../src/providers/collections.ts";
 import { answerFromLocal, prepare } from "../src/intake/resolve.ts";
-import { QUICKER_TRUSTED_RATIO, decideCopy, decisionFor, listedArchives, listedCopySource, prepareListedCopy } from "../src/intake/listed-copy.ts";
+import { QUICKER_TRUSTED_RATIO } from "../src/intake/listed-decision.ts";
+import { decideCopy, decisionFor, listedArchives, listedCopySource, prepareListedCopy } from "../src/intake/listed-copy.ts";
 import { QUICKER_SOURCE } from "../src/sources/ticket-scope.ts";
 import { SHARDS, knownAbsent, noteAbsent } from "../src/sources/remote-streams.ts";
 import { InMemoryCatalogue } from "../src/testing/fixture-catalogue.ts";
@@ -196,7 +197,7 @@ describe("a trusted set's copy", () => {
     assert.equal(source.mime, "application/zip");
     assert.equal(source.size, zip.length);
     assert.equal(source.sha1s, undefined, "no checksum declared: Ether would refuse the right copy");
-    assert.match(source.label ?? "", /trusted r-Roms set/);
+    assert.match(source.label ?? "", /trusted (?:r-Roms )?set/);
     const play = await answerFromLocal(host, blobs, REQUEST, { budgetMs: 5_000 });
     assert.equal(play.sources[0]?.blobRef, source.blobRef, "the next play answers from what the job chose");
   });
@@ -211,7 +212,7 @@ describe("a trusted set's copy", () => {
     const proven = await new CollectionIndexer(host.kv, { blobs }).lookupDigest("ngc", PART.sha1, blobs);
     assert.equal(proven?.identifier, "loose-isos", "the index holds the proven ISO by its checksum");
     const job = await prepare(host, blobs, [], REQUEST, { streams: true });
-    assert.match(job.sources[0]?.label ?? "", /trusted r-Roms set/, JSON.stringify(job.reasons));
+    assert.match(job.sources[0]?.label ?? "", /trusted (?:r-Roms )?set/, JSON.stringify(job.reasons));
     assert.equal(host.cached.some((request) => request.url.includes("loose-isos")), false, "the 1 GB ISO is never downloaded");
   });
 
@@ -302,13 +303,13 @@ describe("a trusted TOSEC copy of a game named another way waits for its checksu
     const name = "Pirate Treasure (1986)(Alpha Software)";
     const { host, blobs, request } = await setup(TOSEC, `${name}.zip`, `${name}.d64`, OTHER);
     const job = await prepare(host, blobs, [], request, {});
-    assert.match(job.sources[0]?.label ?? "", /trusted r-Roms set/, JSON.stringify(job.reasons));
+    assert.match(job.sources[0]?.label ?? "", /trusted (?:r-Roms )?set/, JSON.stringify(job.reasons));
   });
 
   it("a No-Intro copy of a No-Intro game is served by name, as before", async () => {
     const { host, blobs, request } = await setup(NO_INTRO, "Tetris (USA).zip", "Tetris (USA).nes", OTHER);
     const job = await prepare(host, blobs, [], request, {});
-    assert.match(job.sources[0]?.label ?? "", /trusted r-Roms set/, JSON.stringify(job.reasons));
+    assert.match(job.sources[0]?.label ?? "", /trusted (?:r-Roms )?set/, JSON.stringify(job.reasons));
   });
 
   it("is never listed as the quicker copy in place of the proven file", async () => {
@@ -391,7 +392,7 @@ describe("a TOSEC-ISO folder set's archive is judged by its own name", () => {
     const other = utf8Encode("the catalogue's dump of the disc");
     const part = { rom: PSP_GAME.rom, sha1: sha1(other), crc32: crc32(other), size: IMAGE.length };
     const job = await prepare(host, new BlobStore(host, LIBRARY_KEY), [], { title: PSP_GAME.title, platformSlug: "psp", parts: [part] }, {});
-    assert.match(job.sources[0]?.label ?? "", /trusted r-Roms set/, JSON.stringify(job.reasons));
+    assert.match(job.sources[0]?.label ?? "", /trusted (?:r-Roms )?set/, JSON.stringify(job.reasons));
     assert.equal((await decideCopy(host, { platformSlug: "psp", title: PSP_GAME.title, part })).kind, "quicker");
     mock.restoreAll();
   });
@@ -469,7 +470,7 @@ describe("a trusted set's archive in its system's set folder is judged by its ow
     const other = utf8Encode("the catalogue's dump of the disc");
     const part = { rom: "Go! Explore (Europe).iso", sha1: sha1(other), crc32: crc32(other), size: IMAGE.length };
     const job = await prepare(host, new BlobStore(host, LIBRARY_KEY), [], { title: "Go! Explore (Europe)", platformSlug: "psp", parts: [part] }, {});
-    assert.match(job.sources[0]?.label ?? "", /trusted r-Roms set/, JSON.stringify(job.reasons));
+    assert.match(job.sources[0]?.label ?? "", /trusted (?:r-Roms )?set/, JSON.stringify(job.reasons));
     assert.equal((await decideCopy(host, { platformSlug: "psp", title: "Go! Explore (Europe)", part })).kind, "quicker");
     mock.restoreAll();
   });

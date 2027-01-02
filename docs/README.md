@@ -15,6 +15,7 @@ Kept current with the code: a change to what one describes updates it in the sam
 | [unseen-live.md](unseen-live.md) | What is built and tested but not yet seen on a real install, an entry a change with its measurements; search it, it is long |
 | [sources.md](sources.md) | Where games and files come from: DATs and platforms, grouping, 1G1R, metadata, Internet Archive, r-Roms, NoPayStation, Minerva, your indexers, verification and trust |
 | [romm-api.md](romm-api.md) | What a RomM client can call, and what it gets back: routes, ids, payload, downloads, saves, firmware |
+| [source-plugin.md](source-plugin.md) | The source plugin for the Marketplace version: installing it, what downloads with it, and how another author's can answer |
 | [operating.md](operating.md) | Installing and running it: requirements, settings, the first run, jobs, limits, updating, troubleshooting |
 
 ## Decisions
@@ -37,6 +38,7 @@ describe the plugin as it is now:
 | A computer's files that are not games | [0125](adr/0125-a-computers-dump-is-judged-for-what-is-not-a-game.md) (the Commodore 64's, judged by the catalogue build) |
 | One title by several publishers, and which form is listed | [0126](adr/0126-a-computers-releases-are-told-apart-by-publisher.md) (home computers only) |
 | Who merges an automatic pull request, and when a release is asked for | [0127](adr/0127-automatic-pull-requests-merge-themselves.md) (a second Claude Code and fixed rules; the owner approves releases) |
+| The Marketplace version and the source plugin | [0128](adr/0128-a-marketplace-version-and-a-source-plugin.md) (three packages from one source; the library asks source plugins by checksum) |
 | How a save, state, device or collection is stored | [0118](adr/0118-a-record-is-one-key.md) |
 | A slot keeps its earlier saves; screenshots are durable | [0113](adr/0113-a-slot-keeps-its-earlier-saves.md) |
 | State and screenshot limits follow the owner's storage; each person's RetroAchievements player | [0114](adr/0114-limits-follow-the-owners-storage.md) |

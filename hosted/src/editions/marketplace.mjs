@@ -1,0 +1,76 @@
+import { readFile } from "node:fs/promises";
+import { dirname, relative, resolve } from "node:path";
+
+// Marketplace build inputs. The full edition's files are also its source of truth.
+export const removedSettings = ["sourceRRoms", "sourceNoPayStation", "sourceMinerva"];
+
+/** The source plugin's settings: those, and the Internet Archive's switch. */
+export const sourceSettings = ["sourceArchiveOrg", ...removedSettings];
+
+export const removedHosts = ["nopaystation.com", "*.dl.playstation.net", "minerva-archive.org"];
+
+export const network = [
+  "archive.org", "*.archive.org", "raw.githubusercontent.com", "hasheous.org", "tic80.com", "github.com",
+  "release-assets.githubusercontent.com", "id.twitch.tv", "api.igdb.com", "retroachievements.org",
+];
+
+export const marketplace = {
+  minifyWhitespace: false,
+  minifyIdentifiers: false,
+  minifySyntax: true,
+};
+
+// These modules are delivery paths that have no Marketplace implementation. Substitute the empty
+// answers that their shared callers already understand. Do this at resolution time, so the full
+// provider files and their embedded data never enter the Marketplace bundle graph.
+const absent = {
+  "romm/firmware": { firmware: "firmware", firmwareIdentifiers: "firmwareIdentifiers", firmwareByPlatform: "firmwareByPlatform", firmwareContent: "firmwareContent" },
+  "sources/psn": { catalogueBody: "catalogueBody" },
+  "sources/rroms": { TOSEC_ISO_FOLDERS: "TOSEC_ISO_FOLDERS" },
+};
+
+/** A module's text in the Marketplace edition, from the full edition's. */
+export function marketplaceFile(root, name, source) {
+  const src = resolve(root, "src");
+  if (Object.hasOwn(absent, name)) {
+    const exports = Object.entries(absent[name]).map(([key, value]) => `${value} as ${key}`);
+    return `export { ${exports.join(", ")} } from "${resolve(src, "editions/marketplace.ts")}";`;
+  }
+  let contents = source.replace(/^[ \t]*\/\/ @full-only\n[\s\S]*?^[ \t]*\/\/ @end-full\n/gm, "");
+  contents = contents.replace(/^[ \t]*\/\/ @marketplace (.*)$/gm, "$1");
+  if (contents.includes("// @full-only") || contents.includes("// @end-full")) throw new Error(`Unpaired edition marker in ${name}`);
+  if (name === "sources/pinned") {
+    // The pinned table is generated with one row per platform. Leave list-only platforms
+    // eligible for prebuilt metadata, but give their fallback no downloadable list.
+    const allowedLists = new Set(["raw.githubusercontent.com", "hasheous.org"]);
+    contents = contents.replace(/^  \{ slug: "([^"]+)", label: "([^"]+)", url: "(https:[^"]+)".*$/gm, (row, slug, label, url) => {
+      const hosts = [...row.matchAll(/https:\/\/([^/]+)\//g)].map((match) => match[1]);
+      if (hosts.every((host) => allowedLists.has(host))) return row;
+      return `  { slug: ${JSON.stringify(slug)}, label: ${JSON.stringify(label)}, url: "https://github.com/FizzWhirl/ether-retro-games-plugin", format: "none", authority: "", license: "" },`;
+    });
+  }
+  // These are source comments, including notes about how full builds were measured.
+  // Keep module headings and comments about code that ships in this edition.
+  const sourceNote = /archive\.org|internet archive|minerva|en-?roms|romhacking|r-?roms|nopaystation|picowesome/i;
+  contents = contents.replace(/^[ \t]*\/\/[^\n]*|^[ \t]*\/\*\*[\s\S]*?\*\//gm,
+    (comment) => sourceNote.test(comment) ? "" : comment);
+  if (name === "sources/hasheous") {
+    // The name is short for lowercased file names and resembles an excluded source.
+    contents = contents.replace(/\blowerRoms\b/g, "lowerFileNames");
+  }
+  return contents;
+}
+
+export function marketplaceSources(root) {
+  const src = resolve(root, "src");
+  return {
+    name: "marketplace-sources",
+    setup(build) {
+      build.onLoad({ filter: /\.ts$/ }, async ({ path }) => {
+        const name = relative(src, path).replaceAll("\\", "/").replace(/\.ts$/, "");
+        if (name.startsWith("../")) return;
+        return { contents: marketplaceFile(root, name, await readFile(path, "utf8")), loader: "ts", resolveDir: dirname(path) };
+      });
+    },
+  };
+}

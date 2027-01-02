@@ -7,10 +7,12 @@ import type { Host, KvService } from "../host.ts";
 import { grouped } from "../numbers.ts";
 import { PLUGIN_ID } from "../library.ts";
 import type { Phase, Rows } from "../page.ts";
+// @full-only
 import { minervaOn } from "../settings.ts";
+// @end-full
 import { readFailures, type FailureGroup } from "../sources/health-log.ts";
 import { labelOf } from "../sources/platform-label.ts";
-import { CENSUS_SOURCES, accessOf, readCensus, type CensusSource, type PlatformCensus } from "./health-census.ts";
+import { accessOf, readCensus, type PlatformCensus } from "./health-census.ts";
 
 /** "5 min", "3 h", "2 d": how long ago, or how long until, for a person. */
 export function span(ms: number): string {
@@ -31,20 +33,23 @@ function percent(part: number, whole: number): number {
 }
 
 /** The place a census source is in: a TOSEC set and the DOS collection are on the Internet Archive too. */
-const PLACES: Record<CensusSource, string> = {
+const PLACES: Partial<Record<string, string>> = {
   "archive.org": "Internet Archive",
+  // @full-only
   TOSEC: "Internet Archive",
   TDC: "Internet Archive",
   Minerva: "Minerva",
   NoPayStation: "NoPayStation",
+  // @end-full
   "TIC-80": "TIC-80 website",
 };
 
 /** Games per place. A game counts for one Internet Archive set at most, so those add up; one Minerva holds too counts for both. */
 function byPlace(entry: PlatformCensus, into: Record<string, number> = {}): Record<string, number> {
-  for (const source of CENSUS_SOURCES) {
-    const games = entry.by[source] ?? 0;
-    if (games > 0) into[PLACES[source]] = (into[PLACES[source]] ?? 0) + games;
+  for (const [source, games] of Object.entries(entry.by)) {
+    // A source plugin gives its sources' names as they are read.
+    const place = PLACES[source] ?? source;
+    if (games > 0) into[place] = (into[place] ?? 0) + games;
   }
   return into;
 }
@@ -89,7 +94,10 @@ export function censusTotals(census: Record<string, PlatformCensus>, kept: reado
     missing: sum(missingOf),
     percent: percent(copies, listed),
     by,
+    // @full-only
     beforeDebrid: done.filter((entry) => !entry.hasDebrid && entry.minerva !== null).length,
+    // @end-full
+    // @marketplace beforeDebrid: 0,
   };
 }
 
@@ -175,8 +183,10 @@ export function problemWords(group: Pick<FailureGroup, "source" | "reason">, ind
       return { what: "The Internet Archive's file lists could not be read in full", next: alone };
     case "set index|building over 15 minutes":
       return { what: "The Internet Archive's file lists are slow to read", next: "Nothing, it carries on by itself" };
+    // @full-only
     case "Minerva index|not built":
       return { what: "Minerva's file list could not be read", next: alone };
+    // @end-full
   }
   const source = group.source === "archive.org" ? "The Internet Archive" : group.source;
   const status = /^HTTP (\d+)$/.exec(group.reason)?.[1];
@@ -185,7 +195,10 @@ export function problemWords(group: Pick<FailureGroup, "source" | "reason">, ind
 }
 
 /** The sources whose failures are about a list of files, so no game is named and nobody need do anything. */
+// @full-only
 const LISTS = new Set(["set index", "Minerva index"]);
+// @end-full
+// @marketplace const LISTS = new Set(["set index"]);
 /** Those whose hold is on the game itself. Every other hold is on one source, and a retry may use another. */
 const HOLDS_GAME = new Set(["every source", "zipped set"]);
 
@@ -206,18 +219,36 @@ export function problemRows(failures: readonly FailureGroup[], now: number, inde
   return { rows, note: "Failed downloads and checks from the last two weeks, newest first." };
 }
 
+/** One of Ether's indexers, as `sources.resolve` kind `indexers` names it. */
+export interface ListedIndexer {
+  indexerId?: string;
+  indexer?: string;
+}
+
+/** Ether's id for Retro Games Sources among its indexers (ADR-0128); other source plugins are for films and shows. */
+const SOURCES_PLUGIN = `plugin:${PLUGIN_ID}-sources`;
+
+/** The owner's own indexers, and whether Retro Games Sources is installed and on: Ether lists every source plugin among them. */
+export function sortIndexers(listed: readonly ListedIndexer[]): { own: ListedIndexer[]; sourcePlugin: boolean } {
+  return { own: listed.filter((each) => !each.indexerId?.startsWith("plugin:")), sourcePlugin: listed.some((each) => each.indexerId === SOURCES_PLUGIN) };
+}
+
 /** What Ether itself has set up for finding copies; null when it would not say. */
 export interface EtherSources {
+  /** The owner's own; Ether lists source plugins among them. */
   indexers: number;
+  /** Retro Games Sources is installed and on, which only the Marketplace version asks. */
+  sourcePlugin?: boolean;
   debrid: boolean;
 }
 
 /** Ether's indexers and debrid service: local reads (`guided-setup.ts`, `sourcesStep`). */
 export async function etherSources(host: Host): Promise<EtherSources | null> {
   try {
-    const listed = (await host.sources?.resolve({ kind: "indexers" })) as { indexers?: unknown[] } | undefined;
+    const listed = (await host.sources?.resolve({ kind: "indexers" })) as { indexers?: ListedIndexer[] } | undefined;
     if (listed === undefined) return null;
-    return { indexers: listed.indexers?.length ?? 0, debrid: (await accessOf(host)).debrid };
+    const { own, sourcePlugin } = sortIndexers(listed.indexers ?? []);
+    return { indexers: own.length, sourcePlugin, debrid: (await accessOf(host)).debrid };
   } catch {
     return null;
   }
@@ -240,8 +271,10 @@ export interface Install {
 /** The sources with a switch in the settings that hold games: the r-Roms list only names sets for the first two. */
 const SWITCHES: ReadonlyArray<{ key: string; source: string }> = [
   { key: "archive_org", source: "Internet Archive" },
+  // @full-only
   { key: "minerva", source: "Minerva" },
   { key: "nopaystation", source: "NoPayStation" },
+  // @end-full
   { key: "tic80", source: "TIC-80 website" },
 ];
 
@@ -252,16 +285,26 @@ const SWITCHES: ReadonlyArray<{ key: string; source: string }> = [
 export function sourceRows(install: Install, totals: CensusTotals, idle: ReadonlySet<string> = new Set()): Rows {
   const rows: Rows = SWITCHES.filter(({ key }) => !idle.has(key)).map(({ key, source }) => {
     if (!install.enabled.includes(key)) return { id: key, source, state: "Off", variant: "outline", games: "" };
+    // @full-only
     if (key === "minerva" && !minervaOn(install.enabled)) return { id: key, source, state: "Needs the r-Roms megathread", variant: "warning", games: "" };
     if (key === "minerva" && install.ether?.debrid === false) return { id: key, source, state: "Needs a debrid service", variant: "warning", games: "" };
+    // @end-full
     const found = totals.by[source] ?? 0;
     // Never 0 of what is not counted yet: a fresh install read as four empty sources.
+    // @full-only
     const uncounted = totals.waiting > 0 || (key === "minerva" && totals.beforeDebrid > 0);
+    // @end-full
+    // @marketplace const uncounted = totals.waiting > 0;
     const games = totals.counted === 0 ? "Not checked yet" : !uncounted ? grouped(found) : found > 0 ? `${grouped(found)} so far` : "Checking";
     return { id: key, source, state: "On", variant: "success", games };
   });
+  // The sources a source plugin reads, by the names it gives them.
+  // @marketplace for (const [source, found] of Object.entries(totals.by)) {
+  // @marketplace   if (!rows.some((row) => row.source === source)) rows.push({ id: `listed:${source}`, source, state: "On", variant: "success", games: totals.waiting > 0 ? `${grouped(found)} so far` : grouped(found) });
+  // @marketplace }
   if (install.ether !== null) {
     const { indexers, debrid } = install.ether;
+    // @marketplace rows.push({ id: "sourcePlugin", source: "Retro Games Sources", state: install.ether.sourcePlugin ? "Installed" : "Not installed", variant: install.ether.sourcePlugin ? "success" : "outline", games: install.ether.sourcePlugin ? "Asked when you download" : "" });
     rows.push({ id: "indexers", source: "Your indexers", state: indexers > 0 ? `${grouped(indexers)} set up` : "Not set up", variant: indexers > 0 ? "success" : "outline", games: indexers > 0 ? "Searched when you download" : "" });
     rows.push({ id: "debrid", source: "Your debrid service", state: debrid ? "On" : "Not set up", variant: debrid ? "success" : "outline", games: debrid ? "Used when you download" : "" });
   }
@@ -293,11 +336,15 @@ export function adviceRows(install: Install, totals: CensusTotals): Rows {
       href: `${DRAWER}&setupStep=account`,
     });
   }
+  // @marketplace if (install.ether?.sourcePlugin === false) rows.push({ id: "sourcePlugin", what: "Add the sources plugin", why: "Optional. Finds downloads for more games", href: `${DRAWER}&setupStep=sourcePlugin` });
   if (install.ether !== null && install.ether.indexers === 0) {
     rows.push({ id: "indexers", what: "Add an indexer", why: totals.missing > 0 ? `Searches for the ${plural(totals.missing, "game")} not found yet` : "Another place to look for games", href: SOURCES });
   }
   if (install.ether !== null && !install.ether.debrid) {
+    // @full-only
     const why = totals.debrid > 0 ? `Unlocks ${plural(totals.debrid, "more game")}, and often faster for large ones` : minervaOn(install.enabled) ? "Needed for Minerva, and often faster for large games" : "Often faster for large games";
+    // @end-full
+    // @marketplace const why = totals.debrid > 0 ? `Unlocks ${plural(totals.debrid, "more game")}, and often faster for large ones` : "Downloads the torrents that Retro Games Sources and your indexers find";
     rows.push({ id: "debrid", what: "Add a debrid service", why, href: SOURCES });
   }
   return rows;

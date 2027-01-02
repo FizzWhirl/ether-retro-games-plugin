@@ -4,6 +4,42 @@
 measurements: search it for the feature or platform you are working on rather than reading it through.
 Move an entry to status.md's "Working" list once it has been seen on a device, and delete it here.*
 
+- **One Internet Archive sign-in for both plugins** (2027-01-01, [ADR-0128](adr/0128-a-marketplace-version-and-a-source-plugin.md),
+  decision 12). Seen on the test instance, with the account saved in the library only: 25 of 26 patched games
+  downloaded with the right checksum, and the Internet Archive answered the other with a 503. One takes 5 to 9 s, and
+  eight asked for at once took 1 to 21 s. The members' TOSEC set's packs for Master System were read in 36 s, and a game only it holds downloaded.
+  The Internet Archive refuses logins with a 429 after about eight in half a minute, which stopped the first try, so none is tried for a minute after one.
+  Not yet seen: a handheld.
+- **The Marketplace version searching the Internet Archive** (2026-12-31, [ADR-0128](adr/0128-a-marketplace-version-and-a-source-plugin.md),
+  decisions 10 to 12). Alone on a new install of a test Ether, with no account and nine platforms: a game could be downloaded within
+  minutes, and each platform's sets took 3 to 25 minutes to read (15,773 archives for Game Boy, 109,557 for Mega Drive). Of 70 games picked at
+  random on eight platforms, 61 downloaded with the listed size, and the right checksum where one is compared; the nine others were five Game Boy homebrew
+  games and four translations, hacks or prototypes. With the source plugin beside it, on the test instance with an account, 50 of 61 games
+  on 29 platforms downloaded: eight of the others are in no source's list, two are in a 7z with a compression Ether cannot read, as in the full plugin,
+  and one waited for ever (a file with no SHA-1, fixed the same day). On the finished Ether 0.4.2 by itself (2027-01-01) a new install
+  built its catalogue and downloaded cartridge games, checksums matching. Not yet seen: a source plugin's first list
+  replacing the library's own index, and a handheld.
+- **The Marketplace version and Retro Games Sources** (2026-12-30, [ADR-0128](adr/0128-a-marketplace-version-and-a-source-plugin.md)).
+  On the test instance, an Ether v0.4.2 with braedonsaunders/ether#2158 added, the pair took the full plugin's place with its
+  settings and records kept. Downloaded there with the listed size, and the right checksum where one is known: cartridge,
+  arcade, DOS and Commodore 64 games, a patched game, PlayStation Store games with a licence, BIOS files, a disc's CHD, a
+  game of three CHDs, a set's own ZIP, an XISO, a disc completed with tracks from another set, and an update of a 3DS and of
+  a PlayStation 3 game. With every list in (2026-12-31), all 82
+  platforms list as many games as the full plugin did, 99,420 in all, and 81 hold copies of as many: 90,463 against 90,449,
+  the 14 more on PSP, where it prefers a USA release only a torrent has. Working the lists out took a night, with fixes made
+  meanwhile; at the end Commodore 64's 231,487 games went by at 200 a second, where one bucket too many for the budget had
+  held it to 4. How long a new install takes for all of them has not been timed. Of 68 games
+  then picked at random on 21 platforms, 63 downloaded with the listed size and an accepted checksum where one is known, and
+  5 have no copy at any source. A copy only signed-in users can have, and a game downloaded twice within minutes, first came
+  back as errors; both now wait for the source plugin's job. On Ether's own test build of 0.4.3-beta.2, with
+  a source plugin whose kind has no library, copying was refused until allowed, and the lists and games then came. The published 0.4.3-beta.2 does the
+  same (2027-01-01): asked once in the plugin's menu, and the lists came by themselves at the next scheduled run. Updated to it with all 82
+  platforms in place, the test instance kept its lists, and patched games came through the shared sign-in once copying was allowed for
+  both plugins. A game refused before that is tried again within about two minutes. With three downloads at once a patched game could fail,
+  because Ether had no place for the job that gets its file; fixed 2027-01-02, and seven of eight patched games asked for at once came (the
+  eighth's base game was not to be had). Ordinary games also came on 0.4.3-beta.3. Not yet
+  seen: a handheld using them, a finished Ether that has the change, the Marketplace's own install, and the source plugin
+  installed from its release address (a local one worked, its update too).
 - **The clone lists' exceptions, complete editions and RetroAchievements' releases** (2026-12-28, ranking revision 30,
   [ADR-0012](adr/0012-one-game-one-rom.md)). Measured offline on the built catalogue: 78,838 games listed before and 78,866
   after, 361 releases swapped for the one RetroAchievements supports; 78,687 with complete editions on. Choosing takes about

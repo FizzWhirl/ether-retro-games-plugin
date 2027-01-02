@@ -6,6 +6,12 @@ Decisions made before the first release are in the [ADRs](docs/adr/).
 
 ## [Unreleased]
 
+### Added
+
+- **A version for Ether's Marketplace**, with the same catalogue, saves and achievements. It looks games up by title on the Internet Archive and on your own indexers, and asks any source plugin you install for the rest, BIOS files included.
+- **Retro Games Sources**, a source plugin for that version ([what it does](docs/source-plugin.md)): with it, that version does what this one does. It has no Internet Archive sign-in of its own: the one in Retro Games serves both. If you installed this plugin from GitHub, you need neither: nothing changes for you, and Ether won't offer you the Marketplace version as an update.
+- **Icons for both**: the Marketplace version shows the adventurer, and Retro Games Sources the sword.
+
 ### Changed
 
 - Tested with Argosy 3.16.2; its app-update device report, which sends no name, keeps the device's name.

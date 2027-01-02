@@ -275,6 +275,12 @@ export async function readRange(host: Host, url: string, offset: number, length:
   return (await new RangedFile(host, url).read(`${offset}-${offset + length - 1}`)).bytes;
 }
 
+/**
+ * The largest directory read. The largest pack of games known has 44,528 members in 7.2 MB; one of a platform's
+ * source code has over 100 MB of them, which took a job more than seven minutes and is no pack of games.
+ */
+const DIRECTORY_MAX_BYTES = 24 * 1024 * 1024;
+
 /** The ZIP's central directory, from its tail and, when the directory starts before it, its own range. */
 async function directoryOf(file: RangedFile): Promise<ZipDirectoryEntry[]> {
   return await directoryFrom(file, await file.read(`-${TAIL_BYTES}`));
@@ -284,6 +290,7 @@ async function directoryOf(file: RangedFile): Promise<ZipDirectoryEntry[]> {
 async function directoryFrom(file: RangedFile, tail: RangeRead): Promise<ZipDirectoryEntry[]> {
   if (!Number.isFinite(tail.total)) throw new Error(`a range of ${file.url} did not say the file's size`);
   const where = centralDirectoryOf(tail.bytes);
+  if (where.size > DIRECTORY_MAX_BYTES) throw new Error(`${file.url} has a directory of ${where.size} bytes, too large to read`);
   const tailStart = tail.total - tail.bytes.length;
   let directory: Uint8Array;
   if (where.offset >= tailStart) {
@@ -295,20 +302,29 @@ async function directoryFrom(file: RangedFile, tail: RangeRead): Promise<ZipDire
   return directoryEntries(directory);
 }
 
-/** Where an entry's compressed bytes start: after its local header, whose name and extra lengths may differ from the directory's. */
-async function dataOffsetOf(file: RangedFile, entry: ZipDirectoryEntry, label: string): Promise<number> {
-  const header = (await file.read(`${entry.localOffset}-${entry.localOffset + 29}`)).bytes;
-  if (header.length < 30 || viewOf(header).getUint32(0, true) !== LOCAL_SIG) throw new Error(`${label}: no local header where the directory says`);
-  return entry.localOffset + 30 + viewOf(header).getUint16(26, true) + viewOf(header).getUint16(28, true);
+/** Left for the extra fields of a local header, whose length only the header says. */
+const EXTRA_BYTES = 1024;
+
+/**
+ * The entry's compressed bytes, into `out` at `at`. They start after its local header, whose name and extra lengths may
+ * differ from the directory's, so the header is read with what follows it: one request for most members, not two.
+ */
+async function compressedInto(out: Uint8Array, at: number, file: RangedFile, entry: ZipDirectoryEntry, label: string): Promise<void> {
+  const ask = Math.min(RANGE_CHUNK_BYTES, 30 + entry.name.length + EXTRA_BYTES + entry.compressedSize);
+  const { bytes } = await file.read(`${entry.localOffset}-${entry.localOffset + ask - 1}`);
+  if (bytes.length < 30 || viewOf(bytes).getUint32(0, true) !== LOCAL_SIG) throw new Error(`${label}: no local header where the directory says`);
+  const start = 30 + viewOf(bytes).getUint16(26, true) + viewOf(bytes).getUint16(28, true);
+  const held = bytes.subarray(start, start + entry.compressedSize);
+  out.set(held, at);
+  await file.readInto(out, at + held.length, entry.localOffset + start + held.length, entry.compressedSize - held.length);
 }
 
 /** The entry's compressed bytes, read by range into a one-entry ZIP of its own under `inner`. */
 async function oneEntryZip(file: RangedFile, entry: ZipDirectoryEntry, inner: string, label: string): Promise<Uint8Array> {
-  const dataOffset = await dataOffsetOf(file, entry, label);
   const nameBytes = utf8Encode(inner);
   const zip = new Uint8Array(30 + nameBytes.length + entry.compressedSize + 46 + nameBytes.length + 22);
   writeOneEntryHeaders(zip, entry, nameBytes, entry.compressedSize);
-  await file.readInto(zip, 30 + nameBytes.length, dataOffset, entry.compressedSize);
+  await compressedInto(zip, 30 + nameBytes.length, file, entry, label);
   return zip;
 }
 
@@ -340,7 +356,7 @@ export interface KnownEntry {
 
 /**
  * The member of the ZIP at `url` that a scan found at `entry`, into the cache without reading the
- * directory: the local header, then the compressed bytes. A 12 GB ZIP's directory is 11 MB (Romhacking.net's
+ * directory: the local header and the compressed bytes after it. A 12 GB ZIP's directory is 11 MB (Romhacking.net's
  * archive, ADR-0105), read once by the scan rather than by every play.
  */
 export async function rangedKnownMember(host: Host, blobs: BlobStore, url: string, entry: KnownEntry, name: string): Promise<{ blob: string; size: number }> {
@@ -377,7 +393,7 @@ async function memberOf(
 
   if (entry.method === 0) {
     const data = new Uint8Array(entry.compressedSize);
-    await file.readInto(data, 0, await dataOffsetOf(file, entry, member), entry.compressedSize);
+    await compressedInto(data, 0, file, entry, member);
     return { blob: await blobs.putTemporary(name, data), size: data.length };
   }
   // Compressed: the bytes go straight into a one-entry ZIP, and the host extracts the member from it.

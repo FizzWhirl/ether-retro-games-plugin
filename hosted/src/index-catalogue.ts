@@ -242,14 +242,14 @@ export class IndexCatalogue implements Catalogue {
   /** The platforms the owner left out (`leftOutPlatforms`); read once per instance. */
   private readonly leftOut_: (() => Promise<ReadonlySet<string>>) | null;
   /** Whether an archive.org account is saved (`accountConfigured`); absent counts as saved. */
-  private readonly archiveAccount: (() => Promise<boolean>) | null;
-  /** The answer of {@link archiveAccount}, read once per instance. */
+  private readonly signedIn: (() => Promise<boolean>) | null;
+  /** The answer of {@link signedIn}, read once per instance. */
   private accountSaved: boolean | null = null;
   /** Each platform's games that only an account could download, while none is saved, by id. */
   private readonly withheldIds = new Map<string, { ids: ReadonlySet<number>; revision: string }>();
 
   /**
-   * `archiveAccount` says whether an archive.org account is saved: without one, the games only
+   * `signedIn` says whether an archive.org account is saved: without one, the games only
    * En-ROMs supplies (`PlatformMeta.accountOnly`, ADR-0091) are not answered by any lookup, as the
    * publish leaves them out, so nothing offers a game no source could download.
    */
@@ -258,13 +258,13 @@ export class IndexCatalogue implements Catalogue {
     published?: PublishedReader,
     visibility?: Visibility | null,
     leftOutPlatforms?: () => Promise<ReadonlySet<string>>,
-    archiveAccount?: () => Promise<boolean>,
+    signedIn?: () => Promise<boolean>,
   ) {
     this.store = store;
     this.published = published;
     this.visibility = visibility ?? null;
     this.leftOut_ = leftOutPlatforms ?? null;
-    this.archiveAccount = archiveAccount ?? null;
+    this.signedIn = signedIn ?? null;
   }
 
   /**
@@ -275,11 +275,11 @@ export class IndexCatalogue implements Catalogue {
     const held = this.withheldIds.get(slug);
     if (held !== undefined) return held;
     let withheld = { ids: new Set<number>(), revision: "" };
-    if (this.archiveAccount !== null) {
+    if (this.signedIn !== null) {
       const meta = await this.store.platform(slug).catch(() => null);
       const only = meta?.accountOnly ?? [];
       if (only.length > 0) {
-        this.accountSaved ??= await this.archiveAccount().catch(() => false);
+        this.accountSaved ??= await this.signedIn().catch(() => false);
         if (!this.accountSaved) withheld = { ids: new Set(only), revision: `${meta!.builtAt}:${meta!.blob.ref}` };
       }
     }

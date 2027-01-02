@@ -19,7 +19,11 @@ export function setPreparedKey(platformSlug: string, setName: string): string {
  * How long a set counts as prepared, so a disc no source holds is tried again eventually. A disc missed
  * for a failure that may pass is tried again sooner (`nextWait`, ADR-0119).
  */
+// @full-only
 export const SET_PREPARED_MS = 6 * 60 * 60 * 1000;
+// @end-full
+// A source plugin remembers what it could not get itself, so asking it again costs little.
+// @marketplace export const SET_PREPARED_MS = 10 * 60 * 1000;
 
 /**
  * Whether a zipped set can stream end to end now: `ready` when every disc is proved (a verified

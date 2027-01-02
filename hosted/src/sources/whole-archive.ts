@@ -17,15 +17,14 @@ import type { Host } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
 import { BlobStore } from "./blob.ts";
 import { toBytes, utf8Decode } from "./bytes.ts";
+import { discArchive, type WholeCandidate } from "./disc-archive.ts";
 import { noteKept } from "./discard.ts";
 import { noteFailure } from "./health-log.ts";
 import { SHEET, sheetStem } from "./disc-files.ts";
 import { isDiscPlatform } from "./platforms.ts";
-import { beyondAccount } from "./restricted.ts";
 import { nextWait } from "./retry-wait.ts";
 import { discNumber } from "./titles.ts";
-import { trustedArchive, trustedKey, trustedSets, type TrustedCopy } from "./trusted.ts";
-import { CollectionIndexer, archiveUrl, isZip, wantedKeys, type SetArchive } from "../providers/collections.ts";
+import { trustedKey, type TrustedCopy } from "./trusted.ts";
 import { baseOf } from "./names.ts";
 
 /**
@@ -83,13 +82,6 @@ export function wholeKey(platformSlug: string, setName: string): string {
   return `${trustedKey("")}set:${platformSlug}:${setName}`;
 }
 
-export interface WholeCandidate {
-  identifier: string;
-  name: string;
-  size: number;
-  url: string;
-}
-
 /**
  * The trusted set's ZIP of this disc, from the platform's index, or null. Confident by name
  * (`trustedArchive`: title, region, revision, disc, special tags; by its own name only in a set folder,
@@ -102,28 +94,6 @@ export async function wholeCandidate(
 ): Promise<WholeCandidate | null> {
   const sheet = wholeSheet(game.platformSlug, game.roms);
   return sheet === null ? null : await discArchive(host, { platformSlug: game.platformSlug, title: game.title, sheet });
-}
-
-/** The trusted set's ZIP of the disc this sheet belongs to: one disc of a game, by the sheet's own name. */
-export async function discArchive(host: Host, disc: { platformSlug: string; title: string; sheet: string }): Promise<WholeCandidate | null> {
-  const blobs = new BlobStore(host, LIBRARY_KEY);
-  const indexer = new CollectionIndexer(host.kv, { blobs });
-  const names = { title: disc.title, rom: disc.sheet, platformSlug: disc.platformSlug };
-  let trusted: ReadonlySet<string> | null = null;
-  let chosen: SetArchive | null = null;
-  for (const key of wantedKeys(disc.title, disc.sheet)) {
-    for (const archive of await indexer.candidates(disc.platformSlug, key, blobs).catch(() => [])) {
-      if (!isZip(archive.name) || !(archive.size > 0)) continue;
-      if (trustedArchive(names, archive.name) !== null) continue;
-      trusted ??= await trustedSets(host, disc.platformSlug);
-      if (!trusted.has(archive.identifier)) continue;
-      // An item only signed-in users may download, with no account saved: its fetch would end in a 401.
-      if (await beyondAccount(host, archive.identifier)) continue;
-      if (chosen === null || archive.published > chosen.published) chosen = archive;
-    }
-    if (chosen !== null) break;
-  }
-  return chosen === null ? null : { identifier: chosen.identifier, name: chosen.name, size: chosen.size, url: archiveUrl(chosen) };
 }
 
 /** The remembered whole archive, read one byte before it is believed: the cache evicts, KV does not. */

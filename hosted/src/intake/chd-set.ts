@@ -26,16 +26,15 @@
 import { jobLine } from "./job-line.ts";
 import type { Host } from "../host.ts";
 import { LIBRARY_KEY } from "../library.ts";
-import { CollectionIndexer, itemFileUrl, type DiscImage } from "../providers/collections.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { sheetStem } from "../sources/disc-files.ts";
 import { givenUp, passedBy } from "../sources/remote-streams.ts";
-import { trustedSets, type TrustedCopy } from "../sources/trusted.ts";
+import type { TrustedCopy } from "../sources/trusted.ts";
 import { numberedDiscs, wholeSheet } from "../sources/whole-archive.ts";
 import { zipBytes } from "../sources/zip-layout.ts";
 import { jobFetches, ownerLimits } from "../limits.ts";
 import { CHD_PLATFORMS, IMAGE_CHD_PLATFORMS, fetchChd, heldChd } from "./disc-chd.ts";
-import { providerOptions } from "./provider-options.ts";
+import { indexBuiltAt, indexedChds, itemFileUrl, setsOn, type ChdsByStem, type IndexedChd } from "./indexed-copies.ts";
 import { jobLabel } from "./request.ts";
 import { baseOf } from "../sources/names.ts";
 
@@ -65,44 +64,18 @@ export interface ChdSetDisc {
 export interface ChdSetSource {
   platformSlug: string;
   /** The index's CHDs by their file name without `.chd`, lower-cased. */
-  byStem: ReadonlyMap<string, readonly DiscImage[]>;
-  trusted: ReadonlySet<string>;
+  byStem: ChdsByStem;
+  trusted: { has(identifier: string): boolean };
   host: Host;
-}
-
-/**
- * CHDs by their file name, by the list they came from. **A publish asks for them at every window of games**, and
- * naming PlayStation's 23,201 took 1.0 s each time (2026-12-25): most of its preparing, and on a busy Mac, with
- * windows cut to 25 games, 170 to 190 ms a game.
- */
-const stemsOf = new WeakMap<readonly DiscImage[], ReadonlyMap<string, readonly DiscImage[]>>();
-
-function chdsByStem(images: readonly DiscImage[]): ReadonlyMap<string, readonly DiscImage[]> {
-  const made = stemsOf.get(images);
-  if (made !== undefined) return made;
-  const byStem = new Map<string, DiscImage[]>();
-  for (const image of images) {
-    if (!/\.chd$/i.test(image.name)) continue;
-    const stem = baseOf(image.name).slice(0, -".chd".length).toLowerCase();
-    const same = byStem.get(stem);
-    if (same === undefined) byStem.set(stem, [image]);
-    else same.push(image);
-  }
-  stemsOf.set(images, byStem);
-  return byStem;
 }
 
 /** The platform's CHDs and trusted sets, or null when no game of it is zipped as CHDs now. */
 export async function chdSetSource(host: Host, platformSlug: string): Promise<ChdSetSource | null> {
   if (!CHD_SET_PLATFORMS.has(platformSlug)) return null;
   // The set index is archive.org's: with that source off it is not consulted (as `discChd`).
-  const { enabled } = await providerOptions(host);
-  if (enabled !== undefined && !enabled.includes("archive_org")) return null;
-  const blobs = new BlobStore(host, LIBRARY_KEY);
-  const images = await new CollectionIndexer(host.kv, { blobs }).allDiscImages(platformSlug, blobs).catch(() => []);
-  const byStem = chdsByStem(images);
-  if (byStem.size === 0) return null;
-  return { platformSlug, byStem, trusted: await trustedSets(host, platformSlug), host };
+  if (!(await setsOn(host))) return null;
+  const { byStem, trusted } = await indexedChds(host, platformSlug);
+  return byStem.size === 0 ? null : { platformSlug, byStem, trusted, host };
 }
 
 /**
@@ -128,7 +101,7 @@ export async function chdSetPlan(source: ChdSetSource, game: { title: string; pa
     const sheetSha1 = sheet?.sha1.trim().toLowerCase() ?? "";
     // Without the sheet's checksum a CHD found wrong could not be noted absent, and would be chosen again.
     if (sheet === undefined || !/^[0-9a-f]{40}$/.test(sheetSha1)) return null;
-    let chosen: DiscImage | null = null;
+    let chosen: IndexedChd | null = null;
     for (const image of source.byStem.get(sheetStem(sheet.rom).toLowerCase()) ?? []) {
       if (!(image.size > 0) || image.crc32 === undefined || !/^[0-9a-f]{8}$/.test(image.crc32) || !source.trusted.has(image.identifier)) continue;
       if (chosen === null || image.published > chosen.published) chosen = image;
@@ -201,9 +174,8 @@ export async function noteChdSetAbsent(host: Host, platformSlug: string): Promis
  */
 export async function chdSetsToken(host: Host, platformSlug: string): Promise<string | null> {
   if (!CHD_SET_PLATFORMS.has(platformSlug)) return null;
-  const { enabled } = await providerOptions(host);
-  if (enabled !== undefined && !enabled.includes("archive_org")) return "off";
-  const builtAt = await new CollectionIndexer(host.kv, { blobs: new BlobStore(host, LIBRARY_KEY) }).builtAt(platformSlug).catch(() => null);
+  if (!(await setsOn(host))) return "off";
+  const builtAt = await indexBuiltAt(host, platformSlug);
   const absent = (await host.kv.get(chdSetAbsentKey(platformSlug))) ?? "0";
   return `${builtAt ?? "none"}/${absent}/${(await ownerLimits(host)).download}`;
 }
@@ -235,8 +207,7 @@ type DiscChdLike = { identifier: string; name: string; size: number; url: string
 
 /** Why no job can fetch this disc's CHD now, or null: one rule for the resolve and the job it starts. */
 async function noFetch(host: Host, request: ChdSetRequest, at: number): Promise<string | null> {
-  const { enabled } = await providerOptions(host);
-  if (enabled !== undefined && !enabled.includes("archive_org")) return "archive.org is off, and only it holds these CHDs";
+  if (!(await setsOn(host))) return "the source that holds these CHDs is turned off";
   const chosen = chosenOf(request, at);
   const passed = await passedBy(host.kv, request.discs[at]!.sheetSha1, chosen.url);
   if (passed !== null) return `${chosen.name}: ${passed}`;
@@ -292,7 +263,7 @@ export async function chdSetAnswer(host: Host, request: ChdSetRequest): Promise<
         mime: "application/octet-stream",
         size: copy.size,
         blobRef: copy.blob,
-        label: `from a trusted r-Roms set, ${copy.origin}: disc ${request.discs[at]!.disc} as one CHD, matched by name, not by the catalogue's checksums`,
+        label: `from a trusted set, ${copy.origin}: disc ${request.discs[at]!.disc} as one CHD, matched by name, not by the catalogue's checksums`,
       },
     ],
     reasons: [],

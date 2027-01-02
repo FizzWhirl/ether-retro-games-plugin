@@ -49,6 +49,8 @@ const PASSING_HOST = new RegExp(
     "blobcache: (?:quota reached|blob exceeds quota(?!: (?:size|partial|stream))|blob not found|cache closed)",
     String.raw`plugins: (?:rate limit exceeded|plugin is busy|host service unavailable(?!: secret))|"code":"rate_limited"`,
     "context deadline exceeded|context canceled|host call timed out",
+    // Until the owner answers what Ether asks them, once.
+    "the server owner has not allowed copying another source plugin's files",
     // The machine's own disk or file table is full (`blobcache: write temp: …`).
     "no space left on device|too many open files",
   ].join("|"),

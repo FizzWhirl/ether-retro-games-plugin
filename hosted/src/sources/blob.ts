@@ -417,11 +417,13 @@ export class BlobStore {
    * through it was encoded to UTF-8 and then to base64 by a guest loop over every byte, ~5 µs a
    * character under QuickJS: measured live, that loop was most of the half of a dump slice's
    * parse time that its own timers did not account for.
+   *
+   * `temporary` leaves the ref unnoted, as {@link putTemporary} does: a text the caller deletes itself.
    */
-  async putText(name: string, text: string): Promise<string> {
+  async putText(name: string, text: string, options: { temporary?: boolean } = {}): Promise<string> {
     const service = this.host.cache;
     const ref = normaliseRef(await service.put(this.libraryKey, name, text as unknown as Uint8Array));
-    noteKept(ref);
+    if (options.temporary !== true) noteKept(ref);
     return ref;
   }
 
@@ -431,6 +433,11 @@ export class BlobStore {
    */
   async discard(refs: readonly string[], why: string, released: readonly string[] = []): Promise<string[]> {
     return await discardTemporaries(this.host, refs, why, released);
+  }
+
+  /** Read a cached blob's first byte: throws when the cache no longer holds it. */
+  async touch(blob: string): Promise<void> {
+    await this.host.cache.read(blob, { offset: 0, length: 1 });
   }
 
   /** Read a whole cached blob back, for a caller that wrote it with `put`. */

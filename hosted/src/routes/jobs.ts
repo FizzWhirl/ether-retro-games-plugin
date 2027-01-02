@@ -8,8 +8,10 @@ import { accountConfigured } from "../sources/archive-account.ts";
 import { BlobStore } from "../sources/blob.ts";
 import { INGEST_FORMAT, Ingest } from "../sources/ingest.ts";
 import { prebuiltBase } from "../sources/prebuilt.ts";
+// @full-only
 import { prebuiltLibrary } from "../sources/software-library.ts";
 import { KEY as RROMS_KEY, readyRRoms } from "../sources/rroms.ts";
+// @end-full
 import { enabledSources, leftOutPlatforms, readSettings } from "../settings.ts";
 import { PINNED_PLATFORMS } from "../sources/pinned.ts";
 import { bestSellingFirst } from "../sources/platform-order.ts";
@@ -25,11 +27,13 @@ import {
   checkedSource,
   maintain,
 } from "../intake/maintain.ts";
-import { advanceSetIndex, buildInProgress, type IndexAdvance } from "../providers/set-index-build.ts";
+import type { IndexAdvance } from "../providers/set-index-build.ts";
+import { advanceSetIndex, buildInProgress } from "../providers/set-index-build.ts";
 import { noteFailure } from "../sources/health-log.ts";
 import { CollectionIndexer } from "../providers/collections.ts";
 import { budgetFor } from "../intake/budget.ts";
 import { ArchiveOrgProvider } from "../providers/archiveorg.ts";
+// @marketplace import { given } from "../editions/stock-record.ts";
 import type { Context } from "../romm/routes.ts";
 import {
   BUILD_HOLDER,
@@ -305,6 +309,7 @@ export async function buildPlatformIndex(
   platformSlug: string,
   options: { sliceMs?: number; want?: { keys: readonly string[]; names: readonly string[] }; onSet?: () => Promise<void> } = {},
 ): Promise<{ summary: string; state: IndexAdvance["state"] | "unpinned" }> {
+  // @marketplace if (await given(ctx.host)) return { summary: "the source plugin's lists are used", state: "unpinned" };
   const pinned = PINNED_PLATFORMS.find((entry) => entry.slug === platformSlug);
   if (!pinned) return { summary: "not a pinned platform, so there is no set list to read", state: "unpinned" };
 
@@ -315,7 +320,9 @@ export async function buildPlatformIndex(
     if (!enabled.includes("archive_org")) return { summary: "the Internet Archive source is off, so its sets are not read", state: "unpinned" };
     // The search, then the r-Roms index when the operator has it on; the index is built or
     // refreshed here first, because this is a job and it is the one place that may fetch it.
+    // @full-only
     const rroms = await readyRRoms(ctx.host, enabled.includes(RROMS_KEY));
+    // @end-full
     const budget = await budgetFor(ctx);
     const advanced = await advanceSetIndex(ctx.host, platformSlug, {
       provider: new ArchiveOrgProvider(ctx.host),
@@ -323,8 +330,10 @@ export async function buildPlatformIndex(
       label: pinned.label,
       // Whatever is less: the slice, or what the host granted this call.
       deadlineAt: Math.min(budget.deadlineAt, Date.now() + (options.sliceMs ?? INDEX_SLICE_MS)),
+      // @full-only
       ...(rroms === undefined ? {} : { curated: rroms }),
       library: prebuiltLibrary(ctx.host, prebuiltBase(INGEST_FORMAT), INGEST_FORMAT),
+      // @end-full
       ...(options.want === undefined ? {} : { want: options.want }),
       ...(options.onSet === undefined ? {} : { onSet: options.onSet }),
     });

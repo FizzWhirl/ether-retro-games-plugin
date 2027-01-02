@@ -62,7 +62,7 @@ export interface Wanted {
   /** The 1G1R selection fingerprint from the live settings. */
   selection: string;
   /** Whether an archive.org account is saved: without one, games only En-ROMs supplies are not published (ADR-0091). */
-  archiveAccount: boolean;
+  signedIn: boolean;
   /** `decoration`: the cover source and the metadata services off when the items were decorated. */
   art: string;
   /** `INGEST_FORMAT`. */
@@ -110,7 +110,7 @@ export function publishWork(
   if (state.ingest.state !== "ingested" || state.meta === null) return null;
   const rebuilt = state.publish?.builtAt !== state.meta.builtAt || state.publishOpen === true;
   const shape = !rebuilt && state.publish?.shape !== wanted.shape;
-  const selection = !rebuilt && state.publish?.selection !== publishedSelection(wanted.selection, state.meta.accountOnly === true && !wanted.archiveAccount, state.sourcesAt ?? null, state.chdSets ?? null);
+  const selection = !rebuilt && state.publish?.selection !== publishedSelection(wanted.selection, state.meta.accountOnly === true && !wanted.signedIn, state.sourcesAt ?? null, state.chdSets ?? null);
   const art = !rebuilt && state.publish?.art !== wanted.art;
   const cloneList = !rebuilt && (state.publish?.cloneList ?? "") !== (wanted.selection.startsWith("off:") ? "" : state.cloneList);
   return rebuilt || shape || selection || art || cloneList ? { rebuilt, shape, selection, art, cloneList } : null;
@@ -146,8 +146,11 @@ export function reimportWork(state: PlatformState, wanted: Wanted, sourceUrl?: s
   // Built without En-ROMs for want of an account, it holds none of its games: a saved account brings
   // them only by an import, not a publish (`PlatformMeta.withoutEnRoms`). Only one this install built:
   // a built catalogue is never published without En-ROMs, and adopting the same one again would repeat.
-  const enRoms = state.meta.withoutEnRoms === true && state.meta.prebuilt !== true && wanted.archiveAccount;
+  // @full-only
+  const enRoms = state.meta.withoutEnRoms === true && state.meta.prebuilt !== true && wanted.signedIn;
   if (state.meta.format >= Math.min(wanted.format, formatWanted(state.slug)) && !repinned && state.meta.lost !== true && !enRoms) return null;
+  // @end-full
+  // @marketplace if (state.meta.format >= Math.min(wanted.format, formatWanted(state.slug)) && !repinned && state.meta.lost !== true) return null;
   return state.heavy && !wanted.dumps ? "defer" : "reimport";
 }
 
@@ -244,7 +247,10 @@ export async function readPlatformState(
     meta:
       meta === null
         ? null
+        // @full-only
         : { builtAt: meta.builtAt, format: meta.format ?? 0, sourceUrl: meta.source?.url ?? "", ...(meta.source?.signature ? { signature: meta.source.signature } : {}), ...(meta.source?.prebuilt ? { prebuilt: true } : {}), ...(lost ? { lost } : {}), ...((meta.accountOnly?.length ?? 0) > 0 ? { accountOnly: true } : {}), ...(meta.withoutEnRoms === true ? { withoutEnRoms: true } : {}) },
+        // @end-full
+        // @marketplace   : { builtAt: meta.builtAt, format: meta.format ?? 0, sourceUrl: meta.source?.url ?? "", ...(meta.source?.signature ? { signature: meta.source.signature } : {}), ...(meta.source?.prebuilt ? { prebuilt: true } : {}), ...(lost ? { lost } : {}), ...((meta.accountOnly?.length ?? 0) > 0 ? { accountOnly: true } : {}) },
     publish,
     publishOpen: await new PublishedHashes(host).open(source.slug),
     cloneList: (await host.kv.get(cloneListKey(source.slug))) ?? "",
