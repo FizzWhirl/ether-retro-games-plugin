@@ -901,6 +901,7 @@ with none (`kindresolver_flight.go` `resolveEndError`).
 - **A source plugin's release whose job finds no place** (v0.4.3-beta.3, `dced6daa1`): Ether's guide says `release_files` fails with
   `jobs_busy`, but `pluginSourceError` (`host_kinds.go`) leaves that error out and the plugin reads `plugins: host service
   unavailable`. `releaseFiles` (`intake/source-plugins.ts`) takes either as still being prepared.
+  Reported with a fix in [ether#2260](https://github.com/braedonsaunders/ether/pull/2260), open on 2027-01-02.
 - **Media route** (`internal/plugins/frontendadapter/media.go`, `openFailure`): `?part=N` opens one part;
   errors as `{error: {code, message}}` with `X-Ether-Media-Error`: `invalid_part` 400, `ticket_invalid`
   404, `item_not_found` 404, `no_source` 409, `archive_unstreamable` 422, **`source_unplayable` 422**
