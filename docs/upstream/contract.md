@@ -898,6 +898,9 @@ with none (`kindresolver_flight.go` `resolveEndError`).
   nor `files` (`core.SourceCandidate`). **Measured** on v0.3.18, 2026-11-23: a 1,193-file N64
   torrent lists every file; 0.3–0.7 s for a 32-file set (2026-11-22, v0.3.17). Used by
   [ADR-0034](../adr/0034-debrid-first-for-small-files.md) (`sources/release-files.ts`).
+- **A source plugin's release whose job finds no place** (v0.4.3-beta.3, `dced6daa1`): Ether's guide says `release_files` fails with
+  `jobs_busy`, but `pluginSourceError` (`host_kinds.go`) leaves that error out and the plugin reads `plugins: host service
+  unavailable`. `releaseFiles` (`intake/source-plugins.ts`) takes either as still being prepared.
 - **Media route** (`internal/plugins/frontendadapter/media.go`, `openFailure`): `?part=N` opens one part;
   errors as `{error: {code, message}}` with `X-Ether-Media-Error`: `invalid_part` 400, `ticket_invalid`
   404, `item_not_found` 404, `no_source` 409, `archive_unstreamable` 422, **`source_unplayable` 422**

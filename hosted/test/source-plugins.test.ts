@@ -95,6 +95,17 @@ describe("the library's question to source plugins", () => {
     await assert.rejects(fetchFromSourcePlugins(host, WANTED, [], Infinity), StillPreparing);
   });
 
+  it("waits as well while Ether has no place for the source plugin's job", async () => {
+    for (const fault of [{ code: "unavailable", message: "plugins: host service unavailable" }, { code: "jobs_busy", message: "Four playback preparation jobs are already running; wait for one to finish." }]) {
+      const { host } = searching(({ kind }) => {
+        if (kind === "indexer_search") return { candidates: [LAZY] };
+        throw new Error(`__ETHER_FAULT__${JSON.stringify(fault)}`);
+      });
+      assert.notEqual((await fromSourcePlugins(host, WANTED, [], Date.now() + 10_000))!.pending, undefined);
+      await assert.rejects(fetchFromSourcePlugins(host, WANTED, [], Infinity), StillPreparing);
+    }
+  });
+
   it("keeps a set's file only when its checksum is the catalogue's", async () => {
     const { host } = searching(({ kind }) => (kind === "indexer_search" ? { candidates: [LAZY] } : { candidates: [{ files: [{ path: PART.rom, size: PART.size }] }] }));
     let sha1 = "c".repeat(40);

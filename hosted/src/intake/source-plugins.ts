@@ -214,9 +214,18 @@ export async function searchCopies(host: Host, wanted: WantedFile, skip: readonl
   };
 }
 
+/**
+ * Ether runs four jobs of a plugin at a time. It means to refuse a release's fifth with `jobs_busy`, but says only that
+ * the service is unavailable (v0.4.3-beta.3, `pluginSourceError`), which it says of no other failure to list a release.
+ */
+const NO_PLACE = /jobs_busy|host service unavailable(?!:)/;
+
 /** The files of a source plugin's release, or `preparing` while it is still getting them. */
 export async function releaseFiles(host: Host, candidate: Candidate): Promise<Array<{ path: string; size?: number }> | "preparing"> {
-  const listed = await askSources<Listed | null>(host, { kind: "release_files", candidate });
+  const listed = await askSources<Listed | null>(host, { kind: "release_files", candidate }).catch((caught: unknown) => {
+    if (NO_PLACE.test(`${(caught as { code?: unknown })?.code ?? ""} ${wordsOf(caught)}`)) return { started: true } as Listed;
+    throw caught;
+  });
   if (listed?.started === true) return "preparing";
   return (listed?.candidates?.[0]?.files ?? []).flatMap(({ path, ...rest }) => (path === undefined ? [] : [{ path, ...rest }]));
 }

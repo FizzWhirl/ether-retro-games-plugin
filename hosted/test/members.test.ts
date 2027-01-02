@@ -58,7 +58,8 @@ async function plugins(options: { account?: boolean; jobs?: boolean } = {}) {
       const { status, body } = await routes(`/ether/files/${encodeURIComponent(id)}`);
       if (status !== 200) throw new Error(`status ${status}`);
       if (body.pending !== true) return { candidates: [{ files: body.files }] };
-      if (state.jobs) await routes(body.job, JSON.stringify({ release: id }));
+      if (!state.jobs) throw new Error('__ETHER_FAULT__{"code":"unavailable","message":"plugins: host service unavailable"}');
+      await routes(body.job, JSON.stringify({ release: id }));
       return { started: true };
     },
   };
@@ -111,7 +112,7 @@ describe("an item for members, asked of the library", () => {
     const { resolve } = source.sources as unknown as { resolve: (query: unknown) => Promise<unknown> };
     let polls = 0;
     (source.sources as unknown as { resolve: unknown }).resolve = async (query: unknown) => {
-      if (++polls === 2) await serveMembers(library);
+      if (++polls === 6) await serveMembers(library);
       return await resolve(query);
     };
     assert.equal((await new BlobStore(source, LIBRARY_KEY).fetch(itemFileUrl(ITEM, "Pack.zip"), "x")).size, ZIP.length);
